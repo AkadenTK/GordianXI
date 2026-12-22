@@ -322,7 +322,7 @@ namespace Gordian.App.Graphics
                 targetTip = CursorTip(cursor, targetPlate);
                 StockUiTargetWindow.DrawCursor(renderer, library, targetTip.Value, Layout.EffectiveScale, now);
             }
-            if (subTargetCursor is { } subCursor && session.ActionService.SubTargeting is { } picking && !targetHidden && !cursorsHidden)
+            if (subTargetCursor is { } subCursor && session.ActionService.VisibleSubTargeting is { } picking && !targetHidden && !cursorsHidden)
             {
                 // The sub-target cursor (#240): the target cursor in violet; on your own target it sits 12 px above
                 // that target's cursor (retail capture 2026-10-11, maintainer: video frames at 2556 x 1434, 1:1).
@@ -1401,7 +1401,7 @@ namespace Gordian.App.Graphics
             StockUiPlacement? party, IReadOnlyCollection<uint> ownParty, uint width, uint height)
         {
             // The target window follows the sub-target cursor while it is up (retail note C3 and image-26, 2026-10-12).
-            var picking = session.ActionService.SubTargeting;
+            var picking = session.ActionService.VisibleSubTargeting;
             // Nor does a target kept through a knockout (#1540).
             var held = session.ActionService.IsTargetUnseen ? null : session.ActionService.CurrentTarget;
             var target = HidesTarget(session) ? null : picking?.Current ?? held;

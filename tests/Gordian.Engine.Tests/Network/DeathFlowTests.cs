@@ -791,6 +791,35 @@ namespace Gordian.Engine.Tests.Network
             Assert.True(h.Actions.IsTargetUnseen);
         }
 
+        [Theory]
+        [InlineData("cancel")]
+        [InlineData("confirm")]
+        [InlineData("move")]
+        public async Task KeptTarget_ShowsAgainOnceASubTargetCursorMovesOrEnds(string how)
+        {
+            // Retail on local LSB, 2026-12-22 (#1540): /ma "Cure" <st> after the Raise starts on the kept target with no cursor
+            // and no Target window; Escape, Confirm or F1 bring them back.
+            var h = new Harness();
+            var mob = AddMob(h);
+            var other = new WorldEntity(0x0101, 0x101, EntityType.Monster) { Name = "Other", Position = new Vector3(0f, 0f, 4f), IsSpawned = true, Hpp = 100 };
+            h.World.UpsertEntity(other);
+            h.Actions.SetTarget(mob);
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            SendStatus(h.Player, 0);
+
+            Assert.True(h.Actions.BeginSubTarget("Test", ActionTargetFlags.Enemy, _ => Task.FromResult(PlayerActionResult.Ok("ok"))).Success);
+            Assert.Same(mob, h.Actions.SubTargeting!.Current);
+            Assert.Null(h.Actions.VisibleSubTargeting);
+            Assert.True(h.Actions.IsTargetUnseen);
+
+            if (how == "cancel") h.Actions.CancelSubTarget();
+            else if (how == "confirm") await h.Actions.ConfirmSubTargetAsync();
+            else Assert.True(h.Actions.MoveSubTarget(other.ServerId));
+            Assert.False(h.Actions.IsTargetUnseen);
+            Assert.Same(mob, h.Actions.CurrentTarget);
+            Assert.Same(how == "move" ? other : null, h.Actions.VisibleSubTargeting?.Current);
+        }
+
         [Fact]
         public void KnockedOut_WithNoTarget_HidesNothing_AndClearingResets()
         {

@@ -131,7 +131,10 @@ namespace Gordian.Engine.Actions
         /// target and lets the lock-on go, but the target stays (#1540). Retail on local LSB, 2026-12-22, a party member and
         /// a monster being fought: C2S 0x015 kept naming the target and its party row kept the arrow, KO'd and after the
         /// Raise; Confirm then opened the command menu on it, still with no Target window, and Cancel dropped it. Taking a
-        /// target, the same one too (<c>/attack</c> does), shows the window again.
+        /// target, the same one too (<c>/attack</c> does), shows the window again. So does a sub-target cursor
+        /// that starts on or moves to another entity, or ends; until then neither has a window or cursor on screen
+        /// (<see cref="VisibleSubTargeting"/>). A typed self-only action's starts unseen too, and a typed
+        /// <c>&lt;stpt&gt;</c> or <c>&lt;stal&gt;</c> leaves the target unseen to its end and after.
         /// </summary>
         public bool IsTargetUnseen { get; private set; }
 

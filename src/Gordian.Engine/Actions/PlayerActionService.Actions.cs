@@ -34,6 +34,18 @@ namespace Gordian.Engine.Actions
         /// <summary>The sub-target cursor while an action waits for its target, else null.</summary>
         public SubTargetSelection? SubTargeting => _subTarget;
 
+        /// <summary>
+        /// The sub-target cursor as the screen shows it: null as well while a target kept through a knockout is unseen
+        /// (<see cref="IsTargetUnseen"/>).
+        /// </summary>
+        public SubTargetSelection? VisibleSubTargeting => IsTargetUnseen ? null : _subTarget;
+
+        /// <summary>
+        /// The sub-target cursor whose entity flashes and has the larger name plate: a typed <c>&lt;stpt&gt;</c>'s or
+        /// <c>&lt;stal&gt;</c>'s does also while <see cref="VisibleSubTargeting"/> is null.
+        /// </summary>
+        public SubTargetSelection? HighlightedSubTargeting => IsTargetUnseen && _subTarget is { PicksFromPartyList: false } ? null : _subTarget;
+
         /// <summary>The entity last picked with the sub-target cursor (<c>&lt;lastst&gt;</c>).</summary>
         public WorldEntity? LastSubTarget { get; private set; }
 
@@ -648,7 +660,11 @@ namespace Gordian.Engine.Actions
                 Filter = filter,
                 ItemContainer = container,
                 ItemSlot = slot,
+                PicksFromPartyList = placeholder is "stpt" or "stal",
             };
+            // A typed self-only action (/ma "Stoneskin" <st>) starts unseen too (retail on local LSB, 2026-12-22, #1540).
+            bool typedOnSelf = typed && allowed == ActionTargetFlags.Self;
+            if (start.ServerId != CurrentTarget?.ServerId && !typedOnSelf) ShowKeptTarget(_subTarget);
             GordianLog.Info(LogCategories.Action, $"Sub-target cursor for {name} (targets 0x{(int)allowed:X3}{(placeholder != null ? $", typed <{placeholder}>" : "")}) on {start.Name}.");
             SubTargetChanged?.Invoke();
             // A typed command's cursor beeps as it opens away from your target (retail se10 for "/ma "Cure" <st>" with nothing
@@ -698,6 +714,7 @@ namespace Gordian.Engine.Actions
             }
             if (!Takes(selection, entity) || entity.ServerId == selection.Current.ServerId) return false;
             selection.Current = entity;
+            ShowKeptTarget(selection);
             SubTargetChanged?.Invoke();
             // Retail beeps se10 each time the cursor moves to another entity (#1073: Tab; the other keys follow it).
             Menus.RaiseSoundCue(StockUiSoundCue.TargetSwitch);
@@ -714,13 +731,26 @@ namespace Gordian.Engine.Actions
             selection.OnFinished?.Invoke();
         }
 
-        /// <summary>The cursor is over: menus set aside come back, menus held on screen take input again, an unlocked lock-on locks again.</summary>
+        /// <summary>
+        /// The cursor is over: menus set aside come back, menus held on screen take input again, an unlocked lock-on locks
+        /// again, and a target kept unseen through a knockout shows again (<see cref="ShowKeptTarget"/>).
+        /// </summary>
         private void EndSubTarget(SubTargetSelection selection)
         {
             if (selection.Menus == SubTargetMenus.StepAside) Menus.Suspended = false;
             else if (selection.Menus == SubTargetMenus.Stay) Menus.InputHeld = false;
             if (selection.RestoreLockOn is { } relock && CurrentTarget?.ServerId == relock.ServerId) SetLockOn(true);
+            ShowKeptTarget(selection);
             SubTargetChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// A sub-target cursor off the kept target, or over, shows a target kept unseen through a knockout again; a typed
+        /// <c>&lt;stpt&gt;</c> or <c>&lt;stal&gt;</c> never does (<see cref="IsTargetUnseen"/>).
+        /// </summary>
+        private void ShowKeptTarget(SubTargetSelection selection)
+        {
+            if (!selection.PicksFromPartyList) IsTargetUnseen = false;
         }
 
         /// <summary>

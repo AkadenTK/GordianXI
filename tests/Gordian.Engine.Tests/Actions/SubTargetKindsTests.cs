@@ -23,7 +23,7 @@ namespace Gordian.Engine.Tests.Actions
     /// </summary>
     public class SubTargetKindsTests
     {
-        private const ushort Cure = 1, Curaga = 7, Raise = 12, Protect = 43, Fire = 144;
+        private const ushort Cure = 1, Curaga = 7, Raise = 12, Protect = 43, Stoneskin = 54, Fire = 144;
 
         private const uint SelfId = 0x100, FriendId = 0x101, OwnTrustId = 0x102, AllyId = 0x103, StrangerId = 0x104,
             StrangerPetId = 0x105, StrangerTrustId = 0x106, OwnPetId = 0x107, FriendPetId = 0x108, HareId = 0x109, GuardId = 0x10A;
@@ -91,8 +91,9 @@ namespace Gordian.Engine.Tests.Actions
             TestCatalog.Spell(spells, Curaga, kind: 1, flags: 0x05, mp: 60, menu: 7, (3, 16));
             TestCatalog.Spell(spells, Raise, kind: 1, flags: 0x9D, mp: 150, menu: 12, (3, 25));
             TestCatalog.Spell(spells, Protect, kind: 1, flags: 0x1D, mp: 9, menu: 43, (3, 7));
+            TestCatalog.Spell(spells, Stoneskin, kind: 1, flags: 0x01, mp: 29, menu: 54, (3, 28));
             TestCatalog.Spell(spells, Fire, kind: 2, flags: 0x20, mp: 7, menu: 197, (3, 1));
-            var names = new Dictionary<int, string> { [Cure] = "Cure", [Curaga] = "Curaga", [Raise] = "Raise", [Protect] = "Protect", [Fire] = "Fire" };
+            var names = new Dictionary<int, string> { [Cure] = "Cure", [Curaga] = "Curaga", [Raise] = "Raise", [Protect] = "Protect", [Stoneskin] = "Stoneskin", [Fire] = "Fire" };
             var file = TestCatalog.Section("mgc_", DatSectionType.SpellList, spells)
                 .Concat(TestCatalog.Section("comm", DatSectionType.AbilityList, new byte[SpellCommandTables.CommandRecordSize * 2816])).ToArray();
             return new ActionCatalog(SpellCommandTables.Parse(file)!, id => names.GetValueOrDefault(id), _ => null);
@@ -209,6 +210,71 @@ namespace Gordian.Engine.Tests.Actions
             Assert.True(_service.MoveSubTarget(OwnTrustId));
             Assert.Equal(FriendId, _service.StepPartySubTarget(1));  // wraps past you
             Assert.Equal(FriendId, _service.StepPartySubTarget(-1)); // and back up past you too
+        }
+
+        /// <summary>Holds an entity as the target through a knockout and a Raise.</summary>
+        private void KeepThroughKnockout(uint targetId)
+        {
+            Assert.True(_world.TryGetByServerId(targetId, out var target));
+            _service.SetTarget(target);
+            foreach (byte status in new byte[] { LocalPlayerState.StatusDead, 0 })
+            {
+                var payload = new byte[0x60];
+                payload[44] = status;
+                _localPlayer.UpdateFromCharStatus(new S2C_0x037_CharStatus(payload));
+            }
+            Assert.True(_service.IsTargetUnseen);
+        }
+
+        /// <summary>
+        /// A target kept unseen through a knockout (#1540, retail on local LSB, 2026-12-22): Cure starts unseen on a kept player,
+        /// and on yourself, shown, with a monster kept; a typed self-only spell starts unseen. Escape shows the target.
+        /// </summary>
+        [Theory]
+        [InlineData("/ma \"Cure\" <st>", FriendId, false)]
+        [InlineData("/ma \"Cure\" <st>", HareId, true)]
+        [InlineData("/ma \"Stoneskin\" <st>", FriendId, false)]
+        public async Task KeptTarget_TypedSt(string line, uint kept, bool shown)
+        {
+            KeepThroughKnockout(kept);
+            Assert.True((await _service.ExecuteCommandAsync(line)).Success);
+            Assert.NotNull(_service.SubTargeting);
+            Assert.Equal(shown, _service.VisibleSubTargeting != null);
+            Assert.Equal(shown, _service.HighlightedSubTargeting != null);
+
+            _service.CancelSubTarget();
+            Assert.False(_service.IsTargetUnseen);
+            Assert.Equal(kept, _service.CurrentTarget!.ServerId);
+        }
+
+        /// <summary>
+        /// <c>&lt;stpt&gt;</c> and <c>&lt;stal&gt;</c> leave a kept target unseen, whatever becomes of their cursor, but the
+        /// member under it is highlighted (#1540, retail on local LSB, 2026-12-22).
+        /// </summary>
+        [Theory]
+        [InlineData("stpt", false)]
+        [InlineData("stpt", true)]
+        [InlineData("stal", false)]
+        public async Task KeptTarget_PartyListCursorsLeaveItUnseen(string placeholder, bool confirm)
+        {
+            KeepThroughKnockout(FriendId);
+            await _service.ExecuteCommandAsync($"/ma \"Cure\" <{placeholder}>");
+            Assert.True(_service.MoveSubTarget(OwnTrustId));
+            Assert.Null(_service.VisibleSubTargeting);
+            Assert.Equal(OwnTrustId, _service.HighlightedSubTargeting!.Current.ServerId);
+
+            if (confirm) await _service.ConfirmSubTargetAsync();
+            else _service.CancelSubTarget();
+            Assert.True(_service.IsTargetUnseen);
+        }
+
+        /// <summary>A self-only action chosen from a menu shows its cursor, and so the kept target (not checked on retail).</summary>
+        [Fact]
+        public void KeptTarget_AMenusSelfOnlyCursorIsShown()
+        {
+            KeepThroughKnockout(FriendId);
+            _service.BeginSubTarget("Potion", ActionTargetFlags.Self, _ => Task.FromResult(PlayerActionResult.Ok("")));
+            Assert.NotNull(_service.VisibleSubTargeting);
         }
 
         /// <summary><c>&lt;stpt&gt;</c> narrows the spell's bits to your party: a player outside it is refused, and Raise keeps leaving out trusts.</summary>

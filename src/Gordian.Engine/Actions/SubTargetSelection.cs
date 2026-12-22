@@ -94,6 +94,12 @@ namespace Gordian.Engine.Actions
         public bool WalksYou { get; init; }
 
         /// <summary>
+        /// Whether a typed <c>&lt;stpt&gt;</c> or <c>&lt;stal&gt;</c> started the cursor: it leaves a target kept through a
+        /// knockout unseen (<see cref="PlayerActionService.IsTargetUnseen"/>).
+        /// </summary>
+        public bool PicksFromPartyList { get; init; }
+
+        /// <summary>
         /// The help bar's line under <see cref="Name"/>, for a cursor that is not a spell, ability or item (Trade's "Select
         /// target to trade with.", #756); null for the line <see cref="Kind"/> picks.
         /// </summary>
