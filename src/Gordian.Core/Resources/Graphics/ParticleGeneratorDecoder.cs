@@ -268,7 +268,8 @@ namespace Gordian.Core.Resources.Graphics
 
         /// <summary>
         /// A point light that starts dark (init 0x58 with a brightness or range multiplier argument of -1) until a routine
-        /// brings it up (<see cref="Events.SceneCommandKind.LightFade"/>, #1476).
+        /// brings it up (<see cref="Events.SceneCommandKind.LightFade"/>, #1476). An auto-running one that a routine also
+        /// starts stays dark (<c>ZoneParticleEmitter</c>).
         /// </summary>
         public bool IsDrivenPointLight
         {

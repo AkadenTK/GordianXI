@@ -429,11 +429,8 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         /// <summary>Ops 0x6F and 0x70: Promyvion's <c>ws08</c> brings a light up from dark, <c>wk08</c> puts it out, and it lights again.</summary>
-        [Theory]
-        [InlineData(false, 0)]
-        [InlineData(true, 0)] // Promyvion-Mea's and -Vahzl's: there with the zone, dark, and retail leaves it so
-        [InlineData(true, 20)] // Bibiki Bay's lamps: as those, renewed every 20 frames
-        public void LightFade_BringsTheLightUp_AndPutsItOut(bool autoRun, int life)
+        [Fact]
+        public void LightFade_BringsTheLightUp_AndPutsItOut()
         {
             byte[] Fade(ushort frames, float target, byte op = 0x6F)
             {
@@ -451,10 +448,6 @@ namespace Gordian.Engine.Tests.Graphics
             light.Definition.Setup!.LinkedDataType = ParticleLinkedDataType.PointLight;
             // Range 16, brightness 20, both multipliers dark (-1) until a routine brings them up.
             light.Definition.Initializers.Add(new ParticleOpcode(0x58, 0, new[] { 16f, 20f, -1f, -1f }.Select(BitConverter.SingleToUInt32Bits).ToArray()));
-            light.Definition.AutoRun = autoRun;
-            light.Definition.ContinuousSingleton = life > 0;
-            light.Definition.Setup.MaxLifeSpan = (ushort)life;
-            if (life > 0) light.Definition.FramesPerEmission = 1;
             library.AddGenerator("z/a", "f001", light);
             var emitter = new ZoneParticleEmitter(light);
             var player = new ZoneRoutinePlayer(library);
@@ -467,17 +460,12 @@ namespace Gordian.Engine.Tests.Graphics
                 }
             }
             Run(60);
-            Assert.Equal(autoRun ? 1 : 0, emitter.Particles.Count);
+            Assert.Empty(emitter.Particles);
             for (int pass = 0; pass < 2; pass++)
             {
                 player.Play("ws08");
                 Run(20);
                 var lit = Assert.Single(emitter.Particles);
-                if (autoRun)
-                {
-                    Assert.Equal((0f, 0f), (lit.LightThetaMultiplier, lit.LightRangeMultiplier));
-                    continue;
-                }
                 Assert.Equal(0.5f, lit.LightThetaMultiplier, 2);
                 Assert.Equal(1f, lit.LightRangeMultiplier);
                 Run(30);
@@ -490,6 +478,49 @@ namespace Gordian.Engine.Tests.Graphics
                 Assert.Equal(0f, lit.LightThetaMultiplier);
                 Assert.Equal(1f, lit.LightRangeMultiplier);
             }
+        }
+
+        /// <summary>
+        /// An auto-running light a routine also starts is as authored from then on, whatever fades it and in whichever order:
+        /// Promyvion-Mea's and -Vahzl's arch (its particle lasts) and Bibiki Bay's lamps (renewed every 20 frames) stay dark
+        /// on retail (#1476).
+        /// </summary>
+        [Theory]
+        [InlineData(0, -1f, 0f)]
+        [InlineData(20, -1f, 0f)]
+        [InlineData(0, 0f, 1f)]
+        public void AutoRunningLight_ThatIsAlsoStarted_StaysAsAuthored(int life, float authored, float expected)
+        {
+            var light = Generator("f001", (ushort)life);
+            light.Definition.AutoRun = true;
+            light.Definition.ContinuousSingleton = life > 0;
+            light.Definition.FramesPerEmission = 1;
+            light.Definition.Setup!.LinkedDataType = ParticleLinkedDataType.PointLight;
+            light.Definition.Initializers.Add(new ParticleOpcode(0x58, 0, new[] { 16f, 20f, authored, authored }.Select(BitConverter.SingleToUInt32Bits).ToArray()));
+            var emitter = new ZoneParticleEmitter(light);
+            void ExpectAfter(int frames, float multiplier)
+            {
+                emitter.Update(frames, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
+                var particle = Assert.Single(emitter.Particles);
+                Assert.Equal((multiplier, multiplier), (particle.LightThetaMultiplier, particle.LightRangeMultiplier));
+            }
+            void Fade(float target)
+            {
+                emitter.FadeLight(target, 5);
+                emitter.FadeLightRange(target, 5);
+            }
+            // Faded before any start, it moves; the start puts it back.
+            Fade(1f - expected);
+            ExpectAfter(10, 1f - expected);
+            emitter.Trigger(0, 0);
+            ExpectAfter(10, expected);
+            Fade(1f - expected);
+            ExpectAfter(10, expected);
+            // Killed and started again, it is there again.
+            emitter.Kill();
+            emitter.Trigger(0, 0);
+            Fade(1f - expected);
+            ExpectAfter(10, expected);
         }
 
         [Fact]

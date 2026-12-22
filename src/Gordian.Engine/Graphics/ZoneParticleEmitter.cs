@@ -480,14 +480,16 @@ namespace Gordian.Engine.Graphics
         /// Whether a routine started this auto-running light: no routine moves it after that. Retail leaves such lights dark:
         /// the arch of an open stream in Promyvion-Mea and -Vahzl (<c>ma01</c>, <c>vd13</c>) and Bibiki Bay's lamps
         /// (<c>on01</c>), while it lights Promyvion-Holla's, which do not auto-run, and Castle Oztroja's, which auto-run but
-        /// are only faded (side by side, 2026-12-22, #1476). *Inference* that the start is what tells them apart.
+        /// are only faded (side by side, 2026-12-22, #1476). *Inference* that the start is what tells them apart,
+        /// and that a light authored lit is kept lit: all those compared are authored dark.
         /// </summary>
         private bool _lightKept;
 
         /// <summary>
         /// Moves the point light's brightness multiplier to <paramref name="target"/> over <paramref name="frames"/> from
         /// where it is (op 0x6F, <see cref="SceneCommandKind.LightFade"/>, #1476); it stays there until the next start.
-        /// An auto-running light a routine also starts (0x02) keeps what it was authored with (<see cref="_lightKept"/>).
+        /// An auto-running light keeps what it was authored with from the first time a routine starts it (0x02,
+        /// <see cref="_lightKept"/>).
         /// </summary>
         public void FadeLight(float target, int frames) => _lightPower = new LightDrive(true, _lightPower.Value, target, frames);
 
@@ -564,7 +566,14 @@ namespace Gordian.Engine.Graphics
             if (Def.Setup?.LinkedDataType != ParticleLinkedDataType.PointLight) return;
             // An auto-running light is there since the zone loaded and stays, out of the routines' hands, whether its
             // particle lasts or is renewed (Bibiki Bay's lamps live 10 or 20 frames).
-            if (Def.AutoRun && !StartsOnTrigger) _lightKept = true;
+            if (Def.AutoRun && !StartsOnTrigger)
+            {
+                if (_lightKept && Particles.Count > 0) return;
+                // The first start, or one after a kill: the light as authored again, whatever an earlier fade left.
+                _lightKept = true;
+                Particles.Clear();
+                _totalEmitted = 0;
+            }
             // One light per generator: a door opened again would add a second to the one its close only faded out.
             else if (LivesForever) Particles.Clear();
         }
