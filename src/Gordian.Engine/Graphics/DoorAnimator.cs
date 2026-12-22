@@ -20,8 +20,8 @@ namespace Gordian.Engine.Graphics
     /// <c>intc</c> pose (closed at load), takes its <c>into</c> pose at once when its entity is first seen open, plays
     /// <c>open</c> when the status turns to open (8) and <c>clos</c> when it leaves it. A routine started mid-way takes
     /// each leaf from where it is. The status is <see cref="ZoneDoors.StatusOf"/> (the event's while one set it). A door
-    /// whose entity goes out of range keeps its last pose until the next zone change, when it is shut again, as its
-    /// collision is (#1504).
+    /// whose entity is gone is drawn as at load at once, though it may still let one through
+    /// (<see cref="WorldState.IsDoorLeftOpen"/>; retail, Metalworks <c>_6l9</c>, 2026-12-21, #1504).
     /// Each move goes linearly from the leaf's pose at the move's start to its target over the move's duration (the
     /// easing is not known; *inference*). Door behaviour referenced from xi-tools (https://github.com/vekien/xi-tools,
     /// docs/zone/doors.md, after the PS2 client's <c>XiDoorActor</c>: OpenDoor / CloseDoor / InitOpenDoor / InitCloseDoor).
@@ -66,7 +66,7 @@ namespace Gordian.Engine.Graphics
             foreach (var (id, state) in _doors)
             {
                 if (entities.TryGetValue(id, out var entity)) Observe(state, ZoneDoors.StatusOf(entity) == ZoneDoors.StatusOpen, nowSeconds);
-                else if (state.Open == true && !world.IsDoorLeftOpen(id)) Reset(state); // open before a zone change (#1504)
+                else if (state.Open != null) Reset(state);
             }
         }
 
