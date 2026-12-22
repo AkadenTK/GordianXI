@@ -659,6 +659,78 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(3, h.Synths.Single().Items.Length);
         }
 
+        /// <summary>#1457: an item arriving while the History is open leaves the cursor on the recipe the grid shows.</summary>
+        [Fact]
+        public void History_AnItemChange_KeepsTheCursorOnTheGridsRecipe()
+        {
+            var h = new Harness();
+            h.History.Record(new SynthesisRequest(FireCrystal, new[] { ZincOre, ZincOre, ZincOre }), ZincOxide);
+            h.History.Record(new SynthesisRequest(WindCrystal, new[] { Seashell, Seashell, Seashell }), ShellPowder);
+            var grid = h.Menus.OpenSynthesisHistory(null)!;
+            var list = h.Menus.Top!;
+            h.Menus.Move(InputAction.MenuDown);
+            Assert.Equal(ZincOxide, grid.SynthesisRecipe!.ResultItemId);
+
+            h.Inventory.SetItem(ContainerId.Inventory, 8, Chestnut, 1, ItemLockFlag.Normal);
+            h.Menus.OnItemsChanged();
+            Assert.Equal(ZincOxide, list.SelectedItemRow!.Value.ItemId);
+            Assert.Equal(ZincOxide, grid.SynthesisRecipe!.ResultItemId);
+
+            // A recipe recorded meanwhile pushes the row down; the cursor goes with it.
+            h.History.Record(new SynthesisRequest(LightningCrystal, new[] { Chestnut }), BronzeCap);
+            h.Menus.OnItemsChanged();
+            Assert.Equal(new ushort[] { BronzeCap, ShellPowder, ZincOxide }, list.ItemRows.Select(r => r.ItemId));
+            Assert.Equal(ZincOxide, list.SelectedItemRow!.Value.ItemId);
+
+            h.Menus.Activate();
+            h.Menus.Activate();
+            Assert.Equal(FireCrystal, h.Synths.Single().Crystal);
+        }
+
+        /// <summary>
+        /// #1458: Crystal Synthesis and both Items lists open on the inventory slot last under the cursor in any of them, its row
+        /// at the top as far as the list's end allows; on the first row once the slot is not listed (retail on local LSB,
+        /// 2026-12-21).
+        /// </summary>
+        [Fact]
+        public void CrystalsAndItemsLists_ShareTheSlotLastUnderTheCursor()
+        {
+            var h = new Harness();
+            for (byte slot = 8; slot < 24; slot++) h.Inventory.SetItem(ContainerId.Inventory, slot, WindCrystal, 1, ItemLockFlag.Normal);
+            StockUiOpenMenu Crystals() => h.Menus.OpenCrystalList(null)!;
+            StockUiOpenMenu Items() => h.Menus.OpenItems(null)!;
+            StockUiOpenMenu Usable() => h.Menus.OpenItems(null, new StockUiTargetContext(StockUiTargetKind.Self, 0x01020304, "Knot"))!;
+            void LeaveOn(StockUiOpenMenu list, byte slot)
+            {
+                Harness.SelectStack(list, slot);
+                h.Menus.CloseAll();
+            }
+            void OpensOn(StockUiOpenMenu list, byte slot, int button)
+            {
+                Assert.Equal((slot, button), (list.SelectedItemRow!.Value.Slot, list.SelectedButtonId));
+                h.Menus.CloseAll();
+            }
+
+            LeaveOn(Crystals(), 3);
+            OpensOn(Crystals(), 3, 1);
+            OpensOn(Items(), 3, 1);
+            OpensOn(Usable(), 3, 1);
+            LeaveOn(Items(), 8);
+            OpensOn(Crystals(), 8, 1);
+            LeaveOn(Usable(), 23);
+            OpensOn(Crystals(), 23, StockUiItems.ListRows);
+
+            // The slot counts, not the row or the item: a stack gone above it, or another crystal in it, changes nothing.
+            h.Inventory.SetItem(ContainerId.Inventory, 2, 0, 0, ItemLockFlag.Normal);
+            h.Inventory.SetItem(ContainerId.Inventory, 23, FireCrystal, 1, ItemLockFlag.Normal);
+            OpensOn(Crystals(), 23, StockUiItems.ListRows);
+
+            // Zinc ore is not a crystal: the crystals open on their first row, which is then the slot remembered.
+            LeaveOn(Items(), 4);
+            OpensOn(Crystals(), 1, 1);
+            OpensOn(Items(), 1, 1);
+        }
+
         /// <summary>#1156: the cancel key on the grid only moves the cursor to Cancel; Confirm on Cancel goes back to the crystal list.</summary>
         [Fact]
         public void Grid_CancelKeyMovesToCancel_AndConfirmOnCancelGoesBackToTheCrystals()

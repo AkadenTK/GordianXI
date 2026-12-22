@@ -501,9 +501,30 @@ namespace Gordian.Engine.Ui
         /// </summary>
         private int _lastItemOptionsButton = StockUiItems.AutoSortButton;
 
-        /// <summary>The Equipment grid's last slot and the Items list's last place, remembered as retail keeps the cursor.</summary>
+        /// <summary>The Equipment grid's last slot, remembered as retail keeps the cursor.</summary>
         private int _lastEquipButton = 1;
-        private (int First, int Selected) _lastItemsPlace = (0, 1);
+
+        /// <summary>
+        /// The slot last under the cursor in the main menu's Items, the command menu's Items or Crystal Synthesis: the three
+        /// share it, and each opens on it (retail on local LSB, 2026-12-21, #1458).
+        /// </summary>
+        private (ContainerId Container, byte Slot)? _lastItemSlot;
+
+        /// <summary>
+        /// Puts a list just filled on <see cref="_lastItemSlot"/>, whatever item it holds now: its row at the top, or as near as
+        /// the list's end allows; the first row when the slot is not listed (called under the lock).
+        /// </summary>
+        private void SelectLastItemSlot(StockUiOpenMenu list)
+        {
+            int index = 0;
+            for (int i = 0; i < list.ItemRows.Count; i++)
+            {
+                if (_lastItemSlot == (list.ItemRows[i].Container, list.ItemRows[i].Slot)) index = i;
+            }
+            list.FirstRow = Math.Min(index, Math.Max(0, list.ItemRows.Count - list.VisibleRows));
+            list.ScrollFrom = list.FirstRow;
+            list.SelectedButtonId = index - list.FirstRow + 1;
+        }
 
         /// <summary>Whether a menu opened over <paramref name="parent"/> (directly) matches.</summary>
         internal bool HasChild(StockUiOpenMenu parent, Func<StockUiOpenMenu, bool> match)
@@ -536,17 +557,7 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 FillItemRows(menu);
-                if (!usable)
-                {
-                    int maxFirst = Math.Max(0, menu.Rows.Count - menu.VisibleRows);
-                    menu.FirstRow = Math.Clamp(_lastItemsPlace.First, 0, maxFirst);
-                    menu.ScrollFrom = menu.FirstRow;
-                    menu.SelectedButtonId = Math.Clamp(_lastItemsPlace.Selected, 1, Math.Max(1, Math.Min(menu.VisibleRows, menu.Rows.Count - menu.FirstRow)));
-                }
-                else
-                {
-                    menu.SelectedButtonId = 1;
-                }
+                SelectLastItemSlot(menu);
                 PushOpen(menu);
             }
             Changed?.Invoke();
@@ -742,7 +753,10 @@ namespace Gordian.Engine.Ui
             int maxFirst = Math.Max(0, rows.Count - menu.VisibleRows);
             if (before is { } previous)
             {
-                int index = rows.FindIndex(r => r.IsStorageOptions == previous.IsStorageOptions && r.Container == previous.Container && r.Slot == previous.Slot);
+                // The History's rows are recipes, not inventory slots (#1457).
+                int index = menu.ItemListKind == StockUiItemListKind.SynthesisHistory
+                    ? HistoryIndexOf(menu.Parent?.SynthesisRecipe)
+                    : rows.FindIndex(r => r.IsStorageOptions == previous.IsStorageOptions && r.Container == previous.Container && r.Slot == previous.Slot);
                 if (index >= 0 && (index < menu.FirstRow || index >= menu.FirstRow + menu.VisibleRows))
                 {
                     menu.FirstRow = Math.Clamp(index - menu.SelectedButtonId + 1, 0, maxFirst);
@@ -775,6 +789,7 @@ namespace Gordian.Engine.Ui
                     if (menu.IsItemList)
                     {
                         FillItemRows(menu);
+                        PreviewHistory(menu);
                         changed = true;
                     }
                     else if (menu.PeoplePurpose == StockUiPeoplePurpose.LinkshellItems)
@@ -825,11 +840,14 @@ namespace Gordian.Engine.Ui
             else if (changed) Changed?.Invoke();
         }
 
-        /// <summary>Remembers where an item window's cursor was (the Items list's place, its options' choice, the Equipment grid's slot).</summary>
+        /// <summary>Remembers where an item window's cursor was (the item lists' slot, the Items options' choice, the Equipment grid's slot).</summary>
         private void RememberItemWindow(StockUiOpenMenu menu)
         {
             if (menu.IsEquipment) _lastEquipButton = menu.SelectedButtonId;
-            else if (menu.ItemListKind == StockUiItemListKind.Items) _lastItemsPlace = (menu.FirstRow, menu.SelectedButtonId);
+            else if (menu.ItemListKind is StockUiItemListKind.Items or StockUiItemListKind.Usable or StockUiItemListKind.Crystals)
+            {
+                if (menu.SelectedItemRow is { } row) _lastItemSlot = (row.Container, row.Slot);
+            }
             else if (menu.IsItemOptions && menu.Parent is { ItemListKind: StockUiItemListKind.Items }) _lastItemOptionsButton = menu.SelectedButtonId;
         }
 

@@ -100,7 +100,7 @@ namespace Gordian.Engine.Ui
             return true;
         }
 
-        /// <summary>Synthesis > Crystal Synthesis: the inventory's crystals in the item list ("Items 3/30", "Select an item.").</summary>
+        /// <summary>Synthesis > Crystal Synthesis: the inventory's crystals in the item list ("Items 3/30", "Select an item."), on the slot last used (<see cref="SelectLastItemSlot"/>).</summary>
         public StockUiOpenMenu? OpenCrystalList(StockUiOpenMenu? parent)
         {
             var library = _library;
@@ -115,7 +115,7 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 FillItemRows(list);
-                list.SelectedButtonId = 1;
+                SelectLastItemSlot(list);
                 PushOpen(list);
             }
             Changed?.Invoke();
@@ -213,6 +213,15 @@ namespace Gordian.Engine.Ui
         }
 
         private IReadOnlyList<SynthesisHistoryEntry> HistoryEntries() => SynthesisHistory?.Invoke()?.Entries ?? Array.Empty<SynthesisHistoryEntry>();
+
+        /// <summary>The History row of a recipe; -1 when it is not in the History, or there is none.</summary>
+        private int HistoryIndexOf(SynthesisHistoryEntry? recipe)
+        {
+            if (recipe == null) return -1;
+            var entries = HistoryEntries();
+            for (int i = 0; i < entries.Count; i++) if (entries[i].SameRecipe(recipe)) return i;
+            return -1;
+        }
 
         /// <summary>
         /// The History grid's OK, greyed while the recipe shown lacks an item, or there is no recipe (retail on local LSB,
@@ -474,12 +483,6 @@ namespace Gordian.Engine.Ui
             if (!top.IsSynthesisGrid || !top.IsSynthesisHistory) return false;
             var library = _library;
             if (library == null || !library.TryGetMenu(StockUiSynthesis.HistoryListMenu, out var template)) return false;
-            int index = 0;
-            if (top.SynthesisRecipe is { } recipe)
-            {
-                var entries = HistoryEntries();
-                for (int i = 0; i < entries.Count; i++) if (entries[i].SameRecipe(recipe)) index = i;
-            }
             var definition = Placed(template, StockUiSynthesis.ListX, template.Frame.Y);
             var list = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null, VisibleRowsOf(definition))
             {
@@ -489,7 +492,7 @@ namespace Gordian.Engine.Ui
                 ItemOwner = this,
             };
             FillItemRows(list);
-            SelectEntry(list, index);
+            SelectEntry(list, HistoryIndexOf(top.SynthesisRecipe));
             PushOpen(list);
             PreviewHistory(list);
             return true;
@@ -547,11 +550,7 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 FillItemRows(list);
-                var entries = HistoryEntries();
-                for (int i = 0; i < entries.Count; i++)
-                {
-                    if (entries[i].SameRecipe(recipe)) SelectEntry(list, i);
-                }
+                SelectEntry(list, HistoryIndexOf(recipe));
                 PreviewHistory(list);
             }
             Changed?.Invoke();
