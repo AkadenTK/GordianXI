@@ -666,13 +666,15 @@ namespace Gordian.Core.World.Collision
                             if (Vector3.DistanceSquared(center, ClosestPointOnTriangle(center, t.A, t.B, t.C)) >= reach * reach) continue;
 
                             var slide = move - (normal * push);
+                            bool known = false; // another triangle of a wall already touched, or a duplicate of one
                             for (int i = 0; i < count; i++)
                             {
                                 var other = touching[i];
+                                known |= Vector2.Dot(other, normal) > CoplanarNormalDot;
                                 if (Vector2.Dot(slide, other) < into
                                     && Vector2.Dot(move - (other * Vector2.Dot(move, other)), normal) < into) return true;
                             }
-                            touching[count++] = normal;
+                            if (!known) touching[count++] = normal;
                         }
                     }
                 }

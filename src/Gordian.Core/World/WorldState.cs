@@ -162,7 +162,10 @@ namespace Gordian.Core.World
         /// </summary>
         internal void SetSubAreaCollision(Collision.ZoneCollisionMesh? zone, Collision.ZoneCollisionMesh? merged)
         {
-            if (ReferenceEquals(zone, _collision)) _subAreaCollision = merged;
+            lock (_collisionSync)
+            {
+                if (ReferenceEquals(zone, _collision)) _subAreaCollision = merged;
+            }
         }
 
         /// <summary>The building interior the local player is in and those near them (#68).</summary>

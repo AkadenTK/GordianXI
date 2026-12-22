@@ -457,6 +457,55 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(0.0f, me.Position.Y, 0.1f);
         }
 
+        /// <summary>#1521: a crease that itself falls steeper than the limit is slid down to the floor.</summary>
+        [Fact]
+        public void SteepSlopes_WhoseCreaseIsSteep_AreSlidDownAlongIt()
+        {
+            // Two 1.5-yalms-per-yalm faces, x = 0 their crease, which falls 1.5 yalms per yalm towards -Z; a floor at Y = 0.
+            var triangles = Floor(-20, -40, 20, 0, 0.0f).ToList();
+            foreach (float side in new[] { 1.0f, -1.0f })
+            {
+                var normal = Vector3.Normalize(new Vector3(-side * 1.5f, -1.0f, -1.5f));
+                Vector3 a = new(0, 0, 0), b = new(0, -30, 20), c = new(side * 8, -12, 0), d = new(side * 8, -42, 20);
+                triangles.Add(new CollisionTriangle(a, b, c, normal, false, CollisionTerrain.Stone, false));
+                triangles.Add(new CollisionTriangle(b, d, c, normal, false, CollisionTerrain.Stone, false));
+            }
+            var (controller, _, me) = OnMesh(new ZoneCollisionMesh(triangles), new Vector3(0.05f, -7.575f, 5.0f), direction: 192);
+            controller.SettleOnGround(me);
+            Assert.True(controller.IsFalling); // an arrival on a steep face slides with no key held
+            for (int i = 0; i < 120; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+
+            Assert.False(controller.IsFalling);
+            Assert.Equal(0.0f, me.Position.Y, 0.05f);
+            Assert.True(me.Position.Z < 0.1f, $"slid to {me.Position}");
+        }
+
+        /// <summary>#1521: a fall that lands against a wall, and is pushed clear of it, ends on the floor there.</summary>
+        [Fact]
+        public void AFall_PushedClearOfAWall_EndsOnTheFloorBesideIt()
+        {
+            // A 30-degree floor rising towards +X with a wall at x = 5 facing -X, so low that the body first touches it on landing.
+            float rise = MathF.Tan(30.0f * MathF.PI / 180.0f);
+            var normal = Vector3.Normalize(new Vector3(-rise, -1.0f, 0.0f));
+            Vector3 a = new(0, 0, -10), b = new(0, 0, 10), c = new(8, -8 * rise, -10), d = new(8, -8 * rise, 10);
+            Vector3 e = new(5, 5, -10), f = new(5, 5, 10), g = new(5, -3.5f, -10), h = new(5, -3.5f, 10);
+            var mesh = new ZoneCollisionMesh(new List<CollisionTriangle>
+            {
+                new(a, b, c, normal, false, CollisionTerrain.Stone, false), new(b, d, c, normal, false, CollisionTerrain.Stone, false),
+                new(e, f, g, new Vector3(-1, 0, 0), false, CollisionTerrain.Stone, false), new(f, h, g, new Vector3(-1, 0, 0), false, CollisionTerrain.Stone, false),
+            });
+            var (controller, input, me) = OnMesh(mesh, new Vector3(4.8f, -6.0f, 0.0f), direction: 192);
+            input.SetKeyDown(GordianKey.W);
+            controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            input.SetKeyUp(GordianKey.W);
+            me.Position = new Vector3(4.8f, -6.0f, 0.0f);
+            for (int i = 0; i < 30; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 20.0));
+
+            Assert.False(controller.IsFalling);
+            Assert.InRange(me.Position.X, 4.4f, 4.75f); // pushed off the wall's top edge
+            Assert.Equal(-me.Position.X * rise, me.Position.Y, 0.02f);
+        }
+
         /// <summary>
         /// #1503: the foot rounding holds the feet past a tread's edge while a floor is within a step below it, and not over a
         /// deeper drop.

@@ -1397,6 +1397,11 @@ namespace Gordian.Engine.Input
                     localEnt.Position = placed;
                     _airborne = false; // a placement in mid-air holds until the player moves
                     _fallSpeed = 0.0f;
+                    if ((EffectiveCollision & CollisionLayers.Ground) != 0 && _world.Collision is { } mesh
+                        && TryFindGround(mesh, placed, FootRadius, out var ground) && MathF.Abs(ground.Height - placed.Y) <= PlacedOnFloorTolerance)
+                    {
+                        StartSlide(mesh, localEnt, ground);
+                    }
                 }
                 bool turned = localEnt.Direction != correctedDirection;
                 localEnt.Direction = correctedDirection;
@@ -1996,11 +2001,18 @@ namespace Gordian.Engine.Input
                 return;
             }
             localEnt.Position = new Vector3(position.X, ground.Height, position.Z);
-            if (SlidesOff(collision, localEnt.Position, ground))
-            {
-                _airborne = true;
-                _fallSpeed = 0.0f;
-            }
+            StartSlide(collision, localEnt, ground);
+        }
+
+        /// <summary>How near the floor (yalms) a server placement stands on it, and slides if it is too steep; one higher up holds.</summary>
+        private const float PlacedOnFloorTolerance = 0.1f;
+
+        /// <summary>Starts a slide (<see cref="FallStep"/>) for a player standing on <paramref name="ground"/> too steep to stand on (#1521).</summary>
+        private void StartSlide(ZoneCollisionMesh collision, WorldEntity localEnt, in GroundHit ground)
+        {
+            if (!SlidesOff(collision, localEnt.Position, ground)) return;
+            _airborne = true;
+            _fallSpeed = 0.0f;
         }
 
         /// <summary>
@@ -2025,6 +2037,7 @@ namespace Gordian.Engine.Input
             localEnt.Position = new Vector3(localEnt.Position.X, ground.Height, localEnt.Position.Z);
             _airborne = false;
             _fallSpeed = 0.0f;
+            StartSlide(collision, localEnt, ground);
             _doorFloorId = DoorFloorUnder(localEnt); // an open door the server sends during the zone-in hold then drops the player
         }
 
@@ -2074,7 +2087,15 @@ namespace Gordian.Engine.Input
                 if (clear != position && TryFindGround(collision, clear, FootRadius, out var under))
                 {
                     position = clear;
-                    falling |= under.Height - position.Y > FallThreshold;
+                    if (!falling && under.Height - position.Y > FallThreshold)
+                    {
+                        falling = true;
+                    }
+                    else if (!falling)
+                    {
+                        position.Y = under.Height;
+                        falling = SlidesOff(collision, position, under);
+                    }
                 }
             }
 
