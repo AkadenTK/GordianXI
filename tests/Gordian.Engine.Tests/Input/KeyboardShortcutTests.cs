@@ -162,6 +162,41 @@ public class KeyboardShortcutTests
 
     [Theory]
     [InlineData(KeyboardMode.Full)] [InlineData(KeyboardMode.Compact1)] [InlineData(KeyboardMode.Compact2)]
+    public void AssignedRangedAttackAndCallForHelp_SendTheirActions(KeyboardMode mode)
+    {
+        foreach (var modifier in new[] { GordianKey.LeftCtrl, GordianKey.LeftAlt })
+        foreach (var (label, key, action) in new[] { ("Ranged Attack", GordianKey.G, CliActionId.Shoot), ("Call For Help", GordianKey.K, CliActionId.Help) })
+        {
+            var sent = new System.Collections.Concurrent.ConcurrentQueue<byte[]>();
+            var (controller, input, service, world) = Harness(mode, sent: sent);
+            KeyboardAssignments.Assign(controller.Profile, KeyboardAssignments.Commands.Single(f => f.Label == label), new InputChord(key));
+            controller.Profile = KeyboardLayout.Resolve(controller.Profile, mode);
+            world.UpsertEntity(new WorldEntity(102, 3, EntityType.Monster) { Name = "Target", IsSpawned = true, Hpp = 100 });
+            service.SetTargetByServerId(102);
+            input.SetKeyDown(modifier); input.SetKeyDown(key); controller.Update(TimeSpan.FromMilliseconds(16));
+            var packet = Assert.Single(sent);
+            Assert.Equal(0x01A, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(packet) % 512);
+            Assert.Equal((ushort)action, System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(0x0A)));
+            controller.Update(TimeSpan.FromMilliseconds(16)); Assert.Single(sent); // held: once
+        }
+    }
+
+    /// <summary>Retail's Ranged Attack key with nothing targeted (local LSB, 2026-12-20, #1484): the command error alone, nothing sent.</summary>
+    [Fact]
+    public void RangedAttackKey_WithNoTarget_PrintsTheCommandErrorAlone()
+    {
+        var (controller, input, _, _) = Harness(KeyboardMode.Compact2); // a send would throw
+        controller.Chat = new StockUiChat();
+        var lines = new System.Collections.Generic.List<ChatLogLine>();
+        controller.Chat.Log.LineAdded += lines.Add;
+        controller.Profile.Bind(InputAction.RangedAttack, new InputChord(GordianKey.G, InputModifiers.Control));
+        input.SetKeyDown(GordianKey.LeftCtrl); input.SetKeyDown(GordianKey.G); controller.Update(TimeSpan.FromMilliseconds(16));
+        var line = Assert.Single(lines);
+        Assert.Equal((ChatLogChannel.System, PlayerActionResult.CommandErrorText), (line.Channel, line.Text));
+    }
+
+    [Theory]
+    [InlineData(KeyboardMode.Full)] [InlineData(KeyboardMode.Compact1)] [InlineData(KeyboardMode.Compact2)]
     public void DisplayShortcuts_PreserveVisibilityOwners_UseExistingScreenshotHandler(KeyboardMode mode)
     {
         var (controller, input, service, _) = Harness(mode);

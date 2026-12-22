@@ -206,6 +206,24 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
+        /// What a chat channel's key types on the new line, or null for any other action. Retail types the command and leaves
+        /// the default chat mode alone; the tab above the line follows the command (retail on local LSB, 2026-12-20: Ctrl+S,
+        /// L, R, U, X and Q, #1484).
+        /// </summary>
+        private string? ShortcutText(InputAction action) => action switch
+        {
+            InputAction.OpenSayChat => "/say ",
+            InputAction.OpenPartyChat => "/party ",
+            InputAction.OpenLinkshellChat => "/linkshell ",
+            InputAction.OpenLinkshell2Chat => "/linkshell2 ",
+            InputAction.OpenUnityChat => "/unity ",
+            InputAction.OpenAssistChat => "/assiste ",
+            InputAction.OpenTellChat => "/tell ",
+            InputAction.ReplyToTell => _lastReceivedTell.Length == 0 ? "/tell " : $"/tell {_lastReceivedTell} ",
+            _ => null,
+        };
+
+        /// <summary>
         /// Opens the input line for a key pressed in gameplay, returning true when it did (the key is then the
         /// line's, not the character's): Space in every layout, or a key the profile binds to
         /// <see cref="InputAction.OpenChat"/> (the slash key, and Space in the Full layout). The character the chat
@@ -223,19 +241,9 @@ namespace Gordian.Engine.Ui
         {
             if (Input.IsOpen) return false;
             if (profile != null && profile.TryGetAction(new InputChord(key, modifiers), out var shortcut)
-                && shortcut is InputAction.OpenPartyChat or InputAction.OpenSayChat or InputAction.OpenLinkshellChat or InputAction.OpenTellChat or InputAction.ReplyToTell)
+                && ShortcutText(shortcut) is { } shortcutText)
             {
-                Input.SetMode(shortcut switch
-                {
-                    InputAction.OpenPartyChat => ChatInputMode.Party,
-                    InputAction.OpenLinkshellChat => ChatInputMode.Linkshell,
-                    InputAction.OpenTellChat or InputAction.ReplyToTell => ChatInputMode.Tell,
-                    _ => ChatInputMode.Say,
-                });
-                Input.Open();
-                if (shortcut == InputAction.OpenTellChat) Input.InsertText("/tell ");
-                if (shortcut == InputAction.ReplyToTell)
-                    Input.InsertText(_lastReceivedTell.Length == 0 ? "/tell " : $"/tell {_lastReceivedTell} ");
+                Input.Open(text: shortcutText);
                 return true;
             }
             bool explicitChat = profile?.KeyboardLayout is { Supported: true } keyboard

@@ -2417,20 +2417,27 @@ namespace Gordian.Engine.Input
             if (_inputState.WasActionTriggered(InputAction.ToggleAttack) && !_actionService.RefuseKeyWhileUnconscious(Gordian.Core.Network.ChatCommandResultKind.CombatAttack, say: false))
             {
                 if (_actionService.Combat is { IsEngaged: true }) _ = _actionService.DisengageAsync();
-                else _ = AttackByKeyAsync(_actionService);
+                else _ = CommandByKeyAsync(_actionService, _actionService.AttackAsync());
             }
+            if (_inputState.WasActionTriggered(InputAction.RangedAttack) && !_actionService.RefuseKeyWhileUnconscious(Gordian.Core.Network.ChatCommandResultKind.CombatRanged, say: false))
+                _ = CommandByKeyAsync(_actionService, _actionService.ShootAsync());
+            if (_inputState.WasActionTriggered(InputAction.CallForHelp) && !_actionService.RefuseKeyWhileUnconscious(Gordian.Core.Network.ChatCommandResultKind.CallForHelp, say: false))
+                _ = CommandByKeyAsync(_actionService, _actionService.CallForHelpAsync());
             if (_inputState.WasActionTriggered(InputAction.CheckTarget) && !_actionService.RefuseKeyWhileUnconscious(Gordian.Core.Network.ChatCommandResultKind.Check, say: false))
                 _ = _actionService.CheckAsync();
         }
 
         /// <summary>
-        /// The attack key's <c>/attack</c>: an error result (the client's own "Cannot attack target.", #739, or a failed send)
-        /// goes to the log in the error colour, as a typed one does. Warnings (nothing targeted, mounted) print nothing.
+        /// The command a key stands for (Attack, Ranged Attack, Call For Help): an error result (the client's own "Cannot attack
+        /// target.", #739, or a failed send) goes to the log in the error colour, as a typed one does. A command error (Ranged
+        /// Attack with nothing targeted) prints its line alone in white, without the echo a typed command gets (retail on local
+        /// LSB, 2026-12-20, #1484). Warnings (nothing to attack, mounted) print nothing.
         /// </summary>
-        private static async Task AttackByKeyAsync(PlayerActionService service)
+        private async Task CommandByKeyAsync(PlayerActionService service, Task<PlayerActionResult> command)
         {
-            var result = await service.AttackAsync().ConfigureAwait(false);
+            var result = await command.ConfigureAwait(false);
             if (result.Kind == PlayerActionResultKind.Error && !string.IsNullOrEmpty(result.Message)) service.Menus.PostError(result.Message);
+            if (result.Kind == PlayerActionResultKind.CommandError) Chat?.Log.Add(Ui.ChatLogChannel.System, result.Message);
         }
 
         private void UpdateActionTriggers()
