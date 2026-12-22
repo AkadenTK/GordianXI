@@ -2,7 +2,7 @@
 
 > One row for every feature of the retail client a player can use: windows and menus, config settings, text commands, activities, events and the PlayOnline services. Each row has a GordianXI status and the issue behind any gap, so what is missing is found by listing retail rather than by running into it. Release rules: [release-targets.md](../release-targets.md). Packets and event opcodes have their own registries ([network/packets.md](../network/packets.md), [events/opcodes.md](../events/opcodes.md)); a row here names the ids and points at them rather than repeating them.
 
-**Status: first full pass 2026-12-13.** 307 rows: 159 done, 63 partial, 74 missing, 11 n/a (recounted 2026-12-20). Many `partial` activities run through the event VM with no doc, test or capture behind them; those say "unverified" and are listed under [Needs an in-game check](#needs-an-in-game-check).
+**Status: first full pass 2026-12-13.** 307 rows: 160 done, 62 partial, 74 missing, 11 n/a (recounted 2026-12-22). Many `partial` activities run through the event VM with no doc, test or capture behind them; those say "unverified" and are listed under [Needs an in-game check](#needs-an-in-game-check).
 
 ## Conventions
 
@@ -102,7 +102,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Mog House moogle > Open Mog House / Remodel | done | | | | `StockUiMenuController.MogHouse.cs` (OpenHouse, Remodel) |
 | Mog House exit menu, incl. Change floors and Mog Garden | done | | | Mog Garden content itself is not this pass. Retail's menu without the exit quest, outside the home nation and on a visit not checked: #1345 | `MogHouseExitMenu.cs`; #354, #509 |
 | Away-from-home moogle (`mogext`: Storage, Delivery Box, Change Jobs) | done | | | | `StockUiMenuEntries.cs` AwayMoogleMenu; #1153, #1284 |
-| Chat mode list (Say, Tell, Party, Linkshell, Linkshell 2, Unity, Shout) | done | | | Tab name beside input #1267 (1.0) | `StockUiMenuEntries.cs` chatctrl |
+| Chat mode list (Say, Tell, Party, Linkshell, Linkshell 2, Unity, Shout) | partial | Beta | #1562 | No "Chat Range" box over the target window for the mode selected; tab name beside input #1267 (1.0) | `StockUiMenuEntries.cs` chatctrl |
 
 ## Config settings
 
@@ -191,7 +191,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/autogroup`, `/ag` | missing | Beta | #1302 | Party menu's Autogroup exists (#1233 for its lines); no command | not in CCR |
 | `/join` | done | | | GordianXI also `/accept` | CCR:281 |
 | `/decline` | done | | | GordianXI also `/refuse` | CCR:282 |
-| `/partycmd`, `/pcmd` `add\|leave\|kick\|breakup\|leader` | done | | #1286 | GordianXI also takes `/leave`, `/kick`, `/disband`; `leader` and `kick` print nothing, as retail (#1425); GordianXI also takes `invite` / `disband` for `add` / `breakup`, which retail ignores | CCR:296 `ParsePartyCmd` |
+| `/partycmd`, `/pcmd` `add\|leave\|kick\|breakup\|leader\|looter` | partial | Beta | #1286, #1563 | `looter` (make a member quartermaster) does nothing; GordianXI also takes `/leave`, `/kick`, `/disband`; `leader` and `kick` print nothing, as retail (#1425); GordianXI also takes `invite` / `disband` for `add` / `breakup`, which retail ignores | CCR:296 `ParsePartyCmd` |
 | `/alliancecmd`, `/acmd` `add\|leave\|kick\|breakup\|leader` | done | | #1286 | every subcommand prints nothing of its own, as retail (#1425); GordianXI also takes `invite` / `disband` for `add` / `breakup`, which retail ignores | CCR:386; PAS.Macros.cs:272-295 |
 | `/nominate`, `/propose` | done | | | | CCR:349 |
 | `/vote` | done | | | | CCR:350 |

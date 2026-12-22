@@ -2096,7 +2096,17 @@ namespace Gordian.App.Graphics
             if (Drag.Unlocked) return false;
             var menus = session.ActionService.Menus;
             bool menusShown = (_hiddenElements & StockUiElement.Menus) == 0 && !menus.Suspended && !session.Chat.HidesMenus;
-            return (menusShown && menus.OpenMenus.Any(m => m.CoversAllianceWindows)) || ShownPalette(session) != null;
+            return (menusShown && HasMenuOverAllianceWindows(menus.OpenMenus)) || ShownPalette(session) != null;
+        }
+
+        /// <summary>Whether an open menu reaches the alliance windows' place (a loop: this runs every frame).</summary>
+        private static bool HasMenuOverAllianceWindows(IReadOnlyList<StockUiOpenMenu> open)
+        {
+            for (int i = 0; i < open.Count; i++)
+            {
+                if (open[i].CoversAllianceWindows) return true;
+            }
+            return false;
         }
 
         /// <summary>

@@ -66,6 +66,7 @@ namespace Gordian.App.Tests.Graphics
             }
             int first = top + menu.Buttons[0].Y, second = top + menu.Buttons[1].Y;
             Assert.True(Light(x + 98, x + 104, first + 8, 150));  // the MP number's last digit, past the gauge
+            Assert.False(Light(x + 98, x + 104, first + 8, 230)); // ...at 3/4 strength
             Assert.True(Light(x, x + 40, second, 120));           // the name...
             Assert.False(Light(x, x + 40, second, 185));          // ...greyed
             Assert.False(Light(x + 50, x + 104, second + 6, 120)); // no zone text

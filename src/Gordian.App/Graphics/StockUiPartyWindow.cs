@@ -134,7 +134,7 @@ namespace Gordian.App.Graphics
         /// <summary>How far right of the alliance leader's white ball its yellow party-leader ball sits.</summary>
         private const float SecondBallOffset = 7;
 
-        /// <summary>Opt-in party status icons: drawn this size, this far from the window's side, one row per member.</summary>
+        /// <summary>Party status icons: drawn this size, this far from the window's side, one row per member.</summary>
         public const float StatusIconSize = 16, StatusIconGap = 2;
 
         /// <summary>
@@ -428,7 +428,7 @@ namespace Gordian.App.Graphics
         public static string FitName(string name) =>
             name.Length <= NameMaxLength ? name : string.Concat(name.AsSpan(0, NameCutLength), "...");
 
-        private static void DrawRightAligned(StockUiRenderer renderer, UiFont font, string text, float right, float y, float scale, UiColor? color)
+        private static void DrawRightAligned(StockUiRenderer renderer, UiFont font, string text, float right, float y, float scale, UiColor color)
         {
             float width = font.MeasureWidth(text) * scale;
             renderer.DrawText(font, text, right - width, y, scale, color);
