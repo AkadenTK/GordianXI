@@ -652,10 +652,10 @@ namespace Gordian.Engine.Actions
                 return;
             }
             if (entity.IsInEvent) return;
-            // WorldEntity.IsServerTargetable's flags without InvisFlag: a party member under the Invisible spell can still be
-            // targeted (for a cure), and retail keeps such a target (the maintainer's check, 2026-12-01).
             bool selected = CurrentTarget?.ServerId == entity.ServerId;
             if (selected && !entity.IsTargetOff) _targetTakenWhileOff = false;
+            // WorldEntity.IsServerTargetable's flags without InvisFlag: a party member under the Invisible spell can still be
+            // targeted (for a cure), and retail keeps such a target (the maintainer's check, 2026-12-01).
             bool untargetable = (entity.IsTargetOff && !(selected && _targetTakenWhileOff)) || entity.IsHiddenByServer || entity.IsSleeping;
             if (entity.IsDeadBattleEntity)
             {

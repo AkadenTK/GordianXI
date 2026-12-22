@@ -250,6 +250,22 @@ namespace Gordian.Engine.Tests.Macros
             Assert.Equal([Key(), Key(1)], committed!.Phrases.Select(p => p.Key));
         }
 
+        /// <summary>Tab completes a name after an opening quote of either kind and leaves the quote on the line (#1493).</summary>
+        [Theory]
+        [InlineData("/mount \"Red R", "/mount \"Red Raptor")]
+        [InlineData("/mount 'Red R", "/mount 'Red Raptor")]
+        [InlineData("'Red R", "'Red Raptor")]
+        [InlineData("Hunter'Red R", "Hunter'Red Refresh")] // not an opening quote: only the last word, R, is completed
+        public void Tab_AfterAnOpeningQuote_KeepsTheQuote(string typed, string expected)
+        {
+            var field = new StockUiTextField();
+            field.OpenRich(new ChatText(string.Empty), MacroLibrary.MaxLineLength, MacroLibrary.PhraseLength,
+                Catalog(expected.EndsWith("Refresh", StringComparison.Ordinal) ? "Refresh" : "Red Raptor"), (_, _) => { });
+            field.InsertText(typed);
+            field.HandleKey(GordianKey.Tab, InputModifiers.None);
+            Assert.Equal(expected, field.Text);
+        }
+
         [Fact]
         public void EditorField_StopsAtTheLinesSixtyBytes()
         {
