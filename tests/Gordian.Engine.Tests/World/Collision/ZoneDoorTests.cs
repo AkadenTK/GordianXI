@@ -289,6 +289,28 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(0.0f, animator.GetPose("_6l0", 0, 10.0).Rotation.Y, 3);
         }
 
+        /// <summary>A door is drawn shut as soon as its entity goes, and takes its open pose at once when sent open again (retail, 2026-12-21, #1504).</summary>
+        [Fact]
+        public void DoorAnimator_DrawsADoorShut_WhenItsEntityGoes()
+        {
+            var animator = new DoorAnimator(new Dictionary<string, ZoneDoorRoutines> { ["_6l0"] = GuildRoutines() });
+            var world = WorldWithDoor(ZoneDoors.StatusOpen);
+            animator.Update(world, 0.0);
+            Assert.Equal(-1.4f, animator.GetPose("_6l0", 0, 0.0).Rotation.Y, 3);
+            world.TryGetByServerId(0x0100F000, out var door);
+
+            world.RemoveEntity(0x0100F000);
+            animator.Update(world, 1.0);
+            Assert.Equal(DoorLeafPose.Shut, animator.GetPose("_6l0", 0, 1.0));
+            Assert.False(animator.IsMoving("_6l0", 1.0));
+
+            door!.IsSpawned = true;
+            world.UpsertEntity(door);
+            animator.Update(world, 2.0);
+            Assert.False(animator.IsMoving("_6l0", 2.0));
+            Assert.Equal(-1.4f, animator.GetPose("_6l0", 0, 2.0).Rotation.Y, 3);
+        }
+
         [Fact]
         public void LeafTransform_TurnsTheLeafAboutItsPlacementOrigin()
         {
@@ -335,9 +357,51 @@ namespace Gordian.Engine.Tests.World.Collision
             var eventClosed = WorldWithDoor(ZoneDoors.StatusOpen, ZoneDoors.StatusClosed);
             Assert.Single(ZoneDoors.EvaluateClosed(eventClosed.Collision, eventClosed));
 
-            // No door entity (never sent, or out of range): the doorway does not block.
+            // No door entity (not sent yet, or never): closed, as on retail (#1504).
             var empty = new WorldState { Collision = new ZoneCollisionMesh(Array.Empty<CollisionTriangle>()) { Doors = new[] { GuildDoor } } };
-            Assert.Empty(ZoneDoors.EvaluateClosed(empty.Collision, empty));
+            Assert.Single(ZoneDoors.EvaluateClosed(empty.Collision, empty));
+        }
+
+        /// <summary>A door keeps its last state when its entity goes, until the next zone change (retail, 2026-12-21, #1504).</summary>
+        [Fact]
+        public void EvaluateClosed_RemovedDoorKeepsItsLastState_UntilTheWorldIsCleared()
+        {
+            var world = WorldWithDoor(ZoneDoors.StatusOpen);
+            var floors = new List<PlatformHeight>();
+            world.RemoveEntity(0x0100F000);
+            ZoneDoors.AddClosedFloors(world.Collision!, world, floors);
+            Assert.Empty(ZoneDoors.EvaluateClosed(world.Collision, world));
+            Assert.Empty(floors);
+
+            // Back and closed, then gone again: closed.
+            world.UpsertEntity(new WorldEntity(0x0100F000, 0x100, EntityType.Door) { TransportId = "_6l0", AnimationState = ZoneDoors.StatusClosed, IsSpawned = true });
+            Assert.Single(ZoneDoors.EvaluateClosed(world.Collision, world));
+            world.RemoveEntity(0x0100F000);
+            Assert.Single(ZoneDoors.EvaluateClosed(world.Collision, world));
+
+            var zoned = WorldWithDoor(ZoneDoors.StatusOpen);
+            zoned.RemoveEntity(0x0100F000);
+            zoned.Clear();
+            Assert.Single(ZoneDoors.EvaluateClosed(zoned.Collision, zoned));
+        }
+
+        /// <summary>A door the server never sent stops the running player at its face (#1504).</summary>
+        [Fact]
+        public void UnsentDoor_StopsTheRunningPlayer()
+        {
+            var world = new WorldState { Collision = new ZoneCollisionMesh(new[]
+            {
+                new CollisionTriangle(new Vector3(-120, 1.96f, -40), new Vector3(-70, 1.96f, -40), new Vector3(-70, 1.96f, 10), -Vector3.UnitY, false, default, false),
+                new CollisionTriangle(new Vector3(-120, 1.96f, -40), new Vector3(-70, 1.96f, 10), new Vector3(-120, 1.96f, 10), -Vector3.UnitY, false, default, false),
+            }) { Doors = new[] { GuildDoor } } };
+            var me = new PlayerEntity(1, 1) { Position = new Vector3(-98.0f, 1.96f, -18.39f), IsSpawned = true };
+            world.UpsertEntity(me);
+            var input = new Gordian.Engine.Input.InputState();
+            var controller = new Gordian.Engine.Input.PlayerLocomotionController(input, Gordian.Engine.Input.InputProfile.CreateCompact(), world,
+                new LocalPlayerState { ServerId = 1 }) { CameraYaw = 0f }; // east, +X
+            input.SetKeyDown(Gordian.Engine.Input.GordianKey.W);
+            for (int i = 0; i < 60; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60));
+            Assert.Equal(-96.27f - 0.035f - Radius, me.Position.X, 0.02f);
         }
 
         [Fact]
@@ -475,6 +539,8 @@ namespace Gordian.Engine.Tests.World.Collision
             ushort index = 0x100;
             foreach (var id in new[] { "_0b3", "_0b4", "_0b5" })
                 world.UpsertEntity(new WorldEntity(0x100B000u + index, index++, EntityType.Door) { TransportId = id, AnimationState = status, IsSpawned = true });
+            // The barrier around the floors, which LandSandBoat sends open.
+            world.UpsertEntity(new WorldEntity(0x100B1D9, 0x1D9, EntityType.Door) { TransportId = "_0ba", AnimationState = ZoneDoors.StatusOpen, IsSpawned = true });
             var input = new Gordian.Engine.Input.InputState();
             var controller = new Gordian.Engine.Input.PlayerLocomotionController(input, Gordian.Engine.Input.InputProfile.CreateCompact(), world,
                 new LocalPlayerState { ServerId = 1 }) { CameraYaw = 0f }; // east, +X
