@@ -172,7 +172,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
-        /// Cancel on the door's area list goes back to the exit menu; an event closes the list or the exit menu and brings
+        /// Cancel on the door's area list goes back to the exit menu; an event closes the list and brings
         /// nothing back (retail on local LSB, 2026-12-22, #1488).
         /// </summary>
         [Fact]
