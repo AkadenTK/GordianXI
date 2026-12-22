@@ -390,6 +390,10 @@ namespace Gordian.Engine.Tests.Ui
             public readonly List<string> Notices = new();
             public readonly List<(EquipSlotId Slot, EquipsetRequestItem Change, EquipsetRequestItem[] Others)> Checks = new();
             public readonly List<int> Equipped = new(), Locked = new();
+            public ushort[] Missing = Array.Empty<ushort>();
+            public PlayerActionResult StyleLockAnswer = PlayerActionResult.Ok("locked");
+            public DateTime StyleLockReady = DateTime.MinValue;
+            public readonly List<string> Lines = new();
             public EquipsetSlotEntry[] Validation = Array.Empty<EquipsetSlotEntry>();
 
             public SetHarness()
@@ -399,8 +403,12 @@ namespace Gordian.Engine.Tests.Ui
                 Menus.EquipCharacter = () => new StockUiEquipCharacter(1, 30);
                 Menus.NoticePosted += Notices.Add;
                 Menus.EquipSets = () => Book;
-                Menus.EquipSetEquip = n => { Equipped.Add(n); return Task.FromResult(PlayerActionResult.Ok(string.Empty)); };
-                Menus.EquipSetStyleLock = n => { Locked.Add(n); return Task.FromResult(PlayerActionResult.Ok(string.Empty)); };
+                Menus.EquipSetEquip = n => { Equipped.Add(n); return Task.FromResult<IReadOnlyList<ushort>>(Missing); };
+                Menus.EquipSetPieceNotFound = id => Lines.Add(StockUiEquipSets.PieceNotFoundFallback(Records[id].Name));
+                Menus.StyleLockReady = () => StyleLockReady;
+                Menus.TintedNoticePosted += (m, _) => Lines.Add(m);
+                Menus.EquipSetStyleLock = n => { Locked.Add(n); return Task.FromResult(StyleLockAnswer); };
+                Menus.ErrorPosted += m => Lines.Add("error: " + m);
                 Menus.EquipSetCheck = (slot, change, rest) => { Checks.Add((slot, change, rest)); return Task.CompletedTask; };
                 Menus.EquipSetValidation = () => Validation;
                 Inventory.SetContainerSizes(ContainerId.Inventory, 80, 80);
@@ -482,14 +490,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(options.IsEquipSetOptions);
             Assert.Equal(3, options.EquipSetNumber);
             Assert.Equal(StockUiEquipSets.OptionsX, options.Menu.Frame.X);
-            // #385 (retail, 2026-11-08): only Paste is greyed, until a set is copied; an empty set's Equip and Style Lock stay white,
-            // and Equip on it logs "Set #3 equipped." with nothing sent.
+            // #385 (retail, 2026-11-08): only Paste is greyed, until a set is copied; an empty set's Equip and Style Lock stay white.
             Assert.False(options.IsGreyed(StockUiEquipSets.EquipButton));
-            var tinted = new List<string>();
-            h.Menus.TintedNoticePosted += (m, _) => { lock (tinted) tinted.Add(m); };
-            h.Choose(StockUiEquipSets.EquipButton);
-            Assert.Equal(new[] { "Set #3 equipped." }, tinted);
-            Assert.Empty(h.Equipped);
             Assert.False(options.IsGreyed(StockUiEquipSets.StyleLockButton));
             Assert.True(options.IsGreyed(StockUiEquipSets.PasteButton));
             // Its top is level with the chosen set's capsule (row 3 of the list).
@@ -506,18 +508,39 @@ namespace Gordian.Engine.Tests.Ui
             // Use Current asks first (ROM/165/72 #279).
             h.Choose(StockUiEquipSets.UseCurrentButton);
             Assert.Equal(StockUiEquipSets.FallbackText(StockUiEquipSets.UseCurrentPromptText), h.Menus.Top!.Message);
+            // #1480: the options have closed under the question, and the bar keeps the set's name with no help line.
+            Assert.Same(chosen, h.Menus.Top.Parent);
+            Assert.DoesNotContain(options, h.Menus.OpenMenus);
+            Assert.Equal(("Set003", null), StockUiMenuHelpBar.Of(h.Menus.Top, null, null));
             await AnswerYesAsync(h, () => !h.Book.Get(3).IsEmpty);
             var set = h.Book.Get(3);
             Assert.Equal(EquipmentSetPiece.Item(ContainerId.Wardrobe, 1, BronzeSword), set[EquipSlotId.Main]);
             Assert.Equal(EquipmentSetPiece.Item(ContainerId.Inventory, 4, BronzeCap), set[EquipSlotId.Head]);
-            Assert.False(options.IsGreyed(StockUiEquipSets.EquipButton));
+            // #1479: the slots with nothing worn are saved as "Remove piece", so the set takes off what is there.
+            Assert.Equal(14, set.Pieces.Count(p => p.Kind == EquipmentSetPieceKind.Remove));
+            Assert.Same(chosen, h.Menus.Top);
+            Assert.Equal(3, chosen.SelectedEquipSet);
 
+            // Equip and Style Lock go back to the list; an item not found is named first (#1480).
+            h.Missing = new[] { Shield };
+            h.Menus.Activate();
             h.Choose(StockUiEquipSets.EquipButton);
-            h.Choose(StockUiEquipSets.StyleLockButton);
+            Assert.Same(chosen, h.Menus.Top);
             Assert.Equal(new[] { 3 }, h.Equipped);
+            Assert.Equal(new[] { "Unable to find the Lauan Shield.", "Set #3 equipped." }, h.Lines);
+            h.Menus.Activate();
+            h.Choose(StockUiEquipSets.StyleLockButton);
+            Assert.Same(chosen, h.Menus.Top);
             Assert.Equal(new[] { 3 }, h.Locked);
-            for (int i = 0; i < 50 && tinted.Count < 2; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
-            lock (tinted) Assert.Equal(new[] { "Set #3 equipped.", "Set #3 equipped." }, tinted);
+            Assert.Equal("locked", h.Lines[^1]);
+
+            // Style Lock is greyed while the style lock's wait runs, and does nothing then.
+            h.StyleLockReady = DateTime.UtcNow.AddMinutes(1);
+            h.Menus.Activate();
+            Assert.True(h.Menus.Top!.IsGreyed(StockUiEquipSets.StyleLockButton));
+            h.Choose(StockUiEquipSets.StyleLockButton);
+            Assert.True(h.Menus.Top!.IsEquipSetOptions);
+            Assert.Equal(new[] { 3 }, h.Locked);
 
             // Copy goes back to the set list with no message (#385, retail), then Paste into another set (it asks, #277).
             int notices = h.Notices.Count;
@@ -529,32 +552,61 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             h.Choose(StockUiEquipSets.PasteButton);
             Assert.Equal(StockUiEquipSets.FallbackText(StockUiEquipSets.PastePromptText), h.Menus.Top!.Message);
-            Assert.False(h.Menus.OpenMenus.First(m => m.IsEquipSetOptions).IsGreyed(StockUiEquipSets.PasteButton));
             await AnswerYesAsync(h, () => !h.Book.Get(5).IsEmpty);
             Assert.Equal(set[EquipSlotId.Main], h.Book.Get(5)[EquipSlotId.Main]);
+
+            // The copy is forgotten once the list closes (#1480).
+            h.Menus.Activate();
+            Assert.False(h.Menus.Top!.IsGreyed(StockUiEquipSets.PasteButton));
+            h.Menus.CloseAll();
+            Assert.True(h.OpenOptions(5).IsGreyed(StockUiEquipSets.PasteButton));
         }
 
         /// <summary>
-        /// #385 (retail, 2026-11-08): No on a set prompt keeps the options, and Esc goes back
-        /// to the set list, closing the options too.
+        /// On an empty set Equip still logs "Set #3 equipped." (#385) and Style Lock nothing; a refused style lock prints its line
+        /// in the error colour (#1480).
         /// </summary>
         [Fact]
-        public async Task EquipSets_PromptEscGoesBackToTheList_NoKeepsTheOptions()
+        public void EquipSets_EquipOnAnEmptySet_AndStyleLockRefusals()
+        {
+            var h = new SetHarness();
+            h.OpenOptions(3);
+            h.Choose(StockUiEquipSets.EquipButton);
+            Assert.Equal(new[] { "Set #3 equipped." }, h.Lines);
+
+            h.Lines.Clear();
+            h.StyleLockAnswer = PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.LockstyleSet);
+            h.Menus.Activate();
+            h.Choose(StockUiEquipSets.StyleLockButton);
+            Assert.Equal(new[] { 3 }, h.Locked);
+            Assert.Empty(h.Lines);
+
+            h.StyleLockAnswer = PlayerActionResult.Warn("wait", ChatCommandResultKind.LockstyleSet);
+            h.Menus.Activate();
+            h.Choose(StockUiEquipSets.StyleLockButton);
+            Assert.Equal(new[] { "error: wait" }, h.Lines);
+        }
+
+        /// <summary>
+        /// #1480 (retail, 2026-12-21): No and Esc on a set prompt both go back to the set list, on the set. #385 had No keep
+        /// the options.
+        /// </summary>
+        [Fact]
+        public void EquipSets_PromptNoAndEscGoBackToTheList()
         {
             var h = new SetHarness();
             h.Book.Set(2, new EquipmentSet("Kept").WithPiece(EquipSlotId.Head, EquipmentSetPiece.Item(ContainerId.Inventory, 4, BronzeCap)));
-            var options = h.OpenOptions(2);
+            var list = h.OpenOptions(2).Parent!;
             h.Choose(StockUiEquipSets.DeleteButton);
             Assert.True(h.Menus.Top!.IsPrompt);
             h.Choose(2); // No
-            for (int i = 0; i < 50 && !ReferenceEquals(h.Menus.Top, options); i++) await Task.Delay(10, TestContext.Current.CancellationToken);
-            Assert.Same(options, h.Menus.Top);
+            Assert.Same(list, h.Menus.Top);
 
+            h.Menus.Activate();
             h.Choose(StockUiEquipSets.DeleteButton);
             h.Menus.CloseTop(); // Esc
-            for (int i = 0; i < 50 && !h.Menus.Top!.IsEquipSetList; i++) await Task.Delay(10, TestContext.Current.CancellationToken);
-            Assert.True(h.Menus.Top!.IsEquipSetList);
-            Assert.DoesNotContain(h.Menus.OpenMenus, m => m.IsEquipSetOptions);
+            Assert.Same(list, h.Menus.Top);
+            Assert.Equal(2, list.SelectedEquipSet);
             Assert.False(h.Book.Get(2).IsEmpty);
         }
 
@@ -606,7 +658,7 @@ namespace Gordian.Engine.Tests.Ui
             grid.SelectedButtonId = StockUiCheck.ButtonOf(EquipSlotId.Sub);
             Assert.Equal(Shield, grid.DescribedItem);
             // The options and the set list give way to the grid and its list (image-12).
-            Assert.True(grid.OverlapsAuthored(h.Menus.OpenMenus.First(m => m.IsEquipSetOptions)));
+            Assert.DoesNotContain(h.Menus.OpenMenus, m => m.IsEquipSetOptions);
             Assert.True(grid.OverlapsAuthored(h.Menus.OpenMenus.First(m => m.IsEquipSetList)));
 
             // Main: the list right of the grid (x 198) takes the cursor; Storage Options opens mcrmogc (image-14), the wardrobe there.
@@ -647,10 +699,10 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.OnEquipSetValidated(answer);
             Assert.Equal(EquipmentSetPieceKind.Remove, h.Book.Get(1)[EquipSlotId.Sub].Kind);
 
-            // The list opens on the set's item; "Remove piece." marks the slot and asks the server (RemoveItemFlg).
+            // The next list opens on the row the last one was left on (#1480); "Remove piece." marks the slot and asks the server
+            // (RemoveItemFlg).
             h.Choose(StockUiCheck.ButtonOf(EquipSlotId.Main));
-            var again = h.Menus.Top!;
-            Assert.Equal(sword + 1, again.SelectedButtonId);
+            Assert.Equal(sword + 1, h.Menus.Top!.SelectedButtonId);
             h.Choose(2);
             Assert.Equal(EquipmentSetPieceKind.Remove, h.Book.Get(1)[EquipSlotId.Main].Kind);
             Assert.True(grid.IsEquipSetRemoved(StockUiCheck.ButtonOf(EquipSlotId.Main)));
@@ -663,6 +715,58 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(EquipmentSetPieceKind.Empty, h.Book.Get(1)[EquipSlotId.Main].Kind);
             Assert.Equal(2, h.Checks.Count);
         }
+
+        /// <summary>
+        /// #1480 (retail, 2026-12-21): the grid starts on the inventory wherever the set's items are; a slot's list opens on
+        /// Storage Options, in its item's storage or the inventory for a slot without one; what is worn now is marked, not
+        /// what the set holds; the grid's list keeps the last slot's storage; and Esc from the grid goes to the set list.
+        /// </summary>
+        [Fact]
+        public void EquipSets_SlotListsStartOnStorageOptions_AndTheGridFollowsTheirStorage()
+        {
+            var h = new SetHarness();
+            const ushort otherSword = 16536;
+            h.Inventory.SetItem(ContainerId.Wardrobe, 3, otherSword, 1, ItemLockFlag.Normal);
+            var lookup = h.Menus.ItemLookup!;
+            h.Menus.ItemLookup = id => id == otherSword
+                ? new ItemRecord { ItemId = id, Name = "Other Sword", Level = 1, JobsMask = 0x7FFFFE, Skill = 3, EquipSlotsMask = 1 << (int)EquipSlotId.Main }
+                : lookup(id);
+            h.Inventory.SetEquip(EquipSlotId.Main, ContainerId.Wardrobe, 3);
+            h.Book.Set(1, new EquipmentSet("Tank").WithPiece(EquipSlotId.Main, EquipmentSetPiece.Item(ContainerId.Wardrobe, 1, BronzeSword)));
+            var setList = h.OpenOptions(1).Parent!;
+            h.Choose(StockUiEquipSets.EditButton);
+            var grid = h.Menus.Top!;
+            Assert.Equal(ContainerId.Inventory, grid.EquipContainer);
+
+            h.Choose(StockUiCheck.ButtonOf(EquipSlotId.Main));
+            var list = h.Menus.Top!;
+            Assert.Equal(1, list.SelectedButtonId);
+            Assert.Equal(ContainerId.Wardrobe, list.ItemContainer);
+            Assert.Equal("Other Sword", Assert.Single(list.ItemRows, r => r.Equipped).Name);
+            Assert.Equal(StockUiItems.HelpSelectItem, list.ItemHelpBar!.Value.HelpTextId);
+            list.SelectedButtonId = 2; // "Remove piece." has no help line
+            Assert.Equal(-1, list.ItemHelpBar!.Value.HelpTextId);
+            list.SelectedButtonId = 5;
+            h.Menus.CloseTop();
+            Assert.Same(grid, h.Menus.Top);
+            Assert.Equal(ContainerId.Wardrobe, grid.EquipContainer);
+
+            // Ammo holds nothing: the inventory, whose list ends at "Keep same piece.".
+            h.Choose(StockUiCheck.ButtonOf(EquipSlotId.Ammo));
+            Assert.Equal(ContainerId.Inventory, h.Menus.Top!.ItemContainer);
+            Assert.Equal(3, h.Menus.Top!.SelectedButtonId);
+            h.Menus.CloseTop();
+            h.Menus.CloseTop();
+            Assert.Same(setList, h.Menus.Top);
+
+            // Edit again: the grid on the slot it was left on, the lists on Storage Options again.
+            h.Menus.Activate();
+            h.Choose(StockUiEquipSets.EditButton);
+            Assert.Equal(StockUiCheck.ButtonOf(EquipSlotId.Ammo), h.Menus.Top!.SelectedButtonId);
+            h.Menus.Activate();
+            Assert.Equal(1, h.Menus.Top!.SelectedButtonId);
+        }
+
         [Fact]
         public void EquipSets_ChangeNameTypesInTheSetsCapsule_EnterKeepsIt_EscapeDropsIt()
         {
@@ -880,22 +984,60 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public async Task Equipset_NamesItemsNotFound_EmptyAndBadNumbersSendNothing()
+        public async Task Equipset_LeavesOutItemsNotFoundWithoutALine_BadNumbersAreCommandErrors()
         {
             var h = new ServiceHarness();
             h.Service.EquipmentSets.Set(1, new EquipmentSet("Gone").WithPiece(EquipSlotId.Sub, EquipmentSetPiece.Item(ContainerId.Inventory, 9, Shield)));
             var missing = await h.Service.ExecuteCommandAsync("/equipset 1");
-            Assert.Equal(PlayerActionResultKind.Warning, missing.Kind);
-            Assert.Contains("Lauan Shield", missing.Message);
+            Assert.True(missing.Success);
+            Assert.Equal(string.Empty, missing.Message);
+            Assert.Equal(new[] { Shield }, await h.Service.SendEquipsetAsync(1)); // the menu's Equip names it
             Assert.Empty(h.Sent);
-            // Retail: no set, a word and a number out of range are its command error (#1064); an empty set is GordianXI's warning.
+            // Retail: no set, a word and a number out of range are its command error (#1064).
             foreach (string bad in new[] { "/equipset", "/equipset 0", "/equipset 201", "/equipset x" })
             {
                 var result = await h.Service.ExecuteCommandAsync(bad);
                 Assert.Equal(PlayerActionResultKind.CommandError, result.Kind);
             }
-            Assert.Equal(PlayerActionResultKind.Warning, (await h.Service.ExecuteCommandAsync("/equipset 2")).Kind);
             Assert.Empty(h.Sent);
+        }
+
+        /// <summary>An empty set sends and prints nothing (retail, 2026-12-22, #1480).</summary>
+        [Theory]
+        [InlineData("/equipset 50")]
+        [InlineData("/lockstyleset 50")]
+        [InlineData("/lockstyleset 50 echo")]
+        public async Task EmptySet_SendsAndPrintsNothing(string line)
+        {
+            var h = new ServiceHarness();
+            var result = await h.Service.ExecuteCommandAsync(line);
+            Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message);
+            Assert.Empty(h.Sent);
+        }
+
+        /// <summary>
+        /// Use Current while gear is loading: a slot whose item has not arrived is left out, not saved as "Remove piece", and the
+        /// set stays as it is until the server has said what is worn (PR #1556 review).
+        /// </summary>
+        [Fact]
+        public void FromWorn_MarksOnlyEmptySlotsAsRemove()
+        {
+            var saved = new EquipmentSet("Tank").WithPiece(EquipSlotId.Sub, EquipmentSetPiece.Item(ContainerId.Inventory, 5, Shield));
+            var inventory = new InventoryState();
+            Assert.Same(saved, StockUiEquipSets.FromWorn(saved, null));
+            Assert.Same(saved, StockUiEquipSets.FromWorn(saved, inventory));
+
+            inventory.SetEquip(EquipSlotId.Main, ContainerId.Wardrobe, 1); // its item comes later
+            inventory.SetEquip(EquipSlotId.Head, ContainerId.Inventory, 0); // LandSandBoat's unequip
+            var loading = StockUiEquipSets.FromWorn(saved, inventory);
+            Assert.Equal(EquipmentSetPiece.Empty, loading[EquipSlotId.Main]);
+            Assert.Equal(EquipmentSetPiece.Remove, loading[EquipSlotId.Head]);
+            Assert.Equal(EquipmentSetPiece.Remove, loading[EquipSlotId.Sub]);
+
+            inventory.SetContainerSizes(ContainerId.Wardrobe, 80, 80);
+            inventory.SetItem(ContainerId.Wardrobe, 1, BronzeSword, 1, ItemLockFlag.Normal);
+            Assert.Equal(EquipmentSetPiece.Item(ContainerId.Wardrobe, 1, BronzeSword), StockUiEquipSets.FromWorn(saved, inventory)[EquipSlotId.Main]);
         }
 
         [Fact]
@@ -909,6 +1051,7 @@ namespace Gordian.Engine.Tests.Ui
             var result = await h.Service.ExecuteCommandAsync("/lockstyleset 7 echo");
 
             Assert.True(result.Success);
+            Assert.Equal("Appearance locked to equipment set 7.", result.Message);
             byte[] p = h.Single(0x053);
             Assert.Equal(16, p[4]); // Count
             Assert.Equal((byte)LockstyleMode.Set, p[5]);
@@ -923,8 +1066,32 @@ namespace Gordian.Engine.Tests.Ui
 
             h.Sent.Clear();
             Assert.Equal(PlayerActionResultKind.CommandError, (await h.Service.ExecuteCommandAsync("/lockstyleset 7 loud")).Kind);
-            Assert.Equal(PlayerActionResultKind.Warning, (await h.Service.ExecuteCommandAsync("/lockstyleset 8")).Kind); // empty
             Assert.Empty(h.Sent);
+        }
+
+        /// <summary>#1480 (retail, 2026-12-21): a style lock change is refused for some seconds after the last one; the query is not.</summary>
+        [Fact]
+        public async Task StyleLock_ChangesWaitForTheLastOne()
+        {
+            var h = new ServiceHarness();
+            var now = new DateTime(2026, 12, 21, 0, 0, 0, DateTimeKind.Utc);
+            h.Service.UtcNow = () => now;
+            h.Service.EquipmentSets.Set(7, new EquipmentSet("Look").WithPiece(EquipSlotId.Main, EquipmentSetPiece.Item(ContainerId.Wardrobe, 7, BronzeSword)));
+            Assert.True((await h.Service.ExecuteCommandAsync("/lockstyle on")).Success);
+            h.Sent.Clear();
+            now += PlayerActionService.StyleLockWait - TimeSpan.FromSeconds(1);
+            foreach (string line in new[] { "/lockstyle on", "/lockstyle off", "/lockstyleset", "/lockstyleset 7 echo" })
+            {
+                var refused = await h.Service.ExecuteCommandAsync(line);
+                Assert.Equal(PlayerActionResultKind.Warning, refused.Kind);
+                Assert.Equal("You must wait longer before repeating that action.", refused.Message);
+            }
+            Assert.Empty(h.Sent);
+            Assert.True((await h.Service.ExecuteCommandAsync("/lockstyle")).Success);
+            h.Single(0x053);
+            now += TimeSpan.FromSeconds(1);
+            Assert.True((await h.Service.ExecuteCommandAsync("/lockstyle off")).Success);
+            Assert.Equal(2, h.Sent.Count);
         }
 
         [Fact]

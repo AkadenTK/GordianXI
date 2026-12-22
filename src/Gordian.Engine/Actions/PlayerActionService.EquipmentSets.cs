@@ -57,9 +57,36 @@ namespace Gordian.Engine.Actions
             }
         }
 
+        /// <summary>
+        /// How long after a style lock change the client refuses the next one: <c>/lockstyle on</c> and <c>off</c>,
+        /// <c>/lockstyleset</c>, the Equipment Sets' Style Lock and Config's (Misc. 3) share it, <c>/lockstyle</c> alone is free.
+        /// PROVISIONAL: retail on local LSB, 2026-12-21 (#1480), took the next one 8.8, 9.0 and 9.7 s after the last and refused
+        /// others up to about 9.5 s after.
+        /// </summary>
+        internal static readonly TimeSpan StyleLockWait = TimeSpan.FromSeconds(9);
+
+        /// <summary>Retail's line for a style lock change inside <see cref="StyleLockWait"/>, in the error pink.</summary>
+        internal const string StyleLockWaitText = "You must wait longer before repeating that action.";
+
+        /// <summary>The clock <see cref="StyleLockWait"/> runs on (tests replace it).</summary>
+        internal Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
+
+        /// <summary>When the style lock can be changed again (UTC).</summary>
+        public DateTime StyleLockReadyUtc { get; private set; }
+
+        /// <summary>The refusal of a style lock change inside <see cref="StyleLockWait"/>, logged with the time left; null when it may go out.</summary>
+        private PlayerActionResult? RefuseWhileStyleLockWaits(ChatCommandResultKind kind)
+        {
+            var left = StyleLockReadyUtc - UtcNow();
+            if (left <= TimeSpan.Zero) return null;
+            GordianLog.Info(LogCategories.Lockstyle, $"{kind} refused: {left.TotalSeconds:F1} s left of the style lock's wait.");
+            return PlayerActionResult.Warn(StyleLockWaitText, kind);
+        }
+
         /// <summary>A lock command was sent: Enable and Set turn the lock on, Disable off (the server's message confirms it).</summary>
         private void NoteStyleLockSent(LockstyleMode mode)
         {
+            if (mode is LockstyleMode.Enable or LockstyleMode.Set or LockstyleMode.Disable) StyleLockReadyUtc = UtcNow() + StyleLockWait;
             if (mode is LockstyleMode.Enable or LockstyleMode.Set) _styleLock = StyleLockStatus.On;
             else if (mode == LockstyleMode.Disable) _styleLock = StyleLockStatus.Off;
         }
@@ -107,7 +134,9 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// <c>/lockstyleset</c>: without a set number retail sends C2S 0x053 mode Enable (as <c>/lockstyle on</c>); with one,
         /// mode Set with the set's sixteen slots in slot order (empty and "Remove piece" slots with item 0, which
-        /// LandSandBoat shows as the worn item), and <c>echo</c> sets Flags bit 0 (XiPackets world/client/0x0053).
+        /// LandSandBoat shows as the worn item), and <c>echo</c> sets Flags bit 0 (XiPackets world/client/0x0053) and prints
+        /// "Appearance locked to equipment set 3.". An empty set sends and prints nothing (see
+        /// <see cref="EquipsetAsync(string)"/>).
         /// </summary>
         public async Task<PlayerActionResult> LockstyleSetAsync(string args)
         {
@@ -126,7 +155,12 @@ namespace Gordian.Engine.Actions
         {
             if (!EquipmentSetBook.IsValidNumber(number)) return PlayerActionResult.CommandError(ChatCommandResultKind.LockstyleSet);
             var set = EquipmentSets.Get(number);
-            if (set.IsEmpty) return PlayerActionResult.Warn($"Equipment set {number} ({set.Name}) is empty.", ChatCommandResultKind.LockstyleSet);
+            if (set.IsEmpty)
+            {
+                GordianLog.Info(LogCategories.Lockstyle, $"Style lock to set {number} not sent: the set is empty.");
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.LockstyleSet);
+            }
+            if (RefuseWhileStyleLockWaits(ChatCommandResultKind.LockstyleSet) is { } refused) return refused;
             var module = InventoryModule;
             if (module == null) return PlayerActionResult.Fail("Style lock is unavailable: no inventory module.", ChatCommandResultKind.LockstyleSet);
 
@@ -134,13 +168,17 @@ namespace Gordian.Engine.Actions
             GordianLog.Info(LogCategories.Lockstyle, $"/lockstyleset {number} ({set.Name}){(echo ? " echo" : string.Empty)}: 0x053 Set.");
             await module.SetLockstyleAsync(LockstyleMode.Set, echo, items).ConfigureAwait(false);
             NoteStyleLockSent(LockstyleMode.Set);
-            return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.LockstyleSet);
+            return PlayerActionResult.Ok(
+                echo ? Menus.EquipSetText(StockUiEquipSets.StyleLockedText, StockUiEquipSets.StyleLockedFallback, number) : string.Empty,
+                ChatCommandResultKind.LockstyleSet);
         }
 
         /// <summary>
         /// <c>/equipset &lt;n&gt;</c>: equips set <paramref name="args"/> with C2S 0x051, one entry per slot holding an item or a
         /// "Remove piece" mark (index 0, which LandSandBoat's <c>EquipItem</c> takes as unequip). Each item is looked for where
-        /// the set recorded it, else anywhere it can be worn from; items not found are named in a notice and left out.
+        /// the set recorded it, else anywhere it can be worn from. Items not found are left out without a line, and an empty set
+        /// sends and prints nothing (retail on local LSB, 2026-12-22, #1480). Retail gives its command error for an empty set only
+        /// while the character has never opened that page of twenty in the set list; GordianXI has every set from the start.
         /// </summary>
         public async Task<PlayerActionResult> EquipsetAsync(string args)
         {
@@ -155,10 +193,24 @@ namespace Gordian.Engine.Actions
         {
             if (!EquipmentSetBook.IsValidNumber(number)) return PlayerActionResult.CommandError(ChatCommandResultKind.Equipset);
             var set = EquipmentSets.Get(number);
-            if (set.IsEmpty) return PlayerActionResult.Warn($"Equipment set {number} ({set.Name}) is empty.", ChatCommandResultKind.Equipset);
-            var module = InventoryModule;
-            if (module == null) return PlayerActionResult.Fail("Equipment sets are unavailable: no inventory module.", ChatCommandResultKind.Equipset);
+            if (set.IsEmpty)
+            {
+                GordianLog.Info(LogCategories.Equipset, $"/equipset {number} not sent: the set is empty.");
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Equipset);
+            }
+            if (InventoryModule == null) return PlayerActionResult.Fail("Equipment sets are unavailable: no inventory module.", ChatCommandResultKind.Equipset);
+            await SendEquipsetAsync(number).ConfigureAwait(false);
+            return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Equipset);
+        }
 
+        /// <summary>
+        /// Sends C2S 0x051 for equipment set <paramref name="number"/> and returns the ids of its items that were not found, which
+        /// only the Equipment Sets window names (#1480). A set with nothing to change sends nothing.
+        /// </summary>
+        public async Task<IReadOnlyList<ushort>> SendEquipsetAsync(int number)
+        {
+            var module = InventoryModule ?? throw new InvalidOperationException("no inventory module");
+            var set = EquipmentSets.Get(number);
             var (entries, missing) = EquipsetEntries(set, module.State);
             if (entries.Count > 0)
             {
@@ -167,11 +219,9 @@ namespace Gordian.Engine.Actions
             }
             if (missing.Count > 0)
             {
-                var names = new List<string>(missing.Count);
-                foreach (ushort id in missing) names.Add(StockUiShop.Lookup(Menus.ItemLookup, id).Name);
-                return PlayerActionResult.Warn($"Equipment set {number}: not found in your inventory or wardrobes: {string.Join(", ", names)}.", ChatCommandResultKind.Equipset);
+                GordianLog.Info(LogCategories.Equipset, $"Set {number} ({set.Name}): items not found: {string.Join(", ", missing)}.");
             }
-            return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Equipset);
+            return missing;
         }
 
         private static bool TryParseSetNumber(string word, out int number) =>

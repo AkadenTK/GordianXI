@@ -205,6 +205,30 @@ namespace Gordian.Engine.Tests.Ui
                 list.SelectedButtonId = index + 1;
             }
 
+            /// <summary>One wind crystal in each of slots 8 to 23, so the lists scroll.</summary>
+            public void FillWithWindCrystals()
+            {
+                for (byte slot = 8; slot < 24; slot++) Inventory.SetItem(ContainerId.Inventory, slot, WindCrystal, 1, ItemLockFlag.Normal);
+            }
+
+            public StockUiOpenMenu Crystals() => Menus.OpenCrystalList(null)!;
+            public StockUiOpenMenu Items() => Menus.OpenItems(null)!;
+            public StockUiOpenMenu UsableItems() => Menus.OpenItems(null, new StockUiTargetContext(StockUiTargetKind.Self, 0x01020304, "Knot"))!;
+
+            /// <summary>Closes the menus with a list's cursor on an inventory slot.</summary>
+            public void LeaveOn(StockUiOpenMenu list, byte inventorySlot)
+            {
+                SelectStack(list, inventorySlot);
+                Menus.CloseAll();
+            }
+
+            /// <summary>The list just opened has its cursor on an inventory slot, at a row on screen; closes it.</summary>
+            public void AssertOpensOn(StockUiOpenMenu list, byte inventorySlot, int button)
+            {
+                Assert.Equal((inventorySlot, button), (list.SelectedItemRow!.Value.Slot, list.SelectedButtonId));
+                Menus.CloseAll();
+            }
+
             /// <summary>Confirm on a grid slot, then on a material, then (for a stack) the count.</summary>
             public void Place(StockUiOpenMenu grid, int slot, ushort itemId, uint? count = null) => Place(grid, slot, list => Select(list, itemId), count);
 
@@ -657,6 +681,140 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             Assert.Equal((FireCrystal, (byte)1), (h.Synths.Single().Crystal, h.Synths.Single().Slot));
             Assert.Equal(3, h.Synths.Single().Items.Length);
+        }
+
+        /// <summary>#1457: an item arriving while the History is open leaves the cursor on the recipe the grid shows.</summary>
+        [Fact]
+        public void History_AnItemChange_KeepsTheCursorOnTheGridsRecipe()
+        {
+            var h = new Harness();
+            h.History.Record(new SynthesisRequest(FireCrystal, new[] { ZincOre, ZincOre, ZincOre }), ZincOxide);
+            h.History.Record(new SynthesisRequest(WindCrystal, new[] { Seashell, Seashell, Seashell }), ShellPowder);
+            var grid = h.Menus.OpenSynthesisHistory(null)!;
+            var list = h.Menus.Top!;
+            h.Menus.Move(InputAction.MenuDown);
+            Assert.Equal(ZincOxide, grid.SynthesisRecipe!.ResultItemId);
+
+            h.Inventory.SetItem(ContainerId.Inventory, 8, Chestnut, 1, ItemLockFlag.Normal);
+            h.Menus.OnItemsChanged();
+            Assert.Equal(ZincOxide, list.SelectedItemRow!.Value.ItemId);
+            Assert.Equal(ZincOxide, grid.SynthesisRecipe!.ResultItemId);
+
+            // A recipe recorded meanwhile pushes the row down; the cursor goes with it.
+            h.History.Record(new SynthesisRequest(LightningCrystal, new[] { Chestnut }), BronzeCap);
+            h.Menus.OnItemsChanged();
+            Assert.Equal(new ushort[] { BronzeCap, ShellPowder, ZincOxide }, list.ItemRows.Select(r => r.ItemId));
+            Assert.Equal(ZincOxide, list.SelectedItemRow!.Value.ItemId);
+
+            h.Menus.Activate();
+            h.Menus.Activate();
+            Assert.Equal(FireCrystal, h.Synths.Single().Crystal);
+        }
+
+        /// <summary>#1457: a recipe recorded while the empty History is open comes under the cursor, and the grid shows it.</summary>
+        [Fact]
+        public void EmptyHistory_ARecipeRecorded_ShowsInTheGrid()
+        {
+            var h = new Harness();
+            var grid = h.Menus.OpenSynthesisHistory(null)!;
+            Assert.Null(grid.SynthesisRecipe);
+            h.History.Record(new SynthesisRequest(FireCrystal, new[] { ZincOre, ZincOre, ZincOre }), ZincOxide);
+            h.Menus.OnItemsChanged();
+            Assert.Equal(ZincOxide, grid.SynthesisRecipe!.ResultItemId);
+        }
+
+        /// <summary>
+        /// #1458: Crystal Synthesis and both Items lists open on the inventory slot last under the cursor in any of them, its row
+        /// at the top as far as the list's end allows (retail on local LSB, 2026-12-21).
+        /// </summary>
+        [Fact]
+        public void CrystalsAndItemsLists_ShareTheSlotLastUnderTheCursor()
+        {
+            var h = new Harness();
+            h.FillWithWindCrystals();
+            h.LeaveOn(h.Crystals(), 3);
+            h.AssertOpensOn(h.Crystals(), 3, 1);
+            h.AssertOpensOn(h.Items(), 3, 1);
+            h.AssertOpensOn(h.UsableItems(), 3, 1);
+            h.LeaveOn(h.Items(), 8);
+            h.AssertOpensOn(h.Crystals(), 8, 1);
+            h.LeaveOn(h.UsableItems(), 23);
+            h.AssertOpensOn(h.Crystals(), 23, StockUiItems.ListRows);
+        }
+
+        /// <summary>#1458: the slot is remembered, not the row or the item: a stack gone above it, or another crystal in it, changes nothing.</summary>
+        [Fact]
+        public void CrystalList_RemembersTheSlot_NotTheRowOrTheItem()
+        {
+            var h = new Harness();
+            h.FillWithWindCrystals();
+            h.LeaveOn(h.Crystals(), 8);
+            h.Inventory.SetItem(ContainerId.Inventory, 2, 0, 0, ItemLockFlag.Normal);
+            h.Inventory.SetItem(ContainerId.Inventory, 8, FireCrystal, 1, ItemLockFlag.Normal);
+            h.AssertOpensOn(h.Crystals(), 8, 1);
+        }
+
+        /// <summary>#1458: with the slot not a crystal's, the crystals open on their first row, which is then the slot remembered.</summary>
+        [Fact]
+        public void CrystalList_OpensOnItsFirstRow_WhenTheSlotIsNotListed()
+        {
+            var h = new Harness();
+            h.LeaveOn(h.Items(), 4); // zinc ore
+            h.AssertOpensOn(h.Crystals(), 1, 1);
+            h.AssertOpensOn(h.Items(), 1, 1);
+        }
+
+        /// <summary>#1458: items changing under a new grid leave its material list on the shared slot.</summary>
+        [Fact]
+        public void MaterialList_KeepsItsSlot_WhenItemsChangeUnderTheGrid()
+        {
+            var h = new Harness();
+            h.FillWithWindCrystals();
+            h.LeaveOn(h.Items(), 23);
+            var crystals = h.Crystals();
+            var grid = h.Menus.OpenSynthesisGrid(crystals, crystals.SelectedItemRow!.Value)!;
+            h.Inventory.SetItem(ContainerId.Inventory, 2, 0, 0, ItemLockFlag.Normal);
+            h.Menus.OnItemsChanged();
+            Assert.Equal(grid.CompanionRows.Count - StockUiItems.ListRows, grid.SynthesisMaterialList!.FirstRow);
+            h.Menus.Activate();
+            Assert.Equal((byte)23, h.Menus.Top!.SelectedItemRow!.Value.Slot);
+        }
+
+        /// <summary>
+        /// #1458: a new grid's material list, beside the grid from the start, stands on the slot the item lists share as it was
+        /// before the crystal was picked, and leaves it alone; Cancel returns to the list with the crystal's row at the top
+        /// (retail on local LSB, 2026-12-21).
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void MaterialList_StartsOnTheSharedSlot_AndCancelPutsTheCrystalAtTheTop(bool fromItems)
+        {
+            var h = new Harness();
+            h.FillWithWindCrystals();
+            h.LeaveOn(h.Items(), 8);
+
+            var crystals = fromItems ? h.Items() : h.Crystals();
+            h.Menus.Move(InputAction.MenuDown);
+            var crystal = crystals.SelectedItemRow!.Value;
+            Assert.Equal((byte)9, crystal.Slot);
+            var grid = h.Menus.OpenSynthesisGrid(crystals, crystal)!;
+            Assert.Equal((byte)8, grid.CompanionRows[grid.SynthesisMaterialList!.FirstRow].Slot);
+            h.Menus.Activate();
+            var materials = h.Menus.Top!;
+            Assert.Equal(((byte)8, 1), (materials.SelectedItemRow!.Value.Slot, materials.SelectedButtonId));
+
+            Harness.SelectStack(materials, 5);
+            h.Menus.CloseTop();
+            h.Menus.CloseTop();
+            Assert.Equal(StockUiSynthesis.CancelButton, grid.SelectedButtonId);
+            h.Menus.Activate();
+            Assert.Same(crystals, h.Menus.Top);
+            Assert.Equal(((byte)9, 1), (crystals.SelectedItemRow!.Value.Slot, crystals.SelectedButtonId));
+
+            // The next grid's material list starts on the crystal now, not on the material left.
+            grid = h.Menus.OpenSynthesisGrid(crystals, crystal)!;
+            Assert.Equal((byte)9, grid.SynthesisMaterialList!.SelectedItemRow!.Value.Slot);
         }
 
         /// <summary>#1156: the cancel key on the grid only moves the cursor to Cancel; Confirm on Cancel goes back to the crystal list.</summary>

@@ -29,7 +29,8 @@ namespace Gordian.Engine.Events
         /// <summary>
         /// The name of the thing a 0x01 block refers to: <paramref name="kind"/> is its type byte and
         /// <paramref name="id"/> the thing's id. The formatter asks only for '#' (0x23) item name, 0x24 item log name
-        /// (singular), 0x25 item log name (plural), '3' (0x33) key item name, '5' (0x35) key item plural, '8' (0x38) zone
+        /// (singular), 0x25 item log name (plural), '3' (0x33) key item name, '5' (0x35) key item plural, '6' (0x36) the
+        /// key item name's article ("an"), '8' (0x38) zone
         /// name, 0x17 weather adjective, 0x18 weather noun, 'A' (0x41) Records of Eminence objective; the other kinds are
         /// mapped onto these first. Null when unknown.
         /// </summary>
@@ -56,7 +57,7 @@ namespace Gordian.Engine.Events
 
         /// <summary>
         /// Message entity <paramref name="slot"/> of the client's own tables (emotes, system messages): 0 the emote's caster,
-        /// 1 its target. Named by the 0x01 kinds 0x10 / 0x11; their sex and article pick 0x7F 0x90 / 0x91 and 0x7F 0x88.
+        /// 1 its target. Named by the 0x01 kinds 0x10 / 0x11; their sex, article and number pick 0x7F 0x90 / 0x91, 0x7F 0x88 and 0x7F 0x87.
         /// Null when the message has no such entity.
         /// </summary>
         MessageEntity? GetMessageEntity(int slot) => null;
@@ -87,9 +88,10 @@ namespace Gordian.Engine.Events
 
     /// <summary>
     /// An entity a client message names (<see cref="IEventMessageContext.GetMessageEntity"/>): its name, its sex (null when
-    /// not known: a monster, a fixed model) and whether its name takes "the" (a monster's does, a player's does not).
+    /// not known: a monster, a fixed model), whether its name takes "the" (a monster's does, a player's does not) and whether
+    /// it is plural ("The Midnight Wings hit", #1538).
     /// </summary>
-    public readonly record struct MessageEntity(string Name, bool? IsFemale = null, bool TakesArticle = false)
+    public readonly record struct MessageEntity(string Name, bool? IsFemale = null, bool TakesArticle = false, bool IsPlural = false)
     {
         /// <summary>
         /// An entity's sex from its race look's race byte (riding above the face model: 1/2 Hume, 3/4 Elvaan, 5/6 Tarutaru
@@ -124,6 +126,12 @@ namespace Gordian.Engine.Events
         public const byte KeyItemKind = (byte)'3';
         /// <summary>A key item's plural name ("traverser stones", 0x01 kind 0x35).</summary>
         public const byte KeyItemPluralKind = (byte)'5';
+        /// <summary>
+        /// A key item's name with its article (0x01 kind 0x36): "Here's {36}." is "Here's an archducal audience permit." (#1531).
+        /// The context resolves this kind to the article alone, which the line prints in its own colour before the name; 0x33
+        /// ("this {33}") names the key item without one. <b>Beyond xi-tools:</b> it lists 0x36 as a key item name only.
+        /// </summary>
+        public const byte KeyItemArticleKind = (byte)'6';
         public const byte ZoneKind = (byte)'8';
         /// <summary>A weather's noun by weather id ("rain", "dust storms": 0x01 kind 0x18 of the forecast lines).</summary>
         public const byte WeatherKind = 0x18;
@@ -201,17 +209,15 @@ namespace Gordian.Engine.Events
         /// <summary>
         /// The lines before the choice list, and the choices (empty without a 0x0B code), each with its styled runs
         /// (<see cref="FormatRichQuery"/>) and the item it names: the id of its first item tag (kinds 0x23-0x2A), 0 for a choice
-        /// that names none (#1033: the Sparks exchange's rows, which the item info window describes). A key item's name is put
-        /// in quote marks, which take its colour: retail's elite training list (West Ronfaure Field Manual, zone message 11485,
-        /// 2026-12-09, #814) draws "Elite Training: Introduction"(100) so, its key item tags (<c>01 05 33</c>) lavender between
-        /// quote glyphs, where the log writes the same tag ("Obtained key item: ...") without quotes. The glyphs are drawn as
-        /// <c>"</c> (PROVISIONAL, as for the client's 87 B2 / 87 B3 quotes).
+        /// that names none (#1033: the Sparks exchange's rows, which the item info window describes). A key item's name is
+        /// drawn as its table writes it: "Map of the San d'Oria area (200 gil)." on a retail map vendor's list has no quote marks
+        /// (local LSB, 2026-12-22), and the elite training list's "Elite Training: Introduction"(100) has them in the name.
         /// </summary>
         public static (List<ChatLogText> Comments, List<(ChatLogText Text, ushort ItemId)> Choices) FormatQueryOptions(EventMessage message,
             IEventMessageContext context)
         {
             var items = new List<ushort>();
-            var (comments, choices) = FormatRichQuery(message, context, items, quoteKeyItems: true);
+            var (comments, choices) = FormatRichQuery(message, context, items);
             var options = new List<(ChatLogText, ushort)>(choices.Count);
             for (int i = 0; i < choices.Count; i++) options.Add((choices[i], items[i]));
             return (comments, options);
@@ -225,7 +231,7 @@ namespace Gordian.Engine.Events
         /// highlight until <c>1E 01</c>. <paramref name="choiceItems"/>, when given, gets each choice's item id.
         /// </summary>
         private static (List<ChatLogText> Comments, List<ChatLogText> Choices) FormatRichQuery(EventMessage message, IEventMessageContext context,
-            List<ushort>? choiceItems, bool quoteKeyItems = false)
+            List<ushort>? choiceItems)
         {
             var comments = new List<ChatLogText>();
             var choices = new List<ChatLogText>();
@@ -278,7 +284,6 @@ namespace Gordian.Engine.Events
             {
                 if (caseMode == 1 && text.Length > 0) text = char.ToUpperInvariant(text[0]) + text.Substring(1);
                 caseMode = 0;
-                if (quoteKeyItems && category == ChatLogRunCategory.KeyItem && text.Length > 0) text = $"\"{text}\"";
                 Append(text, category);
             }
 
@@ -322,6 +327,8 @@ namespace Gordian.Engine.Events
                         {
                             var category = NameCategory(segment);
                             if (category == ChatLogRunCategory.Item && lineItem == 0) lineItem = ItemIdOf(segment, context);
+                            // "an " + the key item: the article takes the line's colour, and the capital of a 7F 80 01 before it.
+                            if (KeyItemArticle(segment, context) is { Length: > 0 } article) Substitute(article + " ");
                             Substitute(FormatName(segment, context), category);
                         }
                         break;
@@ -332,8 +339,13 @@ namespace Gordian.Engine.Events
                         {
                             int number = context.GetNumber(segment.Argument);
                             // 0x7F 0x92 / 0x86 "[singular/plural]": the first when the number is 1 (xi-tools docs/events/authoring.md).
-                            // 0x7F 0x87 n "[hits/hit]": the form for one entity, the only kind a message entity is here.
-                            int pick = segment.Code is 0x92 or 0x86 ? (number == 1 ? 0 : 1) : segment.Code == 0x87 ? 0 : number;
+                            // 0x7F 0x87 n "[hits/hit]": the second when message entity n is plural (#1538).
+                            int pick = segment.Code switch
+                            {
+                                0x92 or 0x86 => number == 1 ? 0 : 1,
+                                0x87 => context.GetMessageEntity(segment.Argument) is { IsPlural: true } ? 1 : 0,
+                                _ => number,
+                            };
                             Substitute(alternatives[Math.Clamp(pick, 0, alternatives.Count - 1)]);
                         }
                         break;
@@ -425,7 +437,7 @@ namespace Gordian.Engine.Events
         private static ChatLogRunCategory NameCategory(in EventMessageSegment segment) => segment.Code switch
         {
             >= 0x23 and <= 0x2A => ChatLogRunCategory.Item,
-            0x33 or 0x35 or 0x36 => ChatLogRunCategory.KeyItem,
+            KeyItemKind or KeyItemPluralKind or KeyItemArticleKind => ChatLogRunCategory.KeyItem,
             0x03 or 0x04 => ChatLogRunCategory.Number,
             MessageEntityKind or MessageEntityKind + 1 when segment.Values is not { Count: > 0 } => ChatLogRunCategory.Name,
             _ => ChatLogRunCategory.None,
@@ -503,8 +515,8 @@ namespace Gordian.Engine.Events
         /// The text of a 0x01 tag. Item kinds 0x23-0x2A (xi-tools docs/dialog/format.md): 0x23, 0x24, 0x26 and 0x27 the item's
         /// singular log name (0x23 too, as retail prints it, #1033; xi-tools calls 0x23 the name), 0x25 and 0x28 its plural log
         /// name (0x28 as retail prints it, #1249), 0x29 / 0x2A (two values: count parameter, item
-        /// parameter) the singular or plural log name by the count; 0x03 / 0x04 a number; 0x33 / 0x36 a key item's name,
-        /// 0x35 its plural; 0x37 / 0x38 a zone's name; 0x17 a weather's adjective, 0x18 its noun; 0x40 / 0x41 a Records of
+        /// parameter) the singular or plural log name by the count; 0x03 / 0x04 a number; 0x33 / 0x36 a key item's name
+        /// (0x36 after its article, <see cref="KeyItemArticle"/>), 0x35 its plural; 0x37 / 0x38 a zone's name; 0x17 a weather's adjective, 0x18 its noun; 0x40 / 0x41 a Records of
         /// Eminence objective's name; 0x84 the name in the event name slot the value names (the raised chocobo's name); 0x88 a Trust's
         /// line. Others, and names the context cannot resolve, print as &lt;kind id&gt;.
         /// </summary>
@@ -550,7 +562,7 @@ namespace Gordian.Engine.Events
                         resolveAs = ItemLogNameKind;
                     }
                     break;
-                case 0x36:
+                case KeyItemArticleKind:
                     resolveAs = KeyItemKind;
                     break;
                 case 0x37:
@@ -563,6 +575,12 @@ namespace Gordian.Engine.Events
             // A kind that is not a printable character (0x17, 0x84...) shows as hex, never as a control character.
             return context.ResolveName(resolveAs, id) ?? (kind is >= 0x20 and < 0x7F ? $"<{(char)kind}{id}>" : $"<{kind:X2}:{id}>");
         }
+
+        /// <summary>The article a 0x36 tag prints before its key item's name (<see cref="KeyItemArticleKind"/>), null for other tags.</summary>
+        private static string? KeyItemArticle(in EventMessageSegment segment, IEventMessageContext context) =>
+            segment is { Code: KeyItemArticleKind, Values: { Count: > 0 } values }
+                ? context.ResolveName(KeyItemArticleKind, context.GetNumber(values[0]))
+                : null;
 
         /// <summary>
         /// The article an 01 01 01 tag stands for: "a" or "an" by the first letter of the item tag that follows it ("You

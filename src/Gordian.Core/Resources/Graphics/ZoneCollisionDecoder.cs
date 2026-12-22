@@ -141,7 +141,8 @@ namespace Gordian.Core.Resources.Graphics
         /// bits and bits 26-27 its 8 and 16, so 1-7 and 14-18 all fit (<c>m_162_04</c>: Castle Zvahl Keep's fourth
         /// floor, word 0x20). Bits 0-2 are other flags. **Beyond xi-tools**, which leaves the tail's words past the
         /// culling group unnamed: read from every retail zone with maps (2026-11-02), where the numbers found are exactly
-        /// the zone's map files (<see cref="Tables.ZoneMapFiles"/>) on every multi-floor zone, and 0 on single-map zones.
+        /// the zone's map files (<see cref="Tables.ZoneMapFiles"/>) on every multi-floor zone but for a few stray floors, and 0 on
+        /// most single-map zones (not Northern San d'Oria's floor 1; <see cref="Tables.ZoneMapFiles.HasSquares"/>, #1553).
         /// </summary>
         public static int MapFloorOf(uint flags) => (int)(((flags >> 3) & 0x7) | (((flags >> 26) & 0x3) << 3));
 

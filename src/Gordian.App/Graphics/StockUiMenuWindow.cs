@@ -91,6 +91,8 @@ namespace Gordian.App.Graphics
                 StockUiQuestLogWindow.DrawRoeEmpty(renderer, font, logFont, roeEmpty, placement);
             if (font != null && menu.ClientTitle is { Length: > 0 } clientTitle) DrawClientTitle(renderer, library, font, definition, clientTitle, placement);
 
+            if (menu.IsEquipSetGrid) StockUiKeyItemWindow.DrawRemovedPieces(renderer, library, menu, placement);
+
             foreach (var button in definition.Buttons)
             {
                 bool outsideFrame = button.X < 0 || button.X >= frame.Width;
@@ -118,10 +120,12 @@ namespace Gordian.App.Graphics
                             if (!IsGlyph(part)) renderer.DrawPart(part, bx, by, s);
                         }
                     }
-                    else if ((menu.IsMannequinWindow || menu.ConfigPage != null) && menu.IsGreyed(button.ButtonId))
+                    else if ((menu.IsMannequinWindow || (menu.ConfigPage != null && !TryGetGreyedLabel(library, button, out _)))
+                        && menu.IsGreyed(button.ButtonId))
                     {
                         // The slots a mannequin does not wear are dim (image-49), and so is a config choice that cannot be
-                        // chosen, under the cursor too (Software Keyboard's Compact, retail on local LSB 2026-12-12, #1146).
+                        // chosen and has no greyed image, under the cursor too (Software Keyboard's Compact, retail on local LSB
+                        // 2026-12-12, #1146). Style Lock's two choices have one (2026-12-21, #1480).
                         renderer.DrawImage(label, bx, by, s, DimLabel);
                     }
                     else if ((menu.IsJobChangeMenu || menu.IsSynthesisGrid) && menu.IsGreyed(button.ButtonId))
@@ -950,16 +954,21 @@ namespace Gordian.App.Graphics
 
         private static bool TryGetLabel(UiResourceLibrary library, UiMenuButton button, bool greyed, out UiImage image)
         {
-            if (greyed)
-            {
-                foreach (var shape in button.Shapes)
-                {
-                    if (shape.Kind == 4 && library.TryGetImage(shape, out image)) return true;
-                }
-            }
+            if (greyed && TryGetGreyedLabel(library, button, out image)) return true;
             foreach (var shape in button.Shapes)
             {
                 if (shape.Kind == 0 && library.TryGetImage(shape, out image)) return true;
+            }
+            image = null!;
+            return false;
+        }
+
+        /// <summary>A button's kind-4 alternate, the greyed label the DAT authors for some buttons.</summary>
+        private static bool TryGetGreyedLabel(UiResourceLibrary library, UiMenuButton button, out UiImage image)
+        {
+            foreach (var shape in button.Shapes)
+            {
+                if (shape.Kind == 4 && library.TryGetImage(shape, out image)) return true;
             }
             image = null!;
             return false;

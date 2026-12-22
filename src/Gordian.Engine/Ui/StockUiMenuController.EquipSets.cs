@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Ui/StockUiMenuController.EquipSets.cs
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading.Tasks;
 using Gordian.Engine.Actions;
 using Gordian.Core.Diagnostics;
@@ -44,8 +45,8 @@ namespace Gordian.Engine.Ui
         /// <summary>The set <see cref="SelectedEquipSet"/> as it is now; null without a book or a valid number.</summary>
         public EquipmentSet? EquipSet => EquipSetBook != null && EquipmentSetBook.IsValidNumber(SelectedEquipSet) ? EquipSetBook.Get(SelectedEquipSet) : null;
 
-        /// <summary>Whether the set's grid is open over these options (the options then do not draw it beside them).</summary>
-        public bool IsEquipSetGridOpen => ItemOwner?.HasChild(this, m => m.IsEquipSetGrid) == true;
+        /// <summary>The row (from 0) a set's slot list last had the cursor on while this grid was open; the next slot's list opens on it.</summary>
+        internal int EquipSetListRow { get; set; }
 
         /// <summary>The item a set's grid button holds (0 when the slot is empty or marked "Remove piece").</summary>
         public ushort EquipSetItemIn(int buttonId) => EquipSetPiece(buttonId).ItemId;
@@ -76,11 +77,17 @@ namespace Gordian.Engine.Ui
         /// <summary>The character's equipment sets; null when the session has none.</summary>
         public Func<EquipmentSetBook?>? EquipSets { get; set; }
 
-        /// <summary>Equips a set (<c>/equipset</c>, C2S 0x051).</summary>
-        public Func<int, Task<PlayerActionResult>>? EquipSetEquip { get; set; }
+        /// <summary>Equips a set (C2S 0x051) and returns the ids of its items that were not found.</summary>
+        public Func<int, Task<IReadOnlyList<ushort>>>? EquipSetEquip { get; set; }
 
-        /// <summary>Locks the appearance to a set (<c>/lockstyleset</c>, C2S 0x053 Set).</summary>
+        /// <summary>Prints "Unable to find the ..." for an item of a set (<see cref="StockUiEquipSets.PieceNotFoundMessage"/>).</summary>
+        public Action<ushort>? EquipSetPieceNotFound { get; set; }
+
+        /// <summary>Locks the appearance to a set (<c>/lockstyleset n echo</c>, C2S 0x053 Set).</summary>
         public Func<int, Task<PlayerActionResult>>? EquipSetStyleLock { get; set; }
+
+        /// <summary>When the style lock can be changed again (UTC); a set's Style Lock and Config's (Misc. 3) are greyed until then.</summary>
+        public Func<DateTime>? StyleLockReady { get; set; }
 
         /// <summary>Asks the server to check a set slot's new item (C2S 0x052: the slot, the change, the rest of the set).</summary>
         public Func<EquipSlotId, EquipsetRequestItem, EquipsetRequestItem[], Task>? EquipSetCheck { get; set; }
@@ -88,7 +95,10 @@ namespace Gordian.Engine.Ui
         /// <summary>The last S2C 0x116 the client holds (to tell a new answer from the old one).</summary>
         public Func<EquipsetSlotEntry[]>? EquipSetValidation { get; set; }
 
-        /// <summary>The set copied with Copy, for Paste (the session's; retail: "Temporarily copy set.").</summary>
+        /// <summary>
+        /// The set copied with Copy, for Paste ("Temporarily copy set."): forgotten once the set list closes, so Paste is greyed
+        /// when it opens again (retail on local LSB, 2026-12-21, #1480).
+        /// </summary>
         private EquipmentSet? _copiedSet;
 
         /// <summary>The set a C2S 0x052 was sent for and the S2C 0x116 snapshot at that time.</summary>
@@ -118,6 +128,7 @@ namespace Gordian.Engine.Ui
             for (int i = 1; i <= EquipmentSetBook.SetCount; i++) rows.Add(new StockUiListRow(i, EquipmentSet.DefaultName(i), false));
             lock (_sync)
             {
+                _copiedSet = null;
                 list.Rows = rows;
                 int last = Math.Clamp(_lastEquipSet, 1, EquipmentSetBook.SetCount) - 1;
                 list.FirstRow = last / StockUiEquipSets.VisibleRows * StockUiEquipSets.VisibleRows;
@@ -234,37 +245,37 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>
-        /// Paste is greyed until a set is copied, and nothing else is: retail leaves Copy, Delete, Use Current, Equip and Style Lock
+        /// Paste is greyed until a set is copied, Style Lock for a few seconds after the style lock changed (retail on local LSB,
+        /// 2026-12-21, #1480), and nothing else is: retail leaves Copy, Delete, Use Current, Equip and Style Lock
         /// white on an empty set, and Equip on one works (#385, retail capture on local LSB 2026-11-08, <c>385-equipset-options-empty-set.png</c>).
         /// </summary>
-        private void RefreshEquipSetOptions(StockUiOpenMenu options) =>
+        private void RefreshEquipSetOptions(StockUiOpenMenu options)
+        {
             options.SetGreyed(_copiedSet == null ? new HashSet<int> { StockUiEquipSets.PasteButton } : null);
+            if (StyleLockReady is { } ready) options.SetGreyedUntil(ready, StockUiEquipSets.StyleLockButton);
+        }
 
+        /// <summary>
+        /// Confirm in a set's options: they close first, whichever is chosen, so a question stands over the set list and its Yes, No
+        /// and Esc, Equip, Style Lock and Esc from the slot grid all leave the cursor on the set in the list (retail on local LSB,
+        /// 2026-12-21, #1480).
+        /// </summary>
         private void ActivateEquipSetOption(StockUiOpenMenu options, UiMenuButton button)
         {
             var book = options.EquipSetBook;
             int number = options.EquipSetNumber;
             if (book == null || !EquipmentSetBook.IsValidNumber(number)) return;
             var set = book.Get(number);
-            if (options.IsGreyed(button.ButtonId))
-            {
-                NoticePosted?.Invoke("No set has been copied.");
-                return;
-            }
-            // The prompts start on No, are written upright from the window's top left and wrap there; Esc goes back to the set list,
-            // closing the options too (#385, retail capture on local LSB 2026-11-08, 385-equipset-*-prompt.png).
+            if (options.IsGreyed(button.ButtonId)) return; // retail does nothing, with no line (#1480)
+            CloseMenu(options);
+            // The prompts start on No, are written upright from the window's top left and wrap there (#385, retail capture on local
+            // LSB 2026-11-08, 385-equipset-*-prompt.png).
             void Confirm(int textId, Action yes)
             {
                 OpenYesNo(MenuText(textId, StockUiEquipSets.FallbackText(textId)), defaultYes: false, answer =>
                 {
-                    if (answer == null)
-                    {
-                        CloseMenu(options);
-                        return;
-                    }
                     if (answer != true) return;
                     yes();
-                    RefreshEquipSetOptions(options);
                     Changed?.Invoke();
                 });
             }
@@ -274,12 +285,10 @@ namespace Gordian.Engine.Ui
                     OpenEquipSetGrid(options);
                     break;
                 case StockUiEquipSets.ChangeNameButton:
-                    BeginNameEdit(options, number, set);
+                    BeginNameEdit(number, set);
                     break;
                 case StockUiEquipSets.CopyButton:
-                    // Retail goes back to the set list with no message (#385, 2026-11-08 capture).
-                    _copiedSet = set;
-                    CloseMenu(options);
+                    _copiedSet = set; // with no message (#385, 2026-11-08 capture)
                     break;
                 case StockUiEquipSets.PasteButton:
                     if (_copiedSet is { } copied) Confirm(StockUiEquipSets.PastePromptText, () => book.Set(number, copied));
@@ -288,17 +297,13 @@ namespace Gordian.Engine.Ui
                     Confirm(StockUiEquipSets.DeletePromptText, () => book.Clear(number));
                     break;
                 case StockUiEquipSets.UseCurrentButton:
-                    Confirm(StockUiEquipSets.UseCurrentPromptText, () => book.Set(number, StockUiEquipSets.FromWorn(book.Get(number), Inventory)));
+                    Confirm(StockUiEquipSets.UseCurrentPromptText, () => SaveWornGear(book, number));
                     break;
                 case StockUiEquipSets.EquipButton:
-                    // Retail logs "Set #2 equipped." for Equip in this menu, even on an empty set (#385, capture on local LSB
-                    // 2026-11-08); LandSandBoat sends nothing for C2S 0x051, so the line is the client's. Its colour was not
-                    // captured: system white here (PROVISIONAL). An empty set changes nothing, so nothing is sent for it.
-                    if (set.IsEmpty) PostTinted(EquippedText(number), StockUiFontColors.FixedColor(ChatLogChannel.System));
-                    else _ = RunEquipSetAsync(EquipSetEquip, number, "Equip", EquippedText(number));
+                    _ = EquipFromMenuAsync(number);
                     break;
                 case StockUiEquipSets.StyleLockButton:
-                    _ = RunEquipSetAsync(EquipSetStyleLock, number, "Style Lock");
+                    _ = StyleLockFromMenuAsync(number);
                     break;
             }
         }
@@ -313,6 +318,20 @@ namespace Gordian.Engine.Ui
         /// <summary>Whether Change Name is taking typed text: the viewport feeds the shared <see cref="MacroField"/> the keyboard.</summary>
         public bool IsEditingName => _nameEdit != null && MacroField.IsOpen && Array.Exists(_open, m => m.IsEquipSetList);
 
+        /// <summary>Use Current, Yes: saves what is worn to the set, and logs what was saved, removed and still loading.</summary>
+        private void SaveWornGear(EquipmentSetBook book, int number)
+        {
+            if (Inventory is not { IsWornGearKnown: true })
+            {
+                GordianLog.Info(LogCategories.Equipset, $"Use Current on set {number}: left as it is, the worn gear is not known yet.");
+                return;
+            }
+            var set = StockUiEquipSets.FromWorn(book.Get(number), Inventory);
+            book.Set(number, set);
+            int Count(EquipmentSetPieceKind kind) => set.Pieces.Count(p => p.Kind == kind);
+            GordianLog.Info(LogCategories.Equipset, $"Use Current on set {number}: {Count(EquipmentSetPieceKind.Item)} item(s), {Count(EquipmentSetPieceKind.Remove)} to remove, {Count(EquipmentSetPieceKind.Empty)} left out (still loading).");
+        }
+
         /// <summary>
         /// Change Name (maintainer retail capture 2026-10-13, image-16): the options close and the set's own capsule in the list
         /// becomes the text field, starting with the set's name (at most <see cref="EquipmentSet.MaxNameLength"/> printable
@@ -320,9 +339,8 @@ namespace Gordian.Engine.Ui
         /// Left / Right / Home / End / Delete and paste; Enter keeps the name (its default when left empty), Escape and the
         /// gamepad's cancel leave it as it was (in-game B33), and Up / Down do nothing.
         /// </summary>
-        private void BeginNameEdit(StockUiOpenMenu options, int number, EquipmentSet set)
+        private void BeginNameEdit(int number, EquipmentSet set)
         {
-            CloseMenu(options);
             if (MacroField.IsOpen) MacroField.Commit(); // before the new edit: the old field's close handler runs now
             _nameEdit = new StockUiNameEdit(number, MacroField);
             OpenNameField(set.Name, EquipmentSet.MaxNameLength, name =>
@@ -356,48 +374,69 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
-        /// <summary>The line retail logs for the options' Equip (#385).</summary>
-        internal static string EquippedText(int number) => $"Set #{number} equipped.";
+        /// <summary>A set line of the short strings (ROM/165/77) with the set's number, else <paramref name="fallback"/>.</summary>
+        internal string EquipSetText(int id, string fallback, int number) =>
+            ShortText(id, fallback).Replace("%d", number.ToString(CultureInfo.InvariantCulture));
 
-        private async Task RunEquipSetAsync(Func<int, Task<PlayerActionResult>>? run, int number, string what, string? done = null)
+        /// <summary>
+        /// Equip: a line for each item not found, then "Set #2 equipped." in white, which retail logs even on an empty set (#385;
+        /// retail on local LSB, 2026-12-21, #1480). LandSandBoat sends nothing for C2S 0x051, so the lines are the client's.
+        /// </summary>
+        private async Task EquipFromMenuAsync(int number)
         {
-            if (run == null)
+            if (EquipSetEquip is not { } equip)
             {
-                NoticePosted?.Invoke($"{what}: not available in this session.");
+                NoticePosted?.Invoke("Equip: not available in this session.");
                 return;
             }
             try
             {
-                var result = await run(number).ConfigureAwait(false);
-                if (!string.IsNullOrEmpty(result.Message)) NoticePosted?.Invoke(result.Message);
-                if (done != null && result.Success) PostTinted(done, StockUiFontColors.FixedColor(ChatLogChannel.System));
+                foreach (ushort item in await equip(number).ConfigureAwait(false)) EquipSetPieceNotFound?.Invoke(item);
+                PostTinted(EquipSetText(StockUiEquipSets.EquippedText, StockUiEquipSets.EquippedFallback, number),
+                    StockUiFontColors.FixedColor(ChatLogChannel.System));
             }
             catch (Exception ex)
             {
-                GordianLog.Warn(LogCategories.Equipset, $"{what} of set {number} failed: {ex.Message}");
-                NoticePosted?.Invoke($"{what} failed: {ex.Message}");
+                GordianLog.Warn(LogCategories.Equipset, $"Equip of set {number} failed: {ex.Message}");
+                NoticePosted?.Invoke($"Equip failed: {ex.Message}");
             }
         }
 
         /// <summary>
-        /// Edit (image-12): the set's slot grid (<c>mcresed</c>) takes the cursor, on Main, with the storage's equipment right of
-        /// it (the storage the set's first item is in, else the inventory) and the slot's item under it.
+        /// Style Lock: "Appearance locked to equipment set 3." in white, then the server's own line. On an empty set retail sends
+        /// and prints nothing (local LSB, 2026-12-21, #1480).
+        /// </summary>
+        private async Task StyleLockFromMenuAsync(int number)
+        {
+            if (EquipSetStyleLock is not { } styleLock)
+            {
+                NoticePosted?.Invoke("Style Lock: not available in this session.");
+                return;
+            }
+            try
+            {
+                var result = await styleLock(number).ConfigureAwait(false);
+                if (string.IsNullOrEmpty(result.Message)) return;
+                if (result.Success) PostTinted(result.Message, StockUiFontColors.FixedColor(ChatLogChannel.System));
+                else ErrorPosted?.Invoke(result.Message);
+            }
+            catch (Exception ex)
+            {
+                GordianLog.Warn(LogCategories.Equipset, $"Style Lock of set {number} failed: {ex.Message}");
+                NoticePosted?.Invoke($"Style Lock failed: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Edit (image-12): the set's slot grid (<c>mcresed</c>) takes the cursor, on the slot it was last on (Main the first time),
+        /// with the inventory's equipment right of it, wherever the set's items are, and the slot's item under it (retail on local
+        /// LSB, 2026-12-21, #1480).
         /// </summary>
         private void OpenEquipSetGrid(StockUiOpenMenu options)
         {
             var library = _library;
             if (library == null || !library.TryGetMenu(StockUiEquipSets.GridMenu, out var definition)) return;
-            var container = ContainerId.Inventory;
-            if (options.EquipSet is { } set)
-            {
-                foreach (var piece in set.Pieces)
-                {
-                    if (!piece.HasItem) continue;
-                    container = piece.Container;
-                    break;
-                }
-            }
-            var grid = new StockUiOpenMenu(definition, options, Array.Empty<string>(), null)
+            var grid = new StockUiOpenMenu(definition, options.Parent, Array.Empty<string>(), null)
             {
                 IsEquipSetGrid = true,
                 EquipSetBook = options.EquipSetBook,
@@ -405,11 +444,11 @@ namespace Gordian.Engine.Ui
                 ItemLookup = ItemLookup,
                 ItemOwner = this,
             };
-            grid.EquipContainer = container;
-            grid.SelectedButtonId = FirstSelectable(definition);
+            grid.SelectedButtonId = _lastSelection.TryGetValue(StockUiEquipSets.GridMenu, out int last) && definition.FindButton(last) != null
+                ? last : FirstSelectable(definition);
             lock (_sync)
             {
-                grid.CompanionRows = StockUiEquipSets.SetRows(Inventory, container, null, ItemLookup, MenuMessageText);
+                ShowStorageInSet(grid, ContainerId.Inventory);
                 PushOpen(grid);
             }
             Changed?.Invoke();
@@ -417,8 +456,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Confirm on a grid slot: the list right of the grid takes the cursor with that slot's equipment (Storage Options,
-        /// Remove piece., Keep same piece., then the items), from the storage the set's item is in, else the storage shown;
-        /// the cursor on the set's item, else on the first item, else on "Remove piece.".
+        /// Remove piece., Keep same piece., then the items), from the storage the set's item is in, else the inventory. The cursor
+        /// starts on Storage Options, and for the next slots on the row it was last on while this grid is open, or the last row of
+        /// a shorter list (retail on local LSB, 2026-12-21, #1480).
         /// </summary>
         private void OpenEquipSetSlotList(StockUiOpenMenu grid, UiMenuButton button)
         {
@@ -435,22 +475,28 @@ namespace Gordian.Engine.Ui
                 EquipSetNumber = grid.EquipSetNumber,
                 EquipSetBook = grid.EquipSetBook,
             };
-            list.ItemContainer = current.HasItem ? current.Container : grid.EquipContainer;
+            list.ItemContainer = current.HasItem ? current.Container : ContainerId.Inventory;
             lock (_sync)
             {
                 FillItemRows(list);
-                var rows = list.ItemRows;
-                int select = rows.Count > 3 ? 3 : 1;
-                for (int i = 3; i < rows.Count && current.HasItem; i++)
-                {
-                    if (rows[i].Container == current.Container && rows[i].Slot == current.Index && rows[i].ItemId == current.ItemId) select = i;
-                }
-                list.FirstRow = Math.Clamp(select - list.VisibleRows + 1, 0, Math.Max(0, rows.Count - list.VisibleRows));
+                ShowStorageInSet(grid, list.ItemContainer);
+                int select = Math.Min(grid.EquipSetListRow, list.ItemRows.Count - 1);
+                list.FirstRow = Math.Max(0, select - list.VisibleRows + 1);
                 list.ScrollFrom = list.FirstRow;
                 list.SelectedButtonId = select - list.FirstRow + 1;
                 PushOpen(list);
             }
             Changed?.Invoke();
+        }
+
+        /// <summary>
+        /// The grid's list shows <paramref name="container"/>'s equipment (under the lock): it keeps the storage of the slot list
+        /// opened last (retail on local LSB, 2026-12-21, #1480).
+        /// </summary>
+        private void ShowStorageInSet(StockUiOpenMenu grid, ContainerId container)
+        {
+            grid.EquipContainer = container;
+            grid.CompanionRows = StockUiEquipSets.SetRows(Inventory, container, null, ItemLookup, MenuMessageText);
         }
 
         /// <summary>Storage Options in a set's list (image-14): <c>mcrmogc</c> at the top right; storages without slots greyed.</summary>
@@ -486,11 +532,7 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 list.ItemContainer = container;
-                if (list.Parent is { IsEquipSetGrid: true } grid)
-                {
-                    grid.EquipContainer = container;
-                    grid.CompanionRows = StockUiEquipSets.SetRows(Inventory, container, null, ItemLookup, MenuMessageText);
-                }
+                if (list.Parent is { IsEquipSetGrid: true } grid) ShowStorageInSet(grid, container);
                 list.FirstRow = 0;
                 list.ScrollFrom = 0;
                 list.SelectedButtonId = 1;

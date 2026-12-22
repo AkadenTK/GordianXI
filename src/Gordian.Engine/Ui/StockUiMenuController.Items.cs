@@ -102,14 +102,16 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The main menu's Items list, its options and Use / Drop draw no cursor while a window over them takes input: no
         /// pointer, and on the list no slot box or highlight bar either (retail on local LSB, 2026-12-11, #1090). The
-        /// Equipment window's list under its storage choice shows none either (#1091, same day), nor do the synthesis material
+        /// Equipment window's list under its storage choice shows none either (#1091, same day; a set's slot list too, 2026-12-21,
+        /// #1480), nor do the synthesis material
         /// list under its "No. of Items", that count prompt, and the History grid while the History list has the cursor
         /// (retail on local LSB, 2026-12-12, #1156). The synthesis grid shows none under its material list or count prompt
-        /// either: only the slot's orange marks it (retail on local LSB, 2026-12-14, #1255).
+        /// either: only the slot's orange marks it (retail on local LSB, 2026-12-14, #1255). Nor does the Equipment Sets list under a
+        /// set's options or question, its row still lit (2026-12-21, #1480).
         /// </summary>
         public bool HidesItemCursor =>
             ((ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items }
-                    || ItemListKind == StockUiItemListKind.Equipment && EquipSetNumber == 0 || IsSynthesisGrid)
+                    || ItemListKind == StockUiItemListKind.Equipment || IsSynthesisGrid || IsEquipSetList)
                 && ItemOwner is { } owner && !ReferenceEquals(owner.Top, this))
             || (ItemListKind == StockUiItemListKind.SynthesisMaterials && ShowsQuantity) || SynthesisPickRow != null;
 
@@ -501,9 +503,29 @@ namespace Gordian.Engine.Ui
         /// </summary>
         private int _lastItemOptionsButton = StockUiItems.AutoSortButton;
 
-        /// <summary>The Equipment grid's last slot and the Items list's last place, remembered as retail keeps the cursor.</summary>
+        /// <summary>The Equipment grid's last slot, remembered as retail keeps the cursor.</summary>
         private int _lastEquipButton = 1;
-        private (int First, int Selected) _lastItemsPlace = (0, 1);
+
+        /// <summary>
+        /// The slot last under the cursor in the main menu's Items, the command menu's Items or Crystal Synthesis: the three
+        /// share it, and each opens on it, as does a synthesis grid's material list, which does not change it (retail on local
+        /// LSB, 2026-12-21, #1458).
+        /// </summary>
+        private (ContainerId Container, byte Slot)? _lastItemSlot;
+
+        /// <summary>
+        /// Puts a list just filled on <see cref="_lastItemSlot"/>, whatever item it holds now: its row at the top, or as near as
+        /// the list's end allows; the first row when the slot is not listed (called under the lock).
+        /// </summary>
+        private void SelectLastItemSlot(StockUiOpenMenu list)
+        {
+            int index = 0;
+            for (int i = 0; i < list.ItemRows.Count; i++)
+            {
+                if (_lastItemSlot == (list.ItemRows[i].Container, list.ItemRows[i].Slot)) index = i;
+            }
+            ScrollRowToTop(list, index);
+        }
 
         /// <summary>Whether a menu opened over <paramref name="parent"/> (directly) matches.</summary>
         internal bool HasChild(StockUiOpenMenu parent, Func<StockUiOpenMenu, bool> match)
@@ -536,17 +558,7 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 FillItemRows(menu);
-                if (!usable)
-                {
-                    int maxFirst = Math.Max(0, menu.Rows.Count - menu.VisibleRows);
-                    menu.FirstRow = Math.Clamp(_lastItemsPlace.First, 0, maxFirst);
-                    menu.ScrollFrom = menu.FirstRow;
-                    menu.SelectedButtonId = Math.Clamp(_lastItemsPlace.Selected, 1, Math.Max(1, Math.Min(menu.VisibleRows, menu.Rows.Count - menu.FirstRow)));
-                }
-                else
-                {
-                    menu.SelectedButtonId = 1;
-                }
+                SelectLastItemSlot(menu);
                 PushOpen(menu);
             }
             Changed?.Invoke();
@@ -740,20 +752,23 @@ namespace Gordian.Engine.Ui
             menu.Rows = listRows;
 
             int maxFirst = Math.Max(0, rows.Count - menu.VisibleRows);
+            if (menu.FirstRow > maxFirst)
+            {
+                menu.FirstRow = maxFirst;
+                menu.ScrollFrom = maxFirst;
+            }
             if (before is { } previous)
             {
-                int index = rows.FindIndex(r => r.IsStorageOptions == previous.IsStorageOptions && r.Container == previous.Container && r.Slot == previous.Slot);
+                // The History's rows are recipes, not inventory slots (#1457).
+                int index = menu.ItemListKind == StockUiItemListKind.SynthesisHistory
+                    ? HistoryIndexOf(menu.Parent?.SynthesisRecipe)
+                    : rows.FindIndex(r => r.IsStorageOptions == previous.IsStorageOptions && r.Container == previous.Container && r.Slot == previous.Slot);
                 if (index >= 0 && (index < menu.FirstRow || index >= menu.FirstRow + menu.VisibleRows))
                 {
                     menu.FirstRow = Math.Clamp(index - menu.SelectedButtonId + 1, 0, maxFirst);
                     menu.ScrollFrom = menu.FirstRow;
                 }
                 if (index >= 0) menu.SelectedButtonId = index - menu.FirstRow + 1;
-            }
-            if (menu.FirstRow > maxFirst)
-            {
-                menu.FirstRow = maxFirst;
-                menu.ScrollFrom = maxFirst;
             }
             int lastRow = Math.Max(1, Math.Min(menu.VisibleRows, rows.Count - menu.FirstRow));
             if (menu.SelectedButtonId < 1 || menu.SelectedButtonId > lastRow) menu.SelectedButtonId = lastRow;
@@ -775,6 +790,7 @@ namespace Gordian.Engine.Ui
                     if (menu.IsItemList)
                     {
                         FillItemRows(menu);
+                        PreviewHistory(menu);
                         changed = true;
                     }
                     else if (menu.PeoplePurpose == StockUiPeoplePurpose.LinkshellItems)
@@ -825,11 +841,15 @@ namespace Gordian.Engine.Ui
             else if (changed) Changed?.Invoke();
         }
 
-        /// <summary>Remembers where an item window's cursor was (the Items list's place, its options' choice, the Equipment grid's slot).</summary>
+        /// <summary>Remembers where an item window's cursor was (the item lists' slot, the Items options' choice, the Equipment grid's slot, a set's slot list's row).</summary>
         private void RememberItemWindow(StockUiOpenMenu menu)
         {
             if (menu.IsEquipment) _lastEquipButton = menu.SelectedButtonId;
-            else if (menu.ItemListKind == StockUiItemListKind.Items) _lastItemsPlace = (menu.FirstRow, menu.SelectedButtonId);
+            else if (menu.ItemListKind is StockUiItemListKind.Items or StockUiItemListKind.Usable or StockUiItemListKind.Crystals)
+            {
+                if (menu.SelectedItemRow is { } row) _lastItemSlot = (row.Container, row.Slot);
+            }
+            else if (menu.IsItemList && menu.Parent is { IsEquipSetGrid: true } grid) grid.EquipSetListRow = Math.Max(0, menu.EntryIndex(menu.SelectedButtonId));
             else if (menu.IsItemOptions && menu.Parent is { ItemListKind: StockUiItemListKind.Items }) _lastItemOptionsButton = menu.SelectedButtonId;
         }
 
@@ -1009,6 +1029,8 @@ namespace Gordian.Engine.Ui
                         : !CanMoveFromStorage(menu.StorageContainer) ? menu.Parent?.SelectedButton?.HelpTextId ?? -1
                         : menu.SelectedItemRow == null ? -1
                         : menu.StorageInventorySide ? StockUiViewHouse.HelpMoveTo(menu.StorageContainer) : StockUiViewHouse.HelpMoveToInventory;
+                // A set's "Remove piece." and "Keep same piece." have no help line (retail on local LSB, 2026-12-21, #1480).
+                else if (menu.SelectedItemRow is { SetAction: not StockUiSetRowAction.None }) break;
                 else if (menu.SelectedButton is { HelpTextId: >= 0 } button) help = button.HelpTextId;
                 else if (menu.Menu.Frame.HelpTextId >= 0) help = menu.Menu.Frame.HelpTextId;
                 else if (menu.IsItemList) help = StockUiItems.HelpSelectItem;
@@ -1115,7 +1137,7 @@ namespace Gordian.Engine.Ui
             // Worn enchanted equipment: Use is greyed while its equip or reuse delay runs, and comes back when it ends
             // (the maintainer on retail, round 2 of the 2026-11-22 test).
             bool waiting = usable && row.UsableAtUtc is { } usableAt && usableAt > DateTime.UtcNow;
-            if (waiting) menu.SetGreyedUntil(StockUiItems.UseButton, row.UsableAtUtc!.Value);
+            if (waiting) menu.SetGreyedUntil(() => row.UsableAtUtc!.Value, StockUiItems.UseButton);
             // Retail opens it on Use every time, a greyed Use and after a Drop included (local LSB, 2026-12-11, #1090).
             menu.SelectedButtonId = StockUiItems.UseButton;
             lock (_sync) PushOpen(menu);
