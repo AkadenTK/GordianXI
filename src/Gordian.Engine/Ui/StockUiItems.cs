@@ -73,8 +73,7 @@ namespace Gordian.Engine.Ui
         SynthesisGrid,
 
         /// <summary>
-        /// In a trade window's slot: orange, and still refused with "Already placed in trade slot." (retail on local LSB,
-        /// 2026-12-07, #913).
+        /// In a trade window's slot: orange (retail on local LSB, 2026-12-07, #913); picking it again takes it out (#1488).
         /// </summary>
         TradeSlot,
     }

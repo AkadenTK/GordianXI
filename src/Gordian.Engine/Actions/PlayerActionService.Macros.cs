@@ -27,7 +27,7 @@ namespace Gordian.Engine.Actions
         /// <summary>The local player's pet, for <c>&lt;pethpp&gt;</c>, <c>&lt;petmpp&gt;</c> and <c>&lt;pettp&gt;</c>.</summary>
         public Func<LocalPet?>? PetSnapshot { get; set; }
 
-        /// <summary>The character's map grid square ("F-8"), or null off a calibrated map (the <c>&lt;pos&gt;</c> placeholder, #387); set by the HUD.</summary>
+        /// <summary>The character's map grid square ("F-8"; "?-?" where there is no map), or null off a calibrated map (the <c>&lt;pos&gt;</c> placeholder, #387); set by the HUD.</summary>
         public Func<string?>? MapSquare { get; set; }
 
         private async Task<PlayerActionResult> ExecuteMacroCommandAsync(ChatCommandResult cmd)
