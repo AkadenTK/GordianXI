@@ -465,7 +465,9 @@ namespace Gordian.Core.World.Collision
         /// matches the retail heights to within 0.03 yalms on average, where snapping to each tread misses by 0.21.
         /// Only treads at most <paramref name="roundUp"/> (no more than <paramref name="stepUp"/>) above the feet are rounded
         /// onto; a higher one within <paramref name="stepUp"/> is stepped onto once the feet are over it (#810: retail walking beside a 0.602-yalm
-        /// ledge it climbs stays on the street).
+        /// ledge it climbs stays on the street). A tread holds the feet past its edge only while the floor under them is within
+        /// <paramref name="stepUp"/> of it: over a deeper drop they fall (#1503: retail 0.2 and 0.5 yalm past the 0.5-yalm lip
+        /// round Pso'Xja's <c>_i9u</c> drops down the shaft as the trap door opens, 2026-12-21).
         /// </summary>
         public bool TryGetSteppedGround(Vector3 feet, float stepUp, float maxDrop, float footRadius, float roundUp, out GroundHit hit)
         {
@@ -474,7 +476,7 @@ namespace Gordian.Core.World.Collision
 
             // Internal space: smaller Y is higher. Consider treads above the floor but no higher than the rounding allows.
             float floor = hit.Height;
-            float highestAllowed = feet.Y - roundUp - StepTolerance;
+            float highestAllowed = MathF.Max(feet.Y - roundUp, floor - MathF.Max(stepUp, roundUp)) - StepTolerance;
             float radiusSquared = footRadius * footRadius;
             float best = floor;
             int bestIndex = -1;
@@ -557,7 +559,8 @@ namespace Gordian.Core.World.Collision
         /// returns where it ends up after being pushed out of walls, sliding along them. The body is a column of spheres
         /// of <paramref name="radius"/> from <paramref name="stepUp"/> above the feet to <paramref name="bodyHeight"/>,
         /// so anything lower than a step (stair risers, curbs) is left to ground following. Walls block only from their
-        /// front face, as the client's collision is one-sided: a body behind a face walks out through it.
+        /// front face, as the client's collision is one-sided: a body behind a face walks out through it. A body touching two
+        /// faces at an outward corner stops there (<see cref="IsHeldByCorner"/>).
         /// </summary>
         public Vector3 ResolveWalls(Vector3 start, Vector3 end, float radius, float stepUp, float bodyHeight)
         {
@@ -577,13 +580,14 @@ namespace Gordian.Core.World.Collision
             for (int step = 0; step < steps; step++)
             {
                 var before = position;
+                if (length > 1e-5f && IsHeldByCorner(before, stepDelta, start.Y, radius, lowest, highest, sphereCount)) break;
                 position += stepDelta;
                 for (int pass = 0; pass < 4; pass++)
                 {
                     bool pushed = false;
                     for (int sphere = 0; sphere < sphereCount; sphere++)
                     {
-                        float lift = sphereCount == 1 ? lowest : lowest + ((highest - lowest) * sphere / (sphereCount - 1));
+                        float lift = SphereLift(sphere, sphereCount, lowest, highest);
                         var center = new Vector3(position.X, start.Y - lift, position.Y);
                         if (PushOutOfWalls(ref center, radius))
                         {
@@ -604,6 +608,76 @@ namespace Gordian.Core.World.Collision
             }
 
             return new Vector3(position.X, end.Y, position.Y);
+        }
+
+        /// <summary>Height above the feet of one of the body's wall spheres (<see cref="ResolveWalls"/>).</summary>
+        private static float SphereLift(int sphere, int sphereCount, float lowest, float highest) =>
+            sphereCount == 1 ? lowest : lowest + ((highest - lowest) * sphere / (sphereCount - 1));
+
+        /// <summary>
+        /// How near a face (yalms, past the body's radius) counts as touching it for <see cref="IsHeldByCorner"/>.
+        /// </summary>
+        public const float CornerContactTolerance = 0.002f;
+
+        /// <summary>
+        /// The share of a move that must go into each of the two faces for a corner to hold the body
+        /// (<see cref="IsHeldByCorner"/>). Retail walking at the corner itself of Bastok Mines' square corner stops with 0.62
+        /// into the lesser face (38 degrees) and slides past with 0.53 (32) and less.
+        /// </summary>
+        public const float CornerHoldShare = 0.59f;
+
+        /// <summary>Most faces one body sphere is tested against for a corner; a corner needs two.</summary>
+        private const int MaxCornerFaces = 8;
+
+        /// <summary>
+        /// Whether a body moving by <paramref name="move"/> touches two walls it moves squarely into
+        /// (<see cref="CornerHoldShare"/>), where sliding along either would run into the other: retail stops there, on an
+        /// outward corner too, though the body could roll round it (#1521). Retail (2026-12-21) walking diagonally at Bastok
+        /// Mines' square corner at server (48, -128) stops 0 and 0.23 yalm off the corner's line and slides past at 0.40 (a
+        /// body of 0.53 touches both faces up to 0.375), and it stops at the blunt corner of Ro'Maeve's rim at (-255.53,
+        /// -85.40), but slides along the walls either side, 9 degrees off head-on included.
+        /// </summary>
+        private bool IsHeldByCorner(Vector2 position, Vector2 move, float feet, float radius, float lowest, float highest, int sphereCount)
+        {
+            float reach = radius + CornerContactTolerance;
+            float into = -1e-4f * move.Length(), squarely = -CornerHoldShare * move.Length();
+            int cx0 = Math.Max((int)MathF.Floor((position.X - reach - _minX) / CellSize), 0);
+            int cx1 = Math.Min((int)MathF.Floor((position.X + reach - _minX) / CellSize), _columns - 1);
+            int cz0 = Math.Max((int)MathF.Floor((position.Y - reach - _minZ) / CellSize), 0);
+            int cz1 = Math.Min((int)MathF.Floor((position.Y + reach - _minZ) / CellSize), _rows - 1);
+            Span<Vector2> touching = stackalloc Vector2[MaxCornerFaces];
+            for (int sphere = 0; sphere < sphereCount; sphere++)
+            {
+                var center = new Vector3(position.X, feet - SphereLift(sphere, sphereCount, lowest, highest), position.Y);
+                int count = 0;
+                for (int cz = cz0; cz <= cz1; cz++)
+                {
+                    for (int cx = cx0; cx <= cx1; cx++)
+                    {
+                        int cell = (cz * _columns) + cx;
+                        for (int k = _cellStart[cell], end = _cellStart[cell + 1]; k < end && count < MaxCornerFaces; k++)
+                        {
+                            ref readonly var t = ref _triangles[_cellTriangles[k]];
+                            if (MathF.Abs(t.Normal.Y) >= MaxWallNormalY) continue;
+                            var normal = Vector2.Normalize(new Vector2(t.Normal.X, t.Normal.Z));
+                            float push = Vector2.Dot(move, normal);
+                            if (push > squarely) continue;
+                            if (Vector3.Dot(center - t.A, t.Normal) <= 0.0f) continue; // behind the face
+                            if (Vector3.DistanceSquared(center, ClosestPointOnTriangle(center, t.A, t.B, t.C)) >= reach * reach) continue;
+
+                            var slide = move - (normal * push);
+                            for (int i = 0; i < count; i++)
+                            {
+                                var other = touching[i];
+                                if (Vector2.Dot(slide, other) < into
+                                    && Vector2.Dot(move - (other * Vector2.Dot(move, other)), normal) < into) return true;
+                            }
+                            touching[count++] = normal;
+                        }
+                    }
+                }
+            }
+            return false;
         }
 
         /// <summary>

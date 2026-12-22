@@ -46,6 +46,36 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(1.0f, slid.Z, 3);
         }
 
+        /// <summary>
+        /// #1521: at a square building corner the body stops when it walks into both faces about equally and touches both, and
+        /// slides past when it is off to one side or comes at a flatter angle, as retail does at Bastok Mines' (48, -128).
+        /// </summary>
+        [Theory]
+        [InlineData(0.0f, 45.0f, true)]
+        [InlineData(0.23f, 45.0f, true)]
+        [InlineData(0.40f, 45.0f, false)]
+        [InlineData(0.0f, 38.0f, true)]
+        [InlineData(0.05f, 32.0f, false)]
+        [InlineData(0.05f, 14.0f, false)]
+        public void ResolveWalls_AnOutwardCorner_HoldsAWalkSquarelyIntoIt(float offset, float degrees, bool holds)
+        {
+            Vector3 top = new(0, -4, 0), foot = Vector3.Zero, xEnd = new(-10, 0, 0), zEnd = new(0, 0, -10);
+            Vector3 facingX = new(1, 0, 0), facingZ = new(0, 0, 1);
+            var mesh = new ZoneCollisionMesh(new[]
+            {
+                new CollisionTriangle(foot, zEnd, top, facingX, true, CollisionTerrain.Stone, false),
+                new CollisionTriangle(zEnd, zEnd + top, top, facingX, true, CollisionTerrain.Stone, false),
+                new CollisionTriangle(foot, xEnd, top, facingZ, true, CollisionTerrain.Stone, false),
+                new CollisionTriangle(xEnd, xEnd + top, top, facingZ, true, CollisionTerrain.Stone, false),
+            });
+            var back = new Vector3(MathF.Cos(degrees * MathF.PI / 180.0f), 0.0f, MathF.Sin(degrees * MathF.PI / 180.0f));
+            var at = (back * 2.0f) + (new Vector3(-back.Z, 0.0f, back.X) * offset);
+            for (int i = 0; i < 120; i++) at = mesh.ResolveWalls(at, at - (back * (5.0f / 60.0f)), 0.53f, 0.61f, 1.6f);
+
+            if (holds) Assert.InRange(new Vector2(at.X, at.Z).Length(), 0.52f, 0.62f);
+            else Assert.True(at.X < -1.0f, $"held at {at}");
+        }
+
         [Fact]
         public void ResolveWalls_LeavesCurbsToStepUpAndPassesBackFaces()
         {

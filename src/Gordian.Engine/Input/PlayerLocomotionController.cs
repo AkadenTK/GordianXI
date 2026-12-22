@@ -1798,10 +1798,7 @@ namespace Gordian.Engine.Input
             var collision = _world.Collision;
             if (collision != null && (layers & CollisionLayers.Walls) != 0 && target != start)
             {
-                target = collision.ResolveWalls(start, target, BodyRadius, StepUpHeight, BodyHeight);
-
-                // Closed doors fill their doorway (the collision soup has none of their leaves).
-                target = ZoneDoors.Resolve(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_closedDoors), start, target, BodyRadius, StepUpHeight, BodyHeight);
+                target = ResolveWallsAndDoors(collision, start, target);
 
                 // The shaft doors keep the player out of an elevator shaft unless its platform is at the player's level.
                 if (MovingPlatforms.EntersEmptyShaft(_platforms, start, target, StepUpHeight)) target = start;
@@ -1820,8 +1817,8 @@ namespace Gordian.Engine.Input
                     target = start;
                 }
 
-                // Too steep to walk up (#610): slide along the slope instead, or stay put.
-                if ((layers & CollisionLayers.Ground) != 0 && !_airborne && target != start)
+                // Too steep to walk up (#610), or back up while sliding down it: move along the slope instead, or stay put.
+                if ((layers & CollisionLayers.Ground) != 0 && target != start)
                 {
                     target = LimitClimb(collision, start, target);
                 }
@@ -1830,6 +1827,14 @@ namespace Gordian.Engine.Input
             localEnt.Position = target;
             if (!_airborne) SnapToGround(localEnt); // an airborne player's height is owned by FallStep
         }
+
+        /// <summary>
+        /// Where a move ends against the zone's walls and its closed doors, which fill their doorway (the collision soup has
+        /// none of their leaves).
+        /// </summary>
+        private Vector3 ResolveWallsAndDoors(ZoneCollisionMesh collision, Vector3 start, Vector3 target) =>
+            ZoneDoors.Resolve(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_closedDoors), start,
+                collision.ResolveWalls(start, target, BodyRadius, StepUpHeight, BodyHeight), BodyRadius, StepUpHeight, BodyHeight);
 
         /// <summary>
         /// Puts the camera behind the player's heading (#588): the zone-in heading of S2C 0x00A, as retail starts the view.
@@ -1844,9 +1849,9 @@ namespace Gordian.Engine.Input
         }
 
         /// <summary>
-        /// Keeps the local player off faces steeper than their terrain's climb limit, and off faces with the wall bit (#610): a
+        /// Keeps the local player off faces steeper than <see cref="CollisionSettings.MaxSlopeDegrees"/>, and off faces with the wall bit (#610): a
         /// move that would rise onto one keeps only its part along the slope (across it, or down), re-checked against walls; with nothing left, the
-        /// player stays put. Down and across a steep slope are free, and a steep face no taller than a step (a curb's lip, a
+        /// player stays put. A steep face no taller than a step (a curb's lip, a
         /// small bump) is still stepped up, so stairs and the calibrated step-up are untouched. Local player only: remote
         /// players and NPCs go where the server puts them.
         /// </summary>
@@ -1913,10 +1918,8 @@ namespace Gordian.Engine.Input
         private const float LowWallClearance = 0.01f;
 
         /// <summary>
-        /// Whether the floor at <paramref name="target"/> is higher than the feet at <paramref name="start"/> and on a face
-        /// steeper than its climb limit (<see cref="CollisionSettings.ClimbSlopeDegrees(CollisionTerrain, float)"/>:
-        /// its terrain's, or the general one for Stone in a built plane),
-        /// or carrying the wall bit, that rises more than a step.
+        /// Whether the floor at <paramref name="target"/> is higher than the feet at <paramref name="start"/> and on a face too
+        /// steep to stand on (<see cref="SlidesOff"/>), or carrying the wall bit and rising more than a step.
         /// </summary>
         private bool ClimbsTooSteep(ZoneCollisionMesh collision, Vector3 start, Vector3 target, out Vector3 normal)
         {
@@ -1926,23 +1929,56 @@ namespace Gordian.Engine.Input
             var triangles = collision.Triangles;
             if ((uint)ground.TriangleIndex >= (uint)triangles.Length) return false; // a moving platform's floor
             ref readonly var face = ref triangles[ground.TriangleIndex];
-            // A face with the wall bit is never climbed (the maintainer's ask, round 3); any other face up to its terrain's limit.
-            // Stone in a large flat plane is a built stair or ramp and gets the general limit (round 5).
-            float planeArea = ground.Terrain == CollisionTerrain.Stone ? collision.GetPlaneArea(ground.TriangleIndex) : 0.0f;
-            float limit = CollisionSettings.ClimbSlopeDegrees(ground.Terrain, planeArea) * (MathF.PI / 180.0f);
-            if (!face.IsWall && -ground.Normal.Y >= MathF.Cos(limit)) return false;
-            float rise = MathF.Max(face.A.Y, MathF.Max(face.B.Y, face.C.Y)) - MathF.Min(face.A.Y, MathF.Min(face.B.Y, face.C.Y));
-            if (rise <= StepUpHeight) return false;
+            if (!SlidesOff(collision, target with { Y = ground.Height }, ground))
+            {
+                // A face with the wall bit is never climbed (the maintainer's ask, #610 round 3), however gentle.
+                float rise = MathF.Max(face.A.Y, MathF.Max(face.B.Y, face.C.Y)) - MathF.Min(face.A.Y, MathF.Min(face.B.Y, face.C.Y));
+                if (!face.IsWall || rise <= StepUpHeight) return false;
+            }
             normal = ground.Normal;
             return true;
         }
+
+        /// <summary>
+        /// Whether a player at <paramref name="feet"/> on <paramref name="ground"/> slides off it: a face steeper than
+        /// <see cref="CollisionSettings.MaxSlopeDegrees"/> on a steep stretch taller than a step, followed straight up and down
+        /// the slope from the feet to gentler floor. A lower one (a curb's lip, the 0.15-yalm bevels of Southern San d'Oria's
+        /// ramp strip, #632) is walked over.
+        /// </summary>
+        private static bool SlidesOff(ZoneCollisionMesh collision, Vector3 feet, in GroundHit ground)
+        {
+            if (!CollisionSettings.IsTooSteep(ground.Normal)) return false;
+            var uphill = Vector3.Normalize(new Vector3(-ground.Normal.X, 0.0f, -ground.Normal.Z)) * SteepProbeSpacing;
+            float height = 0.0f;
+            for (int side = 0; side < 2; side++)
+            {
+                var at = feet;
+                bool steep = true;
+                while (steep)
+                {
+                    at += side == 0 ? uphill : -uphill;
+                    if (!collision.TryGetGround(at, StepUpHeight, MaxFallDistance, out var next)) return true;
+                    float change = side == 0 ? at.Y - next.Height : next.Height - at.Y;
+                    if (change <= 0.0f) break; // over the top, or past the foot
+                    height += change;
+                    if (height > StepUpHeight) return true;
+                    at.Y = next.Height;
+                    steep = CollisionSettings.IsTooSteep(next.Normal);
+                }
+            }
+            return false;
+        }
+
+        /// <summary>Horizontal spacing (yalms) of the floor probes that measure a steep stretch (<see cref="SlidesOff"/>).</summary>
+        private const float SteepProbeSpacing = 0.1f;
 
         /// <summary>
         /// Sets the player's height to the walkable surface under it: the highest floor at most
         /// <see cref="StepUpHeight"/> above its feet, rounded over tread edges by <see cref="FootRadius"/>, so it
         /// climbs stairs and slopes, descends them, and drops off
         /// ledges, but never pops up onto a bridge or upper floor overhead. Leaves the height alone where the zone has
-        /// no collision (not yet loaded, or a gap in the mesh) or when ground collision is off.
+        /// no collision (not yet loaded, or a gap in the mesh) or when ground collision is off. A face too steep to stand on
+        /// starts a slide (<see cref="FallStep"/>).
         /// </summary>
         private void SnapToGround(WorldEntity localEnt)
         {
@@ -1960,6 +1996,11 @@ namespace Gordian.Engine.Input
                 return;
             }
             localEnt.Position = new Vector3(position.X, ground.Height, position.Z);
+            if (SlidesOff(collision, localEnt.Position, ground))
+            {
+                _airborne = true;
+                _fallSpeed = 0.0f;
+            }
         }
 
         /// <summary>
@@ -1989,12 +2030,15 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Advances a fall by one tick under <see cref="Gravity"/> and lands on the floor below. Horizontal input keeps
-        /// moving the player meanwhile, so the higher the drop the further forward it carries, as in the legacy client.
+        /// moving the player meanwhile, so the higher the drop the further forward it carries, as in the legacy client. Walls
+        /// push the body out as it drops, and a face too steep to stand on doesn't end the fall: the player slides down it, at
+        /// the speed of a fall (#1503, #1521: retail comes 3 yalms down a 60-degree face in Valkurm Dunes in about 0.4 s).
         /// </summary>
         private void FallStep(WorldEntity localEnt, float dt)
         {
+            var layers = EffectiveCollision;
             var collision = _world.Collision;
-            if (collision == null || (EffectiveCollision & CollisionLayers.Ground) == 0)
+            if (collision == null || (layers & CollisionLayers.Ground) == 0)
             {
                 _airborne = false;
                 return;
@@ -2008,14 +2052,99 @@ namespace Gordian.Engine.Input
             }
 
             _fallSpeed = MathF.Min(_fallSpeed + (Gravity * dt), MaxFallSpeed);
-            float height = position.Y + (_fallSpeed * dt);
-            if (height >= ground.Height)
+            float left = _fallSpeed * dt;
+            bool falling = true;
+            for (int i = 0; falling && left > MinSlideLeft && i < MaxSlideFacesPerTick; i++)
             {
-                height = ground.Height;
+                float drop = ground.Height - position.Y; // negative when the feet are inside a face
+                if (drop > left)
+                {
+                    position.Y += left;
+                    break;
+                }
+                left -= MathF.Max(drop, 0.0f);
+                position.Y = ground.Height;
+                falling = SlidesOff(collision, position, ground) && TrySlideDown(collision, layers, ref position, ref ground, ref left);
+            }
+
+            if ((layers & CollisionLayers.Walls) != 0)
+            {
+                // Clear of the walls beside the shaft or ledge, which may be off the floor just landed on.
+                var clear = ResolveWallsAndDoors(collision, position, position);
+                if (clear != position && TryFindGround(collision, clear, FootRadius, out var under))
+                {
+                    position = clear;
+                    falling |= under.Height - position.Y > FallThreshold;
+                }
+            }
+
+            if (!falling)
+            {
                 _airborne = false;
                 _fallSpeed = 0.0f;
             }
-            localEnt.Position = new Vector3(position.X, height, position.Z);
+            localEnt.Position = position;
+        }
+
+        /// <summary>The most faces one tick of a slide crosses (<see cref="FallStep"/>); the rest of the drop is left for the next.</summary>
+        private const int MaxSlideFacesPerTick = 4;
+
+        /// <summary>Less of a tick's drop than this (yalms) is float rounding, not a drop still to make.</summary>
+        private const float MinSlideLeft = 1e-4f;
+
+        /// <summary>A slide that would come down less than this (yalms) has nowhere to go: the player rests there.</summary>
+        private const float MinSlideDrop = 1e-3f;
+
+        /// <summary>
+        /// Moves a player resting on the steep <paramref name="ground"/> down it by up to <paramref name="left"/> yalms of height,
+        /// or down the crease where it meets another steep face when that is itself too steep to stand on. False, with nothing
+        /// moved, when the slide is held (a crease, a wall, no floor below).
+        /// </summary>
+        private bool TrySlideDown(ZoneCollisionMesh collision, CollisionLayers layers, ref Vector3 position, ref GroundHit ground, ref float left)
+        {
+            Vector3 down = DownSlope(ground.Normal);
+            if (TrySlideAlong(collision, layers, down, ref position, ref ground, ref left, out var blocking)) return true;
+            if (blocking is not { } other || !CollisionSettings.IsTooSteep(other.Normal)) return false;
+
+            var crease = Vector3.Cross(ground.Normal, other.Normal);
+            if (crease.LengthSquared() < 1e-6f) return false;
+            crease = Vector3.Normalize(crease.Y < 0.0f ? -crease : crease); // +Y is down
+            if (crease.Y < MathF.Sin(CollisionSettings.MaxSlopeDegrees * (MathF.PI / 180.0f))) return false;
+            return TrySlideAlong(collision, layers, crease, ref position, ref ground, ref left, out _);
+        }
+
+        /// <summary>The unit direction straight down a face with this normal (internal space, +Y down).</summary>
+        private static Vector3 DownSlope(Vector3 normal)
+        {
+            float across = MathF.Sqrt((normal.X * normal.X) + (normal.Z * normal.Z));
+            float up = -normal.Y;
+            return new Vector3(normal.X / across * up, across, normal.Z / across * up);
+        }
+
+        /// <summary>
+        /// One straight piece of a slide: along the unit <paramref name="direction"/> until <paramref name="left"/> is used up or
+        /// the floor there is met. False, with nothing moved, when that comes down less than <see cref="MinSlideDrop"/>;
+        /// <paramref name="blocking"/> is then the floor that was in the way, null for none.
+        /// </summary>
+        private bool TrySlideAlong(ZoneCollisionMesh collision, CollisionLayers layers, Vector3 direction, ref Vector3 position,
+                                   ref GroundHit ground, ref float left, out GroundHit? blocking)
+        {
+            blocking = null;
+            float reach = left / direction.Y;
+            var next = position + new Vector3(direction.X * reach, 0.0f, direction.Z * reach);
+            if ((layers & CollisionLayers.Walls) != 0) next = ResolveWallsAndDoors(collision, position, next);
+            if (!TryFindGround(collision, next, FootRadius, out var under)) return false;
+
+            float drop = MathF.Min(under.Height - position.Y, left);
+            if (drop < MathF.Min(MinSlideDrop, left * 0.5f))
+            {
+                blocking = under;
+                return false;
+            }
+            position = next with { Y = position.Y + drop };
+            ground = under;
+            left -= drop;
+            return true;
         }
 
         /// <summary>
@@ -2073,7 +2202,11 @@ namespace Gordian.Engine.Input
         private void DropThroughOpenedDoor(WorldEntity localEnt)
         {
             string standingOn = _airborne || (EffectiveCollision & CollisionLayers.Ground) == 0 ? string.Empty : DoorFloorUnder(localEnt);
-            if (_doorFloorId.Length > 0 && standingOn.Length == 0 && !_airborne) SnapToGround(localEnt);
+            if (_doorFloorId.Length > 0 && standingOn.Length == 0 && !_airborne)
+            {
+                _airborne = true;
+                _fallSpeed = 0.0f;
+            }
             _doorFloorId = standingOn;
         }
 

@@ -533,22 +533,18 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         /// <summary>
-        /// #610: the maintainer climbed a rock in Valkurm Dunes from server position (86.78, -0.98, -103.80); retail stops
-        /// them where its 40-42 degree sand triangles meet the stone ones above (round 3: the edges drawn on their
-        /// screenshot), about a yalm up; retail's stop points from seven headings later climbed 1.2-3.5 yalms (#629). With
-        /// Stone's own limit (43, #748) runs from around the spot climb at most 3.79 yalms (5.3 with one 46-degree limit,
-        /// 10.9 with 55); its stopping faces are in no plane, so the plane exemption (round 5) leaves them alone. Bastok
-        /// Mines' Path ramp (zone 234) is still walked up onto its landing, 4.35 yalms up, which its 45-degree top face kept
-        /// a 46-degree limit from. City stairs modelled as smooth Stone planes are walked up (round 5):
-        /// Bastok Mines' 45-degree flight at server (-40, 7.6, -112), a plane of 17.7 square yalms, 4 yalms up, and Northern
-        /// San d'Oria's 27-degree ramp at server (-197, -8, 153), 26.6-degree faces under Stone's limit, 5 yalms up.
+        /// #610, #1521: the highest climb from around a spot, 16 headings for 5 s each. The Valkurm Dunes rock the maintainer
+        /// climbed (server (86.78, -0.98, -103.80)) goes 5.2 yalms up, where retail walking the same three routes also ends
+        /// ((97.2, -5.0, -112.2), 2026-12-21; 10.9 with a 55-degree limit). Bastok Mines' Path ramp (zone 234) is walked up to
+        /// its steep faces. Its 45-degree Stone flight at server (-40, 7.6, -112) is not climbed: retail stops at the foot and
+        /// slides off it. Northern San d'Oria's 27-degree ramp at server (-197, -8, 153) is.
         /// </summary>
         [Theory]
-        [InlineData(103, 86.78f, -0.98f, -103.80f, 0.0f, 4.0f)]
-        [InlineData(234, -146.0f, -1.9f, -44.0f, 4.0f, 100.0f)]
-        [InlineData(234, -40.0f, -7.6f, -112.0f, 3.5f, 100.0f)]
+        [InlineData(103, 86.78f, -0.98f, -103.80f, 4.9f, 5.5f)]
+        [InlineData(234, -146.0f, -1.9f, -44.0f, 3.0f, 4.0f)]
+        [InlineData(234, -40.0f, -7.6f, -112.0f, 0.0f, 0.5f)]
         [InlineData(231, -196.9f, 8.0f, 152.8f, 4.5f, 100.0f)]
-        public void ClimbLimit_StopsTheValkurmRock_AndKeepsCityStairs(int zoneId, float x, float height, float z, float minRise, float maxRise)
+        public void ClimbLimit_ClimbsAsHighAsRetail(int zoneId, float x, float height, float z, float minRise, float maxRise)
         {
             RetailData.SkipIfMissing();
             var rm = new ResourceManager(GameDirectory);
@@ -612,6 +608,51 @@ namespace Gordian.Engine.Tests.World.Collision
             }
             _output.WriteLine($"from ({x}, {height}, {y}) yaw {yaw}: to {me.Position}, {start - highest:F2} yalms up");
             Assert.True(start - highest >= minRise, $"climbed {start - highest:F2} yalms, stopped at {me.Position}");
+        }
+
+        /// <summary>
+        /// #1521: straight walks of the retail client (local LandSandBoat, 2026-12-20 and 21), steered at the goal as its were,
+        /// and where it came to rest. Ro'Maeve's east ledge (interior 522): off the ledge and down a 51-degree face to the floor.
+        /// Its west rim (523): held at the blunt corner at (-255.53, -85.40), slid along the walls either side of it, and past a
+        /// pillar's corner met at 14 degrees. Bastok Mines' square corner at (48, -128). Valkurm Dunes: stopped by 50 and 53
+        /// degree grass, and up the rock.
+        /// </summary>
+        [Theory]
+        [InlineData(122, 522, 273.2f, -2.6f, -36.5f, 290f, -36.5f, 10f, 274.5f, 4.0f, -41.2f)]
+        [InlineData(122, 523, -255.5f, -4.1f, -89.5f, -255.5f, -69.5f, 6f, -255.4f, -4.0f, -85.9f)]
+        [InlineData(122, 523, -254.9f, -4.1f, -88.5f, -254.9f, -69.5f, 3f, -250.8f, -4.0f, -82.4f)]
+        [InlineData(122, 523, -235.5f, -4.0f, -69.5f, -255.5f, -69.5f, 8f, -255.1f, -3.2f, -69.6f)]
+        [InlineData(234, 0, 50.12f, 0.87f, -125.88f, 45f, -131f, 1.5f, 48.4f, 0.87f, -127.4f)]
+        [InlineData(234, 0, 50.02f, 0.87f, -125.42f, 44.54f, -130.9f, 1.5f, 45.7f, 0.87f, -127.3f)]
+        [InlineData(103, 0, 383.7f, -12.5f, -131.6f, 388.3f, -135.2f, 1.5f, 385.3f, -13.0f, -132.7f)]
+        [InlineData(103, 0, -264.4f, -2.0f, -215.9f, -268.7f, -213.5f, 1.5f, -265.3f, -2.1f, -215.3f)]
+        [InlineData(103, 0, 84.78f, 0.0f, -103.8f, 103.26f, -111.45f, 4f, 97.2f, -5.0f, -112.2f)]
+        public void Walks_EndWhereRetailsDo(int zoneId, int interior, float x, float height, float y, float goalX, float goalY, float seconds,
+            float endX, float endHeight, float endY)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var collision = rm.TryLoadZoneCollision(zoneId)!;
+            if (interior != 0)
+            {
+                collision = ZoneCollisionMesh.Merge(collision, new Dictionary<int, ZoneCollisionMesh> { [interior] = rm.TryLoadSubAreaCollision(interior)! });
+            }
+
+            float yaw = YawTo(new Vector3(x, height, y));
+            var (controller, me) = StartWalk(collision, x, height, y, yaw);
+            for (int i = 0; i < seconds * 60; i++)
+            {
+                if (Vector2.Distance(new Vector2(me.Position.X, me.Position.Z), new Vector2(goalX, goalY)) < 0.3f) break;
+                controller.CameraYaw = YawTo(me.Position);
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            }
+
+            _output.WriteLine($"zone {zoneId} from ({x}, {height}, {y}): to {me.Position}");
+            Assert.True(Vector2.Distance(new Vector2(me.Position.X, me.Position.Z), new Vector2(endX, endY)) < 0.7f, $"ended at {me.Position}");
+            Assert.Equal(endHeight, me.Position.Y, 0.35f);
+
+            float YawTo(Vector3 from) => ((MathF.Atan2(from.Z - goalY, goalX - from.X) * 180.0f / MathF.PI) + 360.0f) % 360.0f;
         }
     }
 }

@@ -645,6 +645,37 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(-72.75f, me.Position.Y, 0.02f);
         }
 
+        /// <summary>
+        /// #1503: a trap door that opens under a player near its edge drops them all the way, pushed clear of the shaft's walls,
+        /// as on retail (2026-12-20 and 21): Castle Oztroja's <c>_478</c> a yalm in from its side (retail lands at x -98.66),
+        /// past a 63-degree face, and Pso'Xja's <c>_i9u</c> 0.2, 0.5 and 0.9 yalm past the 0.5-yalm lip round it (retail lands
+        /// at x 247.5). One standing on the lip itself stays.
+        /// </summary>
+        [Theory]
+        [InlineData(151, "_478", -97.92f, -72.75f, -20f, -98.6f, -55.75f)]
+        [InlineData(9, "_i9u", 246.7f, 0f, 330f, 247.4f, 16.25f)]
+        [InlineData(9, "_i9u", 247.0f, 0f, 330f, 247.4f, 16.25f)]
+        [InlineData(9, "_i9u", 247.4f, 0f, 330f, 247.4f, 16.25f)]
+        [InlineData(9, "_i9u", 246.3f, 0f, 330f, 246.3f, -0.5f)]
+        public void TrapDoor_OpeningNearItsEdge_DropsThePlayerAllTheWay(int zoneId, string id, float x, float height, float z, float endX, float endHeight)
+        {
+            var world = new WorldState { Collision = LoadZone(zoneId)! };
+            var me = new PlayerEntity(1, 1) { Position = new Vector3(x, height, z), IsSpawned = true };
+            world.UpsertEntity(me);
+            var door = new WorldEntity(0x1097000, 0x100, EntityType.Door) { TransportId = id, AnimationState = ZoneDoors.StatusClosed, IsSpawned = true };
+            world.UpsertEntity(door);
+            var controller = new Gordian.Engine.Input.PlayerLocomotionController(new Gordian.Engine.Input.InputState(),
+                Gordian.Engine.Input.InputProfile.CreateCompact(), world, new LocalPlayerState { ServerId = 1 });
+            for (int i = 0; i < 5; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60));
+            Assert.Equal(height, me.Position.Y, 0.02f);
+
+            door.AnimationState = ZoneDoors.StatusOpen;
+            for (int i = 0; i < 120; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60));
+            Assert.Equal(endHeight, me.Position.Y, 0.05f);
+            Assert.Equal(endX, me.Position.X, 0.2f);
+            Assert.False(controller.IsFalling);
+        }
+
         /// <summary>Another character on a closed trap door is drawn on it, not on the floor below, and falls with it open.</summary>
         [Fact]
         public void TrapDoor_HoldsOtherCharacters_OnlyWhileClosed()

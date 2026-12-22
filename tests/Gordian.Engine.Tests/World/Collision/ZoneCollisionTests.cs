@@ -373,21 +373,17 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         /// <summary>
-        /// #610: a face steeper than its terrain's limit stops the player at its foot; shallower ramps are still walked up.
-        /// Most terrain climbs to <see cref="CollisionSettings.MaxClimbSlopeDegrees"/> (55, under the 60-degree wall
-        /// limit), Stone only to <see cref="CollisionSettings.StoneClimbSlopeDegrees"/> (43, #748) unless it is part of a
-        /// flat plane of <see cref="CollisionSettings.MinStonePlaneArea"/> or more (a built stair or ramp, round 5),
-        /// and a face with the wall bit not at all.
+        /// #610, #1521: a face steeper than <see cref="CollisionSettings.MaxSlopeDegrees"/> stops the player at its foot whatever
+        /// its terrain, in a flat plane or alone; shallower ramps are walked up, and a face with the wall bit is not.
         /// </summary>
         [Theory]
         [InlineData(40.0f, CollisionTerrain.Grass, false, false, true)]
-        [InlineData(50.0f, CollisionTerrain.Sand, false, false, true)]
-        [InlineData(58.0f, CollisionTerrain.Grass, false, false, false)]
+        [InlineData(44.5f, CollisionTerrain.Sand, false, false, true)]
+        [InlineData(50.0f, CollisionTerrain.Sand, false, false, false)]
         [InlineData(20.0f, CollisionTerrain.Stone, false, true, true)]
-        [InlineData(32.0f, CollisionTerrain.Stone, false, true, true)]
+        [InlineData(44.5f, CollisionTerrain.Stone, false, true, true)]
         [InlineData(46.0f, CollisionTerrain.Stone, false, true, false)]
-        [InlineData(46.0f, CollisionTerrain.Stone, false, false, true)]
-        [InlineData(50.0f, CollisionTerrain.Stone, false, false, true)]
+        [InlineData(45.0f, CollisionTerrain.Stone, false, false, false)]
         [InlineData(58.0f, CollisionTerrain.Stone, false, false, false)]
         [InlineData(20.0f, CollisionTerrain.Grass, true, false, false)]
         [InlineData(20.0f, CollisionTerrain.Stone, true, false, false)]
@@ -409,36 +405,73 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         /// <summary>
-        /// #610: the fixed climb limits: 55 degrees, Stone 43 (#748) outside a flat plane of 17 square yalms or more (round 5);
-        /// a lone face (plane area 0) is never a plane.
+        /// #1521: a player who stops on a steep slope slides down it to the floor with no key held, and can't walk along it;
+        /// one on a slope under the limit stays.
         /// </summary>
-        [Fact]
-        public void ClimbLimits_ByTerrainAndPlane()
+        [Theory]
+        [InlineData(58.0f, true)]
+        [InlineData(46.0f, true)]
+        [InlineData(44.0f, false)]
+        public void SteepSlope_IsSlidDown_AGentlerOneHolds(float slope, bool slides)
         {
-            Assert.Equal(55.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Sand, 0.0f));
-            Assert.Equal(55.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Grass, 100.0f));
-            Assert.Equal(43.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Stone, 0.0f));
-            Assert.Equal(43.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Stone, 16.9f));
-            Assert.Equal(55.0f, CollisionSettings.ClimbSlopeDegrees(CollisionTerrain.Stone, 17.7f));
+            float height = -5.0f * MathF.Tan(slope * MathF.PI / 180.0f);
+            var (controller, input, me) = OnRamp(slope, new Vector3(5.0f, height, 0.0f), direction: 192); // facing +Z, along the contour
+            input.SetKeyDown(GordianKey.W);
+            for (int i = 0; i < 6; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            input.SetKeyUp(GordianKey.W);
+            for (int i = 0; i < 90; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+
+            Assert.False(controller.IsFalling);
+            if (slides)
+            {
+                Assert.True(me.Position.X < 0.1f, $"slid to {me.Position}");
+                Assert.Equal(0.0f, me.Position.Y, 0.05f);
+            }
+            else
+            {
+                Assert.True(me.Position.X > 4.9f, $"slid to {me.Position}");
+                Assert.Equal(height, me.Position.Y, 0.05f);
+            }
         }
 
-        /// <summary>#610: a steep slope is still walked down, and across (along its contour) without sliding up it.</summary>
+        /// <summary>#1521: where the slide has nowhere to go, in the crease between two steep faces, the player comes to rest.</summary>
         [Fact]
-        public void SteepSlope_IsWalkedDownAndAcross()
+        public void SteepSlopes_FacingEachOther_HoldThePlayerInTheirCrease()
         {
-            const float slope = 58.0f;
-            float height = -5.0f * MathF.Tan(slope * MathF.PI / 180.0f);
-            var (controller, input, localEnt) = OnRamp(slope, new Vector3(5.0f, height, 0.0f), direction: 128); // facing -X, downhill
+            var triangles = new List<CollisionTriangle>();
+            foreach (float side in new[] { 1.0f, -1.0f })
+            {
+                var normal = Vector3.Normalize(new Vector3(-side, -0.8f, 0.0f));
+                Vector3 a = new(0, 0, -20), b = new(0, 0, 20), c = new(side * 8, -10, -20), d = new(side * 8, -10, 20);
+                triangles.Add(new CollisionTriangle(a, b, c, normal, false, CollisionTerrain.Stone, false));
+                triangles.Add(new CollisionTriangle(b, d, c, normal, false, CollisionTerrain.Stone, false));
+            }
+            var (controller, input, me) = OnMesh(new ZoneCollisionMesh(triangles), new Vector3(3.0f, -3.75f, 0.0f), direction: 192);
             input.SetKeyDown(GordianKey.W);
+            for (int i = 0; i < 6; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            input.SetKeyUp(GordianKey.W);
             for (int i = 0; i < 90; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
-            Assert.True(localEnt.Position.X < 0.0f, $"walked down to {localEnt.Position}");
-            Assert.Equal(0.0f, localEnt.Position.Y, 2);
 
-            var (across, acrossInput, acrossEnt) = OnRamp(slope, new Vector3(5.0f, height, 0.0f), direction: 192); // facing +Z
-            acrossInput.SetKeyDown(GordianKey.W);
-            for (int i = 0; i < 30; i++) across.Update(TimeSpan.FromSeconds(1.0 / 60.0));
-            Assert.True(acrossEnt.Position.Z > 1.0f, $"walked across to {acrossEnt.Position}");
-            Assert.True(acrossEnt.Position.Y >= height - 0.05f, $"rose to {acrossEnt.Position}");
+            Assert.False(controller.IsFalling);
+            Assert.Equal(0.0f, me.Position.X, 0.1f);
+            Assert.Equal(0.0f, me.Position.Y, 0.1f);
+        }
+
+        /// <summary>
+        /// #1503: the foot rounding holds the feet past a tread's edge while a floor is within a step below it, and not over a
+        /// deeper drop.
+        /// </summary>
+        [Theory]
+        [InlineData(0.5f, true)]
+        [InlineData(3.0f, false)]
+        public void TryGetSteppedGround_HoldsPastAnEdge_OnlyOverAStep(float drop, bool held)
+        {
+            var triangles = Floor(-5, -5, 0, 5, -drop).ToList();
+            triangles.AddRange(Floor(-5, -5, 5, 5, 0.0f));
+            var mesh = new ZoneCollisionMesh(triangles);
+            Assert.True(mesh.TryGetSteppedGround(new Vector3(0.3f, -drop, 0.0f), 0.61f, 60.0f, 0.9f, 0.5f, out var hit));
+            if (held) Assert.InRange(hit.Height, -drop, -drop + 0.1f);
+            else Assert.Equal(0.0f, hit.Height, 3);
         }
 
         [Fact]
