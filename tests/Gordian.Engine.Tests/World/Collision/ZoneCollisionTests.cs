@@ -434,6 +434,23 @@ namespace Gordian.Engine.Tests.World.Collision
             }
         }
 
+        /// <summary>#1521: holding the key uphill doesn't carry the player back up the slope it slides down.</summary>
+        [Fact]
+        public void SteepSlope_IsSlidDown_WithTheKeyHeldUphill()
+        {
+            var (controller, input, me) = OnRamp(58.0f, new Vector3(5.0f, -5.0f * MathF.Tan(58.0f * MathF.PI / 180.0f), 0.0f), direction: 0);
+            input.SetKeyDown(GordianKey.W);
+            float height = me.Position.Y;
+            for (int i = 0; i < 90; i++)
+            {
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+                Assert.True(me.Position.Y >= height - 0.001f, $"rose to {me.Position}");
+                height = me.Position.Y;
+            }
+            Assert.Equal(0.0f, me.Position.Y, 0.1f);
+            Assert.True(me.Position.X < 0.6f, $"ended at {me.Position}");
+        }
+
         /// <summary>#1521: where the slide has nowhere to go, in the crease between two steep faces, the player comes to rest.</summary>
         [Fact]
         public void SteepSlopes_FacingEachOther_HoldThePlayerInTheirCrease()

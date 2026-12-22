@@ -536,7 +536,7 @@ namespace Gordian.Engine.Tests.World.Collision
         /// #610, #1521: the highest climb from around a spot, 16 headings for 5 s each. The Valkurm Dunes rock the maintainer
         /// climbed (server (86.78, -0.98, -103.80)) goes 5.2 yalms up, where retail walking the same three routes also ends
         /// ((97.2, -5.0, -112.2), 2026-12-21; 10.9 with a 55-degree limit). Bastok Mines' Path ramp (zone 234) is walked up to
-        /// its steep faces. Its 45-degree Stone flight at server (-40, 7.6, -112) is not climbed: retail stops at the foot and
+        /// its landing, as retail does (its walks end at -4.36 and -4.50, 2026-12-21). Its 45-degree Stone flight at server (-40, 7.6, -112) is not climbed: retail stops at the foot and
         /// slides off it. Northern San d'Oria's 27-degree ramp at server (-197, -8, 153) is.
         /// </summary>
         [Theory]
