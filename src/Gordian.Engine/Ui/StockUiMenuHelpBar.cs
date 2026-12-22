@@ -34,6 +34,9 @@ namespace Gordian.Engine.Ui
                 int buttonHelp = top.SelectedButton is { HelpTextId: >= 0 } b ? b.HelpTextId : -1;
                 return (set.Name, buttonHelp >= 0 ? helpText?.Invoke(buttonHelp) : null);
             }
+            // Over a set's Paste, Delete and Use Current questions the bar keeps the set's name, with no help line (retail on local
+            // LSB, 2026-12-21, #1480).
+            if (top.IsPrompt && top.Parent is { IsEquipSetList: true, EquipSet: { } asked }) return (asked.Name, null);
             // The shops' lists, counts and Buy / Cancel windows keep the shop's bar (#1010).
             if (StockUiShop.HelpBarIds(top) is { } shop)
             {

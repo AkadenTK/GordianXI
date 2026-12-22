@@ -102,14 +102,16 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The main menu's Items list, its options and Use / Drop draw no cursor while a window over them takes input: no
         /// pointer, and on the list no slot box or highlight bar either (retail on local LSB, 2026-12-11, #1090). The
-        /// Equipment window's list under its storage choice shows none either (#1091, same day), nor do the synthesis material
+        /// Equipment window's list under its storage choice shows none either (#1091, same day; a set's slot list too, 2026-12-21,
+        /// #1480), nor do the synthesis material
         /// list under its "No. of Items", that count prompt, and the History grid while the History list has the cursor
         /// (retail on local LSB, 2026-12-12, #1156). The synthesis grid shows none under its material list or count prompt
-        /// either: only the slot's orange marks it (retail on local LSB, 2026-12-14, #1255).
+        /// either: only the slot's orange marks it (retail on local LSB, 2026-12-14, #1255). Nor does the Equipment Sets list under a
+        /// set's options or question, its row still lit (2026-12-21, #1480).
         /// </summary>
         public bool HidesItemCursor =>
             ((ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items }
-                    || ItemListKind == StockUiItemListKind.Equipment && EquipSetNumber == 0 || IsSynthesisGrid)
+                    || ItemListKind == StockUiItemListKind.Equipment || IsSynthesisGrid || IsEquipSetList)
                 && ItemOwner is { } owner && !ReferenceEquals(owner.Top, this))
             || (ItemListKind == StockUiItemListKind.SynthesisMaterials && ShowsQuantity) || SynthesisPickRow != null;
 
@@ -839,7 +841,7 @@ namespace Gordian.Engine.Ui
             else if (changed) Changed?.Invoke();
         }
 
-        /// <summary>Remembers where an item window's cursor was (the item lists' slot, the Items options' choice, the Equipment grid's slot).</summary>
+        /// <summary>Remembers where an item window's cursor was (the item lists' slot, the Items options' choice, the Equipment grid's slot, a set's slot list's row).</summary>
         private void RememberItemWindow(StockUiOpenMenu menu)
         {
             if (menu.IsEquipment) _lastEquipButton = menu.SelectedButtonId;
@@ -847,6 +849,7 @@ namespace Gordian.Engine.Ui
             {
                 if (menu.SelectedItemRow is { } row) _lastItemSlot = (row.Container, row.Slot);
             }
+            else if (menu.IsItemList && menu.Parent is { IsEquipSetGrid: true } grid) grid.EquipSetListRow = Math.Max(0, menu.EntryIndex(menu.SelectedButtonId));
             else if (menu.IsItemOptions && menu.Parent is { ItemListKind: StockUiItemListKind.Items }) _lastItemOptionsButton = menu.SelectedButtonId;
         }
 
@@ -1026,6 +1029,8 @@ namespace Gordian.Engine.Ui
                         : !CanMoveFromStorage(menu.StorageContainer) ? menu.Parent?.SelectedButton?.HelpTextId ?? -1
                         : menu.SelectedItemRow == null ? -1
                         : menu.StorageInventorySide ? StockUiViewHouse.HelpMoveTo(menu.StorageContainer) : StockUiViewHouse.HelpMoveToInventory;
+                // A set's "Remove piece." and "Keep same piece." have no help line (retail on local LSB, 2026-12-21, #1480).
+                else if (menu.SelectedItemRow is { SetAction: not StockUiSetRowAction.None }) break;
                 else if (menu.SelectedButton is { HelpTextId: >= 0 } button) help = button.HelpTextId;
                 else if (menu.Menu.Frame.HelpTextId >= 0) help = menu.Menu.Frame.HelpTextId;
                 else if (menu.IsItemList) help = StockUiItems.HelpSelectItem;
@@ -1132,7 +1137,7 @@ namespace Gordian.Engine.Ui
             // Worn enchanted equipment: Use is greyed while its equip or reuse delay runs, and comes back when it ends
             // (the maintainer on retail, round 2 of the 2026-11-22 test).
             bool waiting = usable && row.UsableAtUtc is { } usableAt && usableAt > DateTime.UtcNow;
-            if (waiting) menu.SetGreyedUntil(StockUiItems.UseButton, row.UsableAtUtc!.Value);
+            if (waiting) menu.SetGreyedUntil(() => row.UsableAtUtc!.Value, StockUiItems.UseButton);
             // Retail opens it on Use every time, a greyed Use and after a Drop included (local LSB, 2026-12-11, #1090).
             menu.SelectedButtonId = StockUiItems.UseButton;
             lock (_sync) PushOpen(menu);

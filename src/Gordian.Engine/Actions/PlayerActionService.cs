@@ -125,13 +125,35 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public long TargetSelectedTimestamp { get; private set; }
         public bool IsLockedOn { get; private set; }
+
+        /// <summary>
+        /// Whether the target is held unseen: a knockout closes the Target window, its lock frame and the cursor over the
+        /// target and lets the lock-on go, but the target stays (#1540). Retail on local LSB, 2026-12-22, a party member and
+        /// a monster being fought: C2S 0x015 kept naming the target and its party row kept the arrow, KO'd and after the
+        /// Raise; Confirm then opened the command menu on it, still with no Target window, and Cancel dropped it. Taking a
+        /// target, the same one too (<c>/attack</c> does), shows the window again. So does a sub-target cursor
+        /// that starts on or moves to another entity, or ends; until then neither has a window or cursor on screen
+        /// (<see cref="VisibleSubTargeting"/>). A typed self-only action's starts unseen too, and a typed
+        /// <c>&lt;stpt&gt;</c> or <c>&lt;stal&gt;</c> leaves the target unseen to its end and after.
+        /// </summary>
+        public bool IsTargetUnseen { get; private set; }
+
         public CombatState? Combat => _combatModule?.State;
         public event Action<WorldEntity?>? TargetChanged;
         public event Action<bool>? LockOnChanged;
         public event Action<Vector3, byte>? LocalPlayerMoved;
 
+        /// <summary>
+        /// The lock-on keys. They do nothing while KO'd; after the Raise they lock on to a target kept unseen, which stays
+        /// without its window (retail on local LSB, 2026-12-22, #1540).
+        /// </summary>
         public void ToggleLockOn()
         {
+            if (_localPlayer.IsDead)
+            {
+                GordianLog.Info(LogCategories.LockOn, "Lock-on ignored while KO'd.");
+                return;
+            }
             if (CurrentTarget == null && Combat is { IsEngaged: true, TargetServerId: not 0 } engaged
                 && _world.TryGetByServerId(engaged.TargetServerId, out var engagedTarget) && engagedTarget != null)
             {
@@ -618,12 +640,32 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// The character's S2C 0x037 status turned engaged: the server took the attack, and the engagement starts
         /// (<see cref="ConfirmEngagement"/>). It left "engaged" (e.g. after the target died): the weapon goes away (the
-        /// renderer plays the sheathe) and the engaged target is dropped, as the legacy client does.
+        /// renderer plays the sheathe) and the engaged target is dropped, as the legacy client does. A knockout keeps the
+        /// target, unseen (<see cref="IsTargetUnseen"/>).
         /// </summary>
         private void OnLocalServerStatusChanged(byte previous, byte current)
         {
+            if (_localPlayer.IsDead && !LocalPlayerState.IsDeathStatus(previous))
+            {
+                OnKnockedOut();
+                return;
+            }
             if (current == StatusEngaged && previous != StatusEngaged) ConfirmEngagement();
             else if (previous == StatusEngaged && current != StatusEngaged) EndEngagement();
+        }
+
+        /// <summary>
+        /// The character was knocked out: the engagement, the lock-on and a sub-target being picked end, and the target is
+        /// kept unseen (<see cref="IsTargetUnseen"/>, #1540).
+        /// </summary>
+        private void OnKnockedOut()
+        {
+            if (_subTarget != null) CancelSubTarget();
+            if (Combat is { IsEngaged: true } combat) combat.Disengage();
+            _relockAfterTargetDied = 0;
+            SetLockOn(false);
+            IsTargetUnseen = CurrentTarget != null;
+            if (CurrentTarget is { } kept) GordianLog.Info(LogCategories.Action, $"Knocked out: target 0x{kept.ServerId:X8} kept without its window.");
         }
 
         /// <summary>
@@ -769,11 +811,12 @@ namespace Gordian.Engine.Actions
         /// <summary>Selects an entity as the active target; a new one plays <paramref name="cue"/>.</summary>
         private void SetTarget(WorldEntity? target, StockUiSoundCue cue)
         {
+            // Retail cannot target anything else while a check window is open (in-game check 2026-10-07); clearing
+            // the target (it went away) still goes through.
+            if (CurrentTarget != target && target != null && Menus.IsCheckOpen) return;
+            IsTargetUnseen = false;
             if (CurrentTarget != target)
             {
-                // Retail cannot target anything else while a check window is open (in-game check 2026-10-07); clearing
-                // the target (it went away) still goes through.
-                if (target != null && Menus.IsCheckOpen) return;
                 // The command menu is about the target it was opened on; it closes with it. A Switch Target cursor over it stays
                 // up (#770, retail on local LSB 2026-12-03: the engaged monster died, the menu closed, the cursor on another
                 // monster stayed; one on the monster that died goes with it, OnEntityUpdated).
@@ -2260,6 +2303,7 @@ namespace Gordian.Engine.Actions
             var module = InventoryModule;
             if (module == null) return PlayerActionResult.Fail("Style lock is unavailable: no inventory module.", ChatCommandResultKind.Lockstyle);
 
+            if (mode != LockstyleMode.Query && RefuseWhileStyleLockWaits(ChatCommandResultKind.Lockstyle) is { } refused) return refused;
             await module.SetLockstyleAsync(mode.Value).ConfigureAwait(false);
             NoteStyleLockSent(mode.Value);
             return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Lockstyle); // the server's line answers it (#1063)

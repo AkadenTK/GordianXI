@@ -165,7 +165,7 @@ namespace Gordian.App.Graphics
         public static HashSet<uint> MagnifiedPlates(CharacterSession session)
         {
             var ids = new HashSet<uint>();
-            if (session.ActionService.SubTargeting is not { } picking) return ids;
+            if (session.ActionService.HighlightedSubTargeting is not { } picking) return ids;
             ids.Add(picking.Current.ServerId);
             foreach (var affected in session.ActionService.AreaOfEffectTargets()) ids.Add(affected.ServerId);
             ids.Remove(session.LocalPlayer.ServerId);

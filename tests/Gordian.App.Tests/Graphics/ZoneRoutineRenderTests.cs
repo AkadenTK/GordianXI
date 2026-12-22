@@ -24,6 +24,110 @@ namespace Gordian.App.Tests.Graphics
         [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
         static extern bool DestroyWindow(IntPtr hWnd);
 
+        /// <summary>
+        /// A door's effects ride its placement, meshless ones included (Promyvion's <c>id_model</c>, #1476): a point half a
+        /// yalm up the door <c>_0g8</c> (raw y -0.5) lies at the floor's display height 0.5, turned with the placement.
+        /// </summary>
+        [Fact]
+        public void DoorFrames_AreTheDoorsFirstPlacements()
+        {
+            var zone = new Gordian.Core.Resources.Models.ZoneGeometry();
+            void Place(string mesh, Vector3 position, float turn, string block) => zone.Placements.Add(
+                new Gordian.Core.Resources.Models.ZonePlacement(mesh, position, new Vector3(0f, turn, 0f), Vector3.One, 0f, BlockId: block));
+            Place("id_model", new Vector3(-40f, 0f, 200f), 0f, "_0g8");
+            Place("id_model", new Vector3(1f, 2f, 3f), 0f, "_0g8");
+            Place("mark00", new Vector3(10f, 0f, 20f), MathF.PI, "_20v");
+            Place("arch", Vector3.Zero, 0f, "");
+            Place("leaf", Vector3.Zero, 0f, "_noe");
+            zone.DoorDirectories["_0g8"] = "d_ho/door/_0g8";
+            zone.DoorDirectories["_20v"] = "d_at/door/_20v";
+
+            var frames = ZoneTerrainRenderer.DoorFrames(zone);
+            Assert.Equal(new[] { "_0g8", "_20v" }, frames.Keys.Order(StringComparer.Ordinal));
+            Assert.Equal(new Vector3(40f, 0.5f, 200f), Vector3.Transform(new Vector3(0f, -0.5f, 0f), frames["_0g8"]));
+            var turned = Vector3.Transform(new Vector3(1f, 0f, 2f), frames["_20v"]);
+            Assert.True(Vector3.Distance(new Vector3(-9f, 0f, 18f), turned) < 0.001f, turned.ToString());
+        }
+
+        /// <summary>
+        /// The doors start over when the window shows another character in the same zone, or the zone again (#1476): each
+        /// world is asked for the hum of Promyvion-Holla's stream as its own door <c>_0g8</c> stands. Runs wherever there is
+        /// a Vulkan driver.
+        /// </summary>
+        [Fact]
+        public void PromyvionStream_IsAskedOfEachWorldShown()
+        {
+            RetailData.SkipIfMissing();
+            NeoVeldrid.GraphicsDevice? device = null;
+            try
+            {
+                if (NeoVeldrid.GraphicsDevice.IsBackendSupported(NeoVeldrid.GraphicsBackend.Vulkan))
+                    device = GraphicsDeviceFactory.Create(NeoVeldrid.GraphicsBackend.Vulkan, SharedGraphicsDevice.CreateOptions(debug: false, vsync: false));
+            }
+            catch (Exception ex)
+            {
+                _out.WriteLine(ex.Message);
+            }
+            Assert.SkipWhen(device is null, "Needs a Vulkan driver.");
+            var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            Assert.True(rm.TryLoadZone(16, out var zone, out var textures));
+            const uint size = 64;
+            var gd = device!;
+            try
+            {
+                var factory = gd.ResourceFactory;
+                using var depth = factory.CreateTexture(NeoVeldrid.TextureDescription.Texture2D(size, size, 1, 1, NeoVeldrid.PixelFormat.R32_Float, NeoVeldrid.TextureUsage.DepthStencil));
+                using var color = factory.CreateTexture(NeoVeldrid.TextureDescription.Texture2D(size, size, 1, 1, NeoVeldrid.PixelFormat.B8_G8_R8_A8_UNorm, NeoVeldrid.TextureUsage.RenderTarget));
+                using var target = factory.CreateFramebuffer(new NeoVeldrid.FramebufferDescription(depth, color));
+                using var shared = new GpuSharedResources(gd);
+                using var renderer = new ZoneTerrainRenderer(shared, target.OutputDescription);
+                var camera = new Gordian.Engine.Graphics.ViewportCamera { FarClip = 5000f };
+                camera.Update(new Vector3(40f, 2f, 200f), 10.0f, 0.0f, 10.0f, 1f);
+                var env = Gordian.Engine.Graphics.ZoneEnvironmentSettings.CreateDay();
+                renderer.SkyDomeRenderer?.UpdateDome(env);
+                WorldState World(bool open)
+                {
+                    var world = new WorldState { CurrentZoneId = 16 };
+                    var door = new WorldEntity(0x01010135, 0x135, EntityType.Door) { TransportId = "_0g8", Position = new Vector3(-40f, 0.6f, 200f) };
+                    if (open) door.AnimationState = Gordian.Core.World.Collision.ZoneDoors.StatusOpen;
+                    world.UpsertEntity(door);
+                    return world;
+                }
+                // Whether the stream's hum was started (true) and stopped (false) while the world was shown.
+                bool[] HumWhileShown(WorldState world)
+                {
+                    renderer.World = world;
+                    for (int i = 0; i < 5; i++) renderer.Render(camera, env, 1 / 60f, size, size, entities: Array.Empty<WorldEntity>(), resourceManager: rm, present: false, targetFramebuffer: target);
+                    var requests = new System.Collections.Generic.List<ZoneSoundRequest>();
+                    world.TakeZoneSounds(16, requests);
+                    return requests.Where(r => r.Generator == "se01").Select(r => !r.Stop).ToArray();
+                }
+
+                var open = World(open: true);
+                var closed = World(open: false);
+                renderer.World = open;
+                renderer.LoadZone(zone, textures);
+                Assert.Equal(new[] { true }, HumWhileShown(open));
+                Assert.Empty(HumWhileShown(open));
+                // Open for the next character too: that world has not been asked for it yet.
+                Assert.Equal(new[] { true }, HumWhileShown(World(open: true)));
+                Assert.Equal(new[] { false }, HumWhileShown(closed));
+                // Back to the first: what it was asked for before ends, and the open door asks again.
+                Assert.Equal(new[] { false, true }, HumWhileShown(open));
+
+                renderer.LoadZone(null);
+                renderer.LoadZone(zone, textures);
+                Assert.Equal(new[] { false, true }, HumWhileShown(open));
+                gd.WaitForIdle();
+            }
+            finally
+            {
+                gd.WaitForIdle();
+                gd.Dispose();
+            }
+        }
+
         [Fact]
         public void AlzadaalPortal_IsDrawnOnlyBetweenItsIdleAndEndRoutines()
         {

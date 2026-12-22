@@ -1248,7 +1248,7 @@ namespace Gordian.App.Graphics
         private WorldEntity? FaceTargetOf(WorldEntity entity)
         {
             ushort index = entity.FaceTargetIndex;
-            if (index == 0 || index == entity.TargetIndex || entity.IsInEvent || entity.IsDeadBattleEntity) return null;
+            if (index == 0 || index == entity.TargetIndex || entity.IsInEvent || entity.IsDeadBattleEntity || entity.IsKnockedOutPlayer) return null;
             if (!_lookTargetsByIndex.TryGetValue(index, out var faced) || !faced.IsSpawned || !faced.IsDrawn) return null;
             return faced;
         }

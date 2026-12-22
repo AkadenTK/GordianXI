@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Sessions/CharacterSession.KeyItemsAndEquipmentSets.cs
 using System;
 using Gordian.Core.World;
+using Gordian.Engine.Ui;
 
 namespace Gordian.Engine.Sessions
 {
@@ -26,8 +27,10 @@ namespace Gordian.Engine.Sessions
             var book = EquipmentSetStore.GetForCharacter(Folder);
             ActionService.EquipmentSets = book;
             menus.EquipSets = () => ActionService.EquipmentSets;
-            menus.EquipSetEquip = number => ActionService.EquipsetAsync(number);
-            menus.EquipSetStyleLock = number => ActionService.LockstyleSetAsync(number);
+            menus.EquipSetEquip = ActionService.SendEquipsetAsync;
+            menus.EquipSetPieceNotFound = item => PostItemTableLine(StockUiEquipSets.PieceNotFoundMessage, item, StockUiEquipSets.PieceNotFoundFallback);
+            menus.EquipSetStyleLock = number => ActionService.LockstyleSetAsync(number, echo: true);
+            menus.StyleLockReady = () => ActionService.StyleLockReadyUtc;
             menus.EquipSetCheck = (slot, change, rest) => InventoryModule.CheckEquipsetAsync(slot, change, rest);
             menus.EquipSetValidation = Inventory.SnapshotEquipsetValidation;
             Inventory.EquipsetChanged += () => menus.OnEquipSetValidated(Inventory.SnapshotEquipsetValidation());

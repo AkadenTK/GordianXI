@@ -559,6 +559,60 @@ namespace Gordian.Core.Tests.World
             Assert.Single(taken);
         }
 
+        /// <summary>
+        /// The audio side catches up from the last request of each generator and actor (#1476): an open stream's hum is
+        /// still to play after its start was taken or pushed out of the queue, and a closed one's is not.
+        /// </summary>
+        [Fact]
+        public void LastZoneSounds_KeepEachGeneratorsStateInOrder_UntilTheZoneChanges()
+        {
+            var world = new WorldState { CurrentZoneId = 16 };
+            var hum = new ZoneSoundRequest("d_ho/door/_0g1/snwg", "se01", 8, 8);
+            world.PostZoneSound(hum);
+            var taken = new List<ZoneSoundRequest>();
+            world.TakeZoneSounds(16, taken);
+            Assert.Single(taken);
+
+            world.PostZoneSound(hum with { CasterServerId = 1, TargetServerId = 1 });
+            world.PostZoneSound(hum with { CasterServerId = 1, TargetServerId = 1, Stop = true });
+            for (int i = 0; i < 2 * WorldState.MaxPendingMapSchedulers; i++) world.PostZoneSound(new ZoneSoundRequest("d_ho", "door", 9, 9));
+            taken.Clear();
+            world.TakeLastZoneSounds(16, taken);
+            Assert.Equal(new[] { (8u, false), (1u, true), (9u, false) }, taken.Select(r => (r.CasterServerId, r.Stop)));
+
+            // They replace the queue, and stay for the next switch.
+            var queued = new List<ZoneSoundRequest>();
+            world.TakeZoneSounds(16, queued);
+            Assert.Empty(queued);
+            world.TakeLastZoneSounds(16, queued);
+            Assert.Equal(taken, queued);
+
+            world.CurrentZoneId = 17;
+            queued.Clear();
+            world.TakeLastZoneSounds(17, queued);
+            Assert.Empty(queued);
+        }
+
+        [Fact]
+        public void StopDoorSounds_StopsOnlyWhatADoorStillSounds()
+        {
+            var world = new WorldState { CurrentZoneId = 11 };
+            world.UpsertEntity(new WorldEntity(8, 8, EntityType.Door));
+            world.UpsertEntity(new WorldEntity(9, 9, EntityType.Npc));
+            var hum = new ZoneSoundRequest("z/door/_0b0", "se02", 8, 8);
+            world.PostZoneSound(hum);
+            world.PostZoneSound(hum with { Generator = "se03" });
+            world.PostZoneSound(hum with { Generator = "se03", Stop = true });
+            world.PostZoneSound(new ZoneSoundRequest("z/effe", "se04", 9, 9));
+            world.TakeZoneSounds(11, new List<ZoneSoundRequest>());
+
+            world.StopDoorSounds();
+            var asked = new List<ZoneSoundRequest>();
+            world.TakeZoneSounds(11, asked);
+            var stop = Assert.Single(asked);
+            Assert.Equal(("se02", true), (stop.Generator, stop.Stop));
+        }
+
         [Fact]
         public void WorldEntity_Stationary_DoesNotOverwriteWireDirection()
         {

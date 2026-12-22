@@ -627,8 +627,10 @@ namespace Gordian.Engine.Ui
         /// <summary>Subscribes the log to a session's message sources.</summary>
         /// <param name="entityTakesArticle">Whether an entity's name takes "the" in battle messages (a monster's or a player's pet's without NamedFlag), or null.</param>
         /// <param name="entityIsFemale">An entity's sex for the "[his/her]" of battle messages (null when not known: "his"), or null.</param>
+        /// <param name="entityIsPlural">Whether an entity is plural in battle messages ("The Midnight Wings hit", #1538), or null.</param>
         public void Attach(ChatPacketModule chat, PartyState party, CombatState combat, StockUiMenuController menus,
-            Func<uint, string?> resolveEntityName, Func<uint, bool>? entityTakesArticle = null, Func<uint, bool?>? entityIsFemale = null)
+            Func<uint, string?> resolveEntityName, Func<uint, bool>? entityTakesArticle = null, Func<uint, bool?>? entityIsFemale = null,
+            Func<uint, bool>? entityIsPlural = null)
         {
             chat.ChatMessageReceived += OnChatMessage;
             // Each line in the colour retail gives it (StandardMessages.FormatLines).
@@ -654,7 +656,7 @@ namespace Gordian.Engine.Ui
             {
                 // Each line takes its Font Colors row and Log page type from what it reports and whom (StockUiCombatLog).
                 uint me = LocalPlayerId();
-                foreach (var line in CombatLogFormatter.FormatActionLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale))
+                foreach (var line in CombatLogFormatter.FormatActionLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale, entityIsPlural: entityIsPlural))
                 {
                     // A reaction's line is about the target; the filter takes the action's own actor and target.
                     bool reaction = line.Part == CombatLogLinePart.Reaction;
@@ -667,7 +669,7 @@ namespace Gordian.Engine.Ui
                 if (HidesBattleLine(record.MessageId, record.CasterId, record.TargetId)) return;
                 // A message may span lines (a monster check prints its level, then its defense and evasion).
                 uint me = LocalPlayerId();
-                foreach (var line in CombatLogFormatter.FormatBattleMessageLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale))
+                foreach (var line in CombatLogFormatter.FormatBattleMessageLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale, entityIsPlural: entityIsPlural))
                 {
                     if (line.Text.Length > 0) Log.Add(StockUiCombatLog.LineFor(line, record.MessageId, record.CasterId, record.TargetId, me, DateTime.Now, MemberSideOf));
                 }
@@ -1129,13 +1131,15 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The commands whose replies are the server's answers (<c>/sea</c>, <c>/itemsearch</c>, <c>/blacklist</c>) or the
-        /// retail client's own lines (<c>/autotarget</c>), logged as system text (<c>/sea</c>'s result in the Basic system
+        /// retail client's own lines (<c>/autotarget</c>, <c>/lockstyleset n echo</c>), logged as system text (<c>/sea</c>'s result in the Basic system
         /// messages row, #1358). <c>/clock</c>'s are the echo yellow (#1173).
         /// </summary>
         public static bool IsSystemReply(ChatCommandResultKind kind) =>
             kind is ChatCommandResultKind.PlayerSearch or ChatCommandResultKind.ItemSearch or ChatCommandResultKind.Blacklist
                 // The retail client's own lines for /autotarget, white as its system lines (#1062).
-                or ChatCommandResultKind.AutoTarget;
+                or ChatCommandResultKind.AutoTarget
+                // "Appearance locked to equipment set 3." for /lockstyleset 3 echo (retail on local LSB, 2026-12-21, #1480).
+                or ChatCommandResultKind.LockstyleSet;
 
         public static ChatSendKind SendKindOf(ChatInputMode mode) => mode switch
         {

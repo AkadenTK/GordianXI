@@ -1325,7 +1325,7 @@ namespace Gordian.App.Graphics
                                 // The sub-target cursor (#240) has its own anchor; the target keeps its cursor (retail capture 2026-10-11).
                                 entityRenderer.SubTargetServerId = actions?.SubTargeting?.Current.ServerId ?? 0;
                                 // Retail's area-of-effect range guide around the entity under the cursor (#356).
-                                var subTargeting = actions?.SubTargeting;
+                                var subTargeting = actions?.HighlightedSubTargeting;
                                 _renderer.AoeGuide = actions?.AreaOfEffect is { } guide ? (guide.Center.ServerId, guide.Radius) : null;
                                 // The sub-target and the characters its circle would affect flash continuously while the cursor is up
                                 // (#356 round 1), from when it opened.

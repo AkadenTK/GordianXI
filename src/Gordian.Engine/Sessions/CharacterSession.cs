@@ -390,7 +390,8 @@ namespace Gordian.Engine.Sessions
             // Battle messages (file 7027) put "the" before a monster's name: "The Wild Rabbit hits Gemini ...". Named monsters (NamedFlag, #334) take none.
             Chat.Attach(ChatModule, Party, Combat, ActionService.Menus, ResolveEntityName,
                 id => World.TryGetByServerId(id, out var e) && e is { TakesArticle: true },
-                id => World.TryGetByServerId(id, out var e) ? Gordian.Engine.Events.MessageEntity.SexOf(e) : null);
+                id => World.TryGetByServerId(id, out var e) ? Gordian.Engine.Events.MessageEntity.SexOf(e) : null,
+                id => World.TryGetByServerId(id, out var e) && e is { IsPlural: true });
             // The action pre-check's refusals print as the server's lines would (#627).
             ActionService.LocalBattleMessage += Chat.AddBattleMessage;
             // Every log line also goes to the character's chat log file (#565), after older builds' files for the
@@ -572,7 +573,10 @@ namespace Gordian.Engine.Sessions
             // A style lock that could not use some items (S2C 0x11C) prints one error line per item.
             InventoryModule.LockstyleFailed += items =>
             {
-                foreach (string line in Ui.LockstyleLog.FormatErrors(items, id => ActionService.Menus.ItemLookup?.Invoke(id))) Chat.Log.Add(Ui.ChatLogChannel.Error, line);
+                foreach (ushort item in items)
+                {
+                    if (item != 0) PostItemTableLine(Ui.LockstyleLog.NotLockedMessage, item, Ui.LockstyleLog.NotLockedFallback);
+                }
             };
             // A check of another player prints "<name>'s title: <title>" when its 0x0CA comes (#1177).
             Commands.Inspect.Received += info =>

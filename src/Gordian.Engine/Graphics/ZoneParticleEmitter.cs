@@ -238,7 +238,7 @@ namespace Gordian.Engine.Graphics
     /// constant and integrated UV scroll, single/double-range distance fades, birth and per-frame daylight tints, day-of-week and moon-phase tints,
     /// occlusion probes, the repeat expiration handler and child generators). Weather generators follow or anchor to the
     /// camera, scatter camera-oriented spawn shells, and batch their particles as sub-particle offsets drawn with one
-    /// particle's state. Specular and point-light opcodes are ignored.
+    /// particle's state. Specular opcodes are ignored.
     /// Generator semantics referenced from xi-model-viewer (https://github.com/vekien/xi-model-viewer,
     /// ui/js/particle/runtime.js, types.js, ops/initializers.js, ops/updaters.js and ops/generator.js, after xim).
     /// </summary>
@@ -312,6 +312,7 @@ namespace Gordian.Engine.Graphics
             {
                 float step = MathF.Min(frames, MaxStepFrames);
                 Step(step, frame);
+                DriveLight(step);
                 frames -= step;
             }
         }
@@ -464,7 +465,59 @@ namespace Gordian.Engine.Graphics
         /// Starts a non-auto-running generator from outside (a weather routine the client plays at random): after
         /// <paramref name="delayFrames"/> it emits for <paramref name="durationFrames"/> (at least once).
         /// </summary>
-        public void Trigger(int delayFrames, int durationFrames) => _pendingTriggers.Add((delayFrames, durationFrames));
+        public void Trigger(int delayFrames, int durationFrames)
+        {
+            _lightPower = _lightReach = default;
+            _pendingTriggers.Add((delayFrames, durationFrames));
+        }
+
+        /// <summary>A point light's multiplier as a routine moves it: its value (null until the light is there), where it goes and in how many frames.</summary>
+        private record struct LightDrive(bool Active, float? Value, float Target, float Frames);
+
+        private LightDrive _lightPower;
+        private LightDrive _lightReach;
+        /// <summary>
+        /// Whether a routine started this auto-running light: no routine moves it after that. Retail leaves such lights dark:
+        /// the arch of an open stream in Promyvion-Mea and -Vahzl (<c>ma01</c>, <c>vd13</c>) and Bibiki Bay's lamps
+        /// (<c>on01</c>), while it lights Promyvion-Holla's, which do not auto-run, and Castle Oztroja's, which auto-run but
+        /// are only faded (side by side, 2026-12-22, #1476). *Inference* that the start is what tells them apart,
+        /// and that a light authored lit is kept lit: all those compared are authored dark.
+        /// </summary>
+        private bool _lightKept;
+
+        /// <summary>
+        /// Moves the point light's brightness multiplier to <paramref name="target"/> over <paramref name="frames"/> from
+        /// where it is (op 0x6F, <see cref="SceneCommandKind.LightFade"/>, #1476); it stays there until the next start.
+        /// An auto-running light keeps what it was authored with from the first time a routine starts it (0x02,
+        /// <see cref="_lightKept"/>).
+        /// </summary>
+        public void FadeLight(float target, int frames) => _lightPower = new LightDrive(true, _lightPower.Value, target, frames);
+
+        /// <summary>As <see cref="FadeLight"/>, for the range multiplier (op 0x70).</summary>
+        public void FadeLightRange(float target, int frames) => _lightReach = new LightDrive(true, _lightReach.Value, target, frames);
+
+        private void DriveLight(float frames)
+        {
+            if (Particles.Count == 0 || _lightKept) return;
+            if (_lightPower.Active)
+            {
+                float value = Advance(ref _lightPower, Particles[0].LightThetaMultiplier, frames);
+                foreach (var particle in Particles) particle.LightThetaMultiplier = value;
+            }
+            if (_lightReach.Active)
+            {
+                float value = Advance(ref _lightReach, Particles[0].LightRangeMultiplier, frames);
+                foreach (var particle in Particles) particle.LightRangeMultiplier = value;
+            }
+
+            static float Advance(ref LightDrive drive, float current, float frames)
+            {
+                float from = drive.Value ?? current;
+                float value = drive.Frames <= frames ? drive.Target : from + (drive.Target - from) * frames / drive.Frames;
+                drive = drive with { Value = value, Frames = MathF.Max(0f, drive.Frames - frames) };
+                return value;
+            }
+        }
 
         /// <summary>
         /// Whether an auto-running generator waits for <see cref="Trigger"/> instead of emitting from the start, then
@@ -510,6 +563,19 @@ namespace Gordian.Engine.Graphics
             _maxEmitTime = duration;
             _emittedSinceArm = 0;
             _framesUntilNextParticle = 0.0f;
+            if (Def.Setup?.LinkedDataType != ParticleLinkedDataType.PointLight) return;
+            // An auto-running light is there since the zone loaded and stays, out of the routines' hands, whether its
+            // particle lasts or is renewed (Bibiki Bay's lamps live 10 or 20 frames).
+            if (Def.AutoRun && !StartsOnTrigger)
+            {
+                if (_lightKept && Particles.Count > 0) return;
+                // The first start, or one after a kill: the light as authored again, whatever an earlier fade left.
+                _lightKept = true;
+                Particles.Clear();
+                _totalEmitted = 0;
+            }
+            // One light per generator: a door opened again would add a second to the one its close only faded out.
+            else if (LivesForever) Particles.Clear();
         }
 
         // ── initializers ─────────────────────────────────────────────────────────
