@@ -530,10 +530,7 @@ namespace Gordian.App.Graphics
 
             int caret = Math.Clamp(view.Caret, 0, text.Length);
             float available = frameWidth - textLeft - TextRight;
-            int start = VisibleStart(logFont.GetAdvance, text, caret, available);
-            int end = start;
-            float width = 0;
-            while (end < text.Length && width + logFont.GetAdvance(text[end]) <= available) width += logFont.GetAdvance(text[end++]);
+            var (start, end) = VisibleRange(logFont.GetAdvance, text, caret, available);
 
             float textX = placement.X + textLeft * s;
             float rowY = placement.Y + ((inline.Frame.Height - StockUiLogFont.CellHeight) * 0.5f + (password ? PasswordTextDrop : 0)) * s;
@@ -715,16 +712,19 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// First character drawn so the caret fits in <paramref name="available"/> layout pixels: the chat line and the shared
-        /// text field (<see cref="StockUiTextFieldView"/>) scroll by whole characters, as retail's do (#1494).
+        /// The characters drawn of a line being typed, so the caret fits in <paramref name="available"/> layout pixels: whole
+        /// ones only, from <paramref name="from"/> on unless the caret is outside them. The chat line starts at 0 each time;
+        /// the shared text field stays where it had scrolled to (<see cref="StockUiTextFieldView"/>, #1494).
         /// </summary>
-        public static int VisibleStart(Func<char, float> advance, string text, int caret, float available)
+        public static (int Start, int End) VisibleRange(Func<char, float> advance, string text, int caret, float available, int from = 0)
         {
-            int start = 0;
+            int start = Math.Clamp(from, 0, caret);
             float width = 0;
-            foreach (char c in text.AsSpan(0, caret)) width += advance(c);
+            foreach (char c in text.AsSpan(start, caret - start)) width += advance(c);
             while (start < caret && width > available) width -= advance(text[start++]);
-            return start;
+            int end = caret;
+            while (end < text.Length && width + advance(text[end]) <= available) width += advance(text[end++]);
+            return (start, end);
         }
     }
 }

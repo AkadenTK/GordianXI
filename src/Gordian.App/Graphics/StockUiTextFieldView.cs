@@ -26,40 +26,42 @@ namespace Gordian.App.Graphics
             var view = field.View;
             string text = view.Text;
             int caret = Math.Clamp(view.Caret, 0, text.Length);
-            float caretX = logFont != null ? logFont.MeasureWidth(text.AsSpan(0, caret)) : font.MeasureWidth(text.AsSpan(0, caret));
-            float shift = ShiftOf(text, caret, maxWidth, logFont != null ? logFont.GetAdvance : c => font.GetAdvance(c));
-            if (logFont != null && (view.Phrases.Count > 0 || view.PreviewLength > 0)) DrawRich(renderer, logFont, view, x - shift * scale, y, scale, blend);
-            else DrawLine(renderer, font, logFont, text, x - shift * scale, y, scale, blend);
+            var (start, end) = Scroll(field, view, maxWidth, logFont != null ? logFont.GetAdvance : c => font.GetAdvance(c));
+            if (logFont != null && (view.Phrases.Count > 0 || view.PreviewLength > 0)) DrawRich(renderer, logFont, view, start, end, x, y, scale, blend);
+            else DrawLine(renderer, font, logFont, text[start..end], x, y, scale, blend);
             bool on = (timestamp / (long)(Stopwatch.Frequency * CaretBlinkSeconds)) % 2 == 0;
-            if (on)
+            if (on && caret >= start)
             {
+                var before = text.AsSpan(start, caret - start);
+                float caretX = logFont != null ? logFont.MeasureWidth(before) : font.MeasureWidth(before);
                 float height = logFont != null ? StockUiLogFont.CellHeight - 2 : font.LineHeight;
-                renderer.DrawTextureRect("colorbal", 7, 23, 1, 1, x + (caretX - shift) * scale, y + 1 * scale, 1 * scale, height * scale, White);
+                renderer.DrawTextureRect("colorbal", 7, 23, 1, 1, x + caretX * scale, y + 1 * scale, 1 * scale, height * scale, White);
             }
         }
 
         /// <summary>
-        /// How far left the text is scrolled to keep the caret in <paramref name="maxWidth"/>: the characters before
-        /// <see cref="StockUiChatWindow.VisibleStart"/> (retail's search comment box and macro lines, local LSB 2026-12-21, #1494).
+        /// The characters of the field that show in <paramref name="maxWidth"/>, the caret or the whole completed phrase among
+        /// them. The line stays where it had scrolled to until the caret leaves it, and only whole characters show (retail's
+        /// search comment box, local LSB 2026-12-21, #1494: 40 digits show from the 4th, still after five Lefts, and from the
+        /// first again once the caret is there).
         /// </summary>
-        internal static float ShiftOf(string text, int caret, float maxWidth, Func<char, float> advance)
+        private static (int Start, int End) Scroll(StockUiTextField field, StockUiChatInput.LineView view, float maxWidth, Func<char, float> advance)
         {
-            float shift = 0;
-            foreach (char c in text.AsSpan(0, StockUiChatWindow.VisibleStart(advance, text, caret, maxWidth))) shift += advance(c);
-            return shift;
+            int kept = view.PreviewLength > 0 ? Math.Max(view.Caret, view.PreviewStart + view.PreviewLength) : view.Caret;
+            var range = StockUiChatWindow.VisibleRange(advance, view.Text, Math.Clamp(kept, 0, view.Text.Length), maxWidth, field.FirstShown);
+            field.FirstShown = range.Start;
+            return range;
         }
 
         /// <summary>
-        /// Where the field's text starts on screen, scrolled as <see cref="Draw"/> scrolls it, and the x of the completed word
-        /// (the auto-translate menu's anchor; #388).
+        /// The x of the completed word on screen, with the text scrolled as <see cref="Draw"/> scrolls it (the auto-translate
+        /// menu's anchor; #388).
         /// </summary>
         public static float PreviewX(StockUiLogFont logFont, StockUiTextField field, float x, float scale, float maxWidth = float.MaxValue)
         {
             var view = field.View;
-            string text = view.Text;
-            int caret = Math.Clamp(view.Caret, 0, text.Length);
-            float shift = ShiftOf(text, caret, maxWidth, logFont.GetAdvance);
-            return x + (logFont.MeasureWidth(text.AsSpan(0, Math.Clamp(view.PreviewStart, 0, text.Length))) - shift) * scale;
+            var (start, end) = Scroll(field, view, maxWidth, logFont.GetAdvance);
+            return x + logFont.MeasureWidth(view.Text.AsSpan(start, Math.Clamp(view.PreviewStart, start, end) - start)) * scale;
         }
 
         /// <summary>
@@ -68,13 +70,14 @@ namespace Gordian.App.Graphics
         /// "/ma Stone &lt;t&gt;" with "Stone" blue), the menu's highlighted row in green where the word it completes was typed
         /// (the chat input line's colours, <see cref="StockUiChatWindow.InputPhraseColor"/>).
         /// </summary>
-        private static void DrawRich(StockUiRenderer renderer, StockUiLogFont logFont, StockUiChatInput.LineView view, float x, float y, float scale, UiBlendMode blend)
+        private static void DrawRich(StockUiRenderer renderer, StockUiLogFont logFont, StockUiChatInput.LineView view, int start, int end,
+            float x, float y, float scale, UiBlendMode blend)
         {
             string text = view.Text;
-            for (int i = 0; i < text.Length;)
+            for (int i = start; i < end;)
             {
                 UiColor color = White;
-                int next = text.Length;
+                int next = end;
                 if (view.PreviewLength > 0 && i >= view.PreviewStart && i < view.PreviewStart + view.PreviewLength)
                     (color, next) = (StockUiChatWindow.InputPreviewColor, view.PreviewStart + view.PreviewLength);
                 else
@@ -86,6 +89,7 @@ namespace Gordian.App.Graphics
                         if (phrase.Start > i) next = Math.Min(next, phrase.Start);
                     }
                 }
+                next = Math.Min(next, end);
                 x = logFont.Draw(renderer, text.AsSpan(i, next - i), x, y, scale, color, blend: blend);
                 i = next;
             }

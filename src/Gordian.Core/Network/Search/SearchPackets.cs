@@ -616,7 +616,7 @@ namespace Gordian.Core.Network.Search
     }
 
     /// <summary>
-    /// A player's search comment (answer type 0x08): the player id at 0x18, the text length at 0x1C and up to 123 characters from
+    /// A player's search comment (answer type 0x08): the player id at 0x18, the text length at 0x1C and up to 123 bytes from
     /// 0x1E, three lines of 40 padded with spaces (<see cref="SearchComment"/>). LandSandBoat sends nothing for a player with no comment.
     /// Layout referenced from LandSandBoat (https://github.com/LandSandBoat/server), <c>src/search/packets/search_comment.cpp</c>.
     /// </summary>

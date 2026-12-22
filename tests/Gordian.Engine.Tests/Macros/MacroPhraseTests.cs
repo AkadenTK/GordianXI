@@ -294,7 +294,7 @@ namespace Gordian.Engine.Tests.Macros
         public void CommentLine_TakesFortyBytesAndShowsFortyCharacters(string phrase, int digits)
         {
             var field = new StockUiTextField();
-            field.OpenRich(Line(string.Empty, phrase, string.Empty), SearchComment.LineLength, SearchComment.PhraseLength, Catalog(phrase),
+            field.OpenRich(Line(string.Empty, phrase, string.Empty), SearchComment.LineLength, ChatText.PhraseBytes, Catalog(phrase),
                 (_, _) => { }, maxShownLength: SearchComment.LineLength);
             field.InsertText(new string('1', 60));
             Assert.Equal(phrase + new string('1', digits), field.Text);
@@ -306,7 +306,7 @@ namespace Gordian.Engine.Tests.Macros
         {
             const string phrase = "Can I add you to my friend list?";
             var field = new StockUiTextField();
-            field.OpenRich(new ChatText("1234567890 can"), SearchComment.LineLength, SearchComment.PhraseLength, Catalog(phrase), (_, _) => { },
+            field.OpenRich(new ChatText("1234567890 can"), SearchComment.LineLength, ChatText.PhraseBytes, Catalog(phrase), (_, _) => { },
                 maxShownLength: SearchComment.LineLength);
             field.HandleKey(GordianKey.Tab, InputModifiers.None);
             Assert.Empty(field.RichText.Phrases);

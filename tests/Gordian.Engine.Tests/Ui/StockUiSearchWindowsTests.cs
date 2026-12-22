@@ -358,7 +358,7 @@ namespace Gordian.Engine.Tests.Ui
             menus.Open(StockUiSearch.SearchMenu);
             Choose(menus, 14);
             var unity = menus.Top!;
-            Assert.Equal(StockUiSearchList.Unity, unity.SearchList);
+            Assert.Equal((StockUiSearchList.Unity, StockUiSearch.ListTitle), (unity.SearchList, unity.HelpTitle));
             Assert.Equal(new[] { "Unity", "Pieuje", "Ayame", "Invincible Shield", "Apururu" }, unity.Rows.Take(5).Select(r => r.Text));
             Assert.Equal("(IShield)", unity.Rows[3].Value);
             menus.Activate();
@@ -491,6 +491,22 @@ namespace Gordian.Engine.Tests.Ui
             await Until(() => social.Comment != null);
             Assert.Equal(("typed||", 0x61u), social.Comment!.Value);
             Assert.Same(types, menus.Top);
+        }
+
+        /// <summary>A line shows 40 characters at most, a phrase counted whole: 8 digits go in after one of 32 letters, as on retail (#1494).</summary>
+        [Fact]
+        public async Task EditComment_ALineShowsFortyCharacters()
+        {
+            const string phrase = "Can I add you to my friend list?";
+            var social = new FakeSocial { SearchComment = new SearchComment(new ChatText(phrase, new[] { new ChatPhraseSpan(0, phrase.Length, 0x01010202) })) };
+            var menus = Controller(social);
+            menus.Open(StockUiSearch.SearchMenu);
+            Choose(menus, 12);
+            Choose(menus, 6);
+            menus.MacroField.InsertText(new string('1', 60));
+            menus.MacroField.HandleKey(GordianKey.Escape, InputModifiers.None);
+            await Until(() => social.Comment != null);
+            Assert.Equal("{" + phrase + "}11111111||", social.Comment!.Value.Item1);
         }
 
         /// <summary>Retail titles every Search window "Search", not with its frame's title (#1494).</summary>

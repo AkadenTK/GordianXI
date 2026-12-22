@@ -357,14 +357,14 @@ namespace Gordian.Core.Network.Packets
         public SearchComment SearchComment { get; private set; } = SearchComment.Empty;
 
         /// <summary>The type <see cref="SearchComment"/> was last set under.</summary>
-        public SearchMessageType SearchCommentType { get; private set; } = SearchMessageType.Default;
+        private SearchMessageType _searchCommentType = SearchMessageType.Default;
 
         /// <summary>Sets the search comment and sends it (C2S 0x0E0).</summary>
         public Task SetSearchMessageAsync(SearchComment comment, SearchMessageType type)
         {
             ArgumentNullException.ThrowIfNull(comment);
             SearchComment = comment;
-            SearchCommentType = type;
+            _searchCommentType = type;
             return SendSearchMessageAsync();
         }
 
@@ -375,8 +375,8 @@ namespace Gordian.Core.Network.Packets
         public async Task SendSearchMessageAsync()
         {
             ushort seq = ++_sequenceNumber;
-            GordianLog.Info(LogCategories.Chat, $"Sent C2S 0x0E0 search comment: type=0x{(byte)SearchCommentType:X2} empty={SearchComment.IsEmpty}.");
-            byte[] packet = ChatOutboundPackets.BuildSetUserMsg(SearchComment, SearchCommentType, sequenceId: seq);
+            GordianLog.Info(LogCategories.Chat, $"Sent C2S 0x0E0 search comment: type=0x{(byte)_searchCommentType:X2} empty={SearchComment.IsEmpty}.");
+            byte[] packet = ChatOutboundPackets.BuildSetUserMsg(SearchComment, _searchCommentType, sequenceId: seq);
 
             if (LogOutboundOnRoute)
             {

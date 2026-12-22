@@ -22,9 +22,6 @@ namespace Gordian.Core.Network.Packets
         /// <summary>The bytes a comment takes on the wire: the three lines and three spaces.</summary>
         public const int WireLength = LineCount * LineLength + 3;
 
-        /// <summary>What an auto-translate phrase counts towards <see cref="LineLength"/>: its bytes on the wire.</summary>
-        public const int PhraseLength = ChatText.PhraseBytes;
-
         private static readonly ChatText EmptyLine = new(string.Empty);
 
         /// <summary>No comment.</summary>

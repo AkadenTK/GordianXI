@@ -61,6 +61,9 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public int EnterStep { get; private set; }
 
+        /// <summary>The first character the field's window drew, where its scroll goes on from (the drawing's own; 0 when it opens).</summary>
+        public int FirstShown { get; set; }
+
         /// <summary>Longest text the field takes.</summary>
         public int MaxLength { get; private set; }
 
@@ -131,6 +134,7 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 EnterStep = enterStep;
+                FirstShown = 0;
                 EscapeKeepsText = escapeKeepsText;
                 VerticalMoves = verticalMoves;
                 PassesGameKeys = passGameKeys;
