@@ -1203,7 +1203,7 @@ namespace Gordian.App.Tests.Graphics
                 StockUiPartyWindow.Draw(renderer, font, menu, placement, new[]
                 {
                     new PartyRowVitals("Tarudrake", 9999, 100, 2794, 100, 1000, IsLeader: true),
-                    new PartyRowVitals("Cybin", 0, 0, 0, 0, 0, IsLeader: false, ZoneName: StockUiPartyWindow.ZoneRowText("SSandOria")),
+                    new PartyRowVitals("Bevel", 0, 0, 0, 0, 0, IsLeader: false, ZoneName: StockUiPartyWindow.ZoneRowText("SSandOria")),
                 }, showTp: false);
                 renderer.End(framebuffer, width, height);
                 Assert.True(renderer.LastQuadCount > 20);
@@ -1228,7 +1228,7 @@ namespace Gordian.App.Tests.Graphics
                 Assert.False(anyPink, "a member in another zone must not draw an HP gauge");
 
                 // The zone text ends at row x + 105, greyed (#1465): grey glyph pixels at the right, none as bright as a row's other
-                // text, and none over the first 20 px of the second line.
+                // text, and none over the first 20 px of the second line. The name has no descender, which would reach into that line.
                 bool Lit(int x0, int x1, int threshold)
                 {
                     for (int x = x0; x < x1; x++)
