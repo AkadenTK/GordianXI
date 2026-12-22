@@ -25,9 +25,6 @@ namespace Gordian.App.Graphics
         private const float BarSourceX = 7, BarSourceY = 23, BarThickness = 2;
         private static readonly UiColor BarColor = new(0x80, 0x18, 0x18, 0x80);
 
-        /// <summary>Where a window's text field starts when it has no button to sit on (the search comment box), in layout px.</summary>
-        private const float SocialFieldInset = 10, CommentDotSize = 8;
-
         /// <summary>
         /// Whether an open menu's background is drawn opaque (#454). A trade side without the cursor is see-through, as the
         /// unselected log (#913 follow-up), and so is Sales Status while auc4 is open over a listing (#948); the Treasure Pool
@@ -383,23 +380,12 @@ namespace Gordian.App.Graphics
 
             if (font != null && menu.Naming != null) StockUiLinkshellNamingWindow.Draw(renderer, font, logFont, menu, placement, timestamp);
 
-            if (font != null && menu.SocialField is { IsOpen: true } field && !menu.IsDeliveryWindow && menu.Naming == null)
+            if (font != null && menu.Comment != null) StockUiCommentWindow.Draw(renderer, library, font, logFont, menu, placement, timestamp);
+            else if (font != null && menu.SocialField is { IsOpen: true } field && !menu.IsDeliveryWindow && menu.Naming == null
+                && definition.FindButton(menu.SocialFieldButton) is { } at)
             {
-                // Search by Name's name and the search comment (#490): the shared text field over its button (scname's
-                // 96 x 14 field), or inside the frame's top left (the comment box).
-                var at = menu.SocialFieldButton > 0 ? definition.FindButton(menu.SocialFieldButton) : null;
-                float fieldX = placement.X + (at?.X ?? SocialFieldInset) * s, fieldY = placement.Y + (at?.Y ?? SocialFieldInset) * s;
-                float fieldWidth = at?.Width ?? frame.Width - 2 * SocialFieldInset;
-                if (menu.CommentGenre > 0)
-                {
-                    // The comment box's dot in the comment type's colour before the text (image-46: green for EXP Party).
-                    // PROVISIONAL: the colorbal ball by the type's number (1 green ... 7 purple); only type 1 is captured.
-                    float size = CommentDotSize * s;
-                    renderer.DrawTextureRect("colorbal", menu.CommentGenre % 4 * 16, menu.CommentGenre / 4 * 16, 16, 16, fieldX, fieldY + 2 * s, size, size, White);
-                    fieldX += (CommentDotSize + 4) * s;
-                    fieldWidth -= CommentDotSize + 4;
-                }
-                StockUiTextFieldView.Draw(renderer, font, logFont, field, fieldX, fieldY, s, timestamp, fieldWidth);
+                // Search by Name's name (#490): the shared text field over its button (scname's 96 x 14 field).
+                StockUiTextFieldView.Draw(renderer, font, logFont, field, placement.X + at.X * s, placement.Y + at.Y * s, s, timestamp, at.Width);
             }
 
             if (font != null && menu.TitleSuffix?.Invoke() is { Length: > 0 } suffix)

@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Gordian.Core.Diagnostics;
+using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Network.Search;
 using Gordian.Core.Resources.Tables;
@@ -31,7 +33,7 @@ namespace Gordian.Engine.Ui
         /// <summary>The text field drawn in this window (Search by Name's name, a level, the search comment); null for none.</summary>
         public StockUiTextField? SocialField { get; internal set; }
 
-        /// <summary>The button the <see cref="SocialField"/> is drawn over; 0 to draw it inside the frame's top left.</summary>
+        /// <summary>The button the <see cref="SocialField"/> is drawn over; 0 where the window places it itself.</summary>
         public int SocialFieldButton { get; internal set; }
 
         /// <summary>A search list over the chat (Search by Area, a region's zones, the Unities); None for other lists.</summary>
@@ -55,6 +57,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The comment box's comment type (1-7, <c>comgenre</c>): the dot before the text takes its colour (image-46).</summary>
         public int CommentGenre { get; init; }
+
+        /// <summary>The comment box's three lines as edited so far; null for other menus.</summary>
+        public SearchComment? Comment { get; internal set; }
+
+        /// <summary>The line of <see cref="Comment"/> being typed in (0-2).</summary>
+        public int CommentLine { get; internal set; }
     }
 
     public sealed partial class StockUiMenuController
@@ -62,9 +70,6 @@ namespace Gordian.Engine.Ui
         // Search by comment / Edit comment: which one the comment type list was opened for, and the type picked.
         private bool _commentEdit;
         private int _commentGenre;
-
-        /// <summary>The comment prompt's notice once the server has the comment. <b>Provisional</b> wording.</summary>
-        public const string CommentSetNotice = "Search comment set.";
 
         /// <summary>The online status picked in <c>olstat</c> (1 Online, 2 Away, 3 Invisible); PlayOnline's, so it is only kept.</summary>
         private int _onlineStatus = 1;
@@ -319,7 +324,7 @@ namespace Gordian.Engine.Ui
                 entries.Add(new StockUiMapListEntry(StockUiMapListLevel.Area, region, 0, 0));
                 rows.Add(new StockUiListRow(rows.Count + 1, RegionName?.Invoke(region) ?? string.Empty, false, Value: "[" + zones.ToString(CultureInfo.InvariantCulture) + "]"));
             }
-            OpenSearchList(StockUiSearch.AreaListMenu, StockUiSearchList.Areas, StockUiSearch.AreaTitle, from, rows, entries);
+            OpenSearchList(StockUiSearch.AreaListMenu, StockUiSearchList.Areas, from, rows, entries);
         }
 
         private const int CurrentAreaRow = -1, CurrentRegionRow = -2, AllAreasRow = -3;
@@ -334,16 +339,16 @@ namespace Gordian.Engine.Ui
                 rows.Add(new StockUiListRow(rows.Count + 1, StockUiSearch.Unities[i].Name, false, Value: "(" + StockUiSearch.Unities[i].Short + ")"));
                 entries.Add(new StockUiMapListEntry(StockUiMapListLevel.Area, i + 1, 0, 0));
             }
-            OpenSearchList(StockUiSearch.AreaListMenu, StockUiSearchList.Unity, StockUiSearch.UnityTitle, from, rows, entries);
+            OpenSearchList(StockUiSearch.AreaListMenu, StockUiSearchList.Unity, from, rows, entries);
         }
 
         /// <summary>Pushes a search list over the chat in the Change Map lists' frames and look. Call under the lock.</summary>
-        private void OpenSearchList(string menuName, StockUiSearchList kind, string title, StockUiOpenMenu parent, List<StockUiListRow> rows,
+        private void OpenSearchList(string menuName, StockUiSearchList kind, StockUiOpenMenu parent, List<StockUiListRow> rows,
             List<StockUiMapListEntry> entries)
         {
             if (_library is not { } library || !library.TryGetMenu(menuName, out var definition))
             {
-                NoticePosted?.Invoke($"{title} is not available in this session.");
+                NoticePosted?.Invoke($"{StockUiSearch.ListTitle} is not available in this session.");
                 return;
             }
             var menu = new StockUiOpenMenu(definition, parent, Array.Empty<string>(), null, VisibleRowsOf(definition), StockUiListKind.MapAreas)
@@ -351,7 +356,7 @@ namespace Gordian.Engine.Ui
                 Rows = rows,
                 MapEntries = entries,
                 SearchList = kind,
-                HelpTitle = title,
+                HelpTitle = StockUiSearch.ListTitle,
             };
             menu.SelectedButtonId = 1;
             PushOpen(menu);
@@ -400,7 +405,7 @@ namespace Gordian.Engine.Ui
                     rows.Add(new StockUiListRow(rows.Count + 1, ZoneName?.Invoke(zone) ?? string.Empty, false,
                         Value: compact is { Length: > 0 } ? "(" + compact + ")" : null));
                 }
-                OpenSearchList(StockUiSearch.ZoneListMenu, StockUiSearchList.Zones, StockUiSearch.AreaTitle, list, rows, entries);
+                OpenSearchList(StockUiSearch.ZoneListMenu, StockUiSearchList.Zones, list, rows, entries);
             }
             Changed?.Invoke();
         }
@@ -499,41 +504,73 @@ namespace Gordian.Engine.Ui
                 if (Social is { } social) Search(from, AreaQuery(social, q => q.CommentType = commentType));
                 return;
             }
+            if (Social is not { } own) return;
             StockUiOpenMenu box;
             lock (_sync)
             {
                 if (_library is not { } library || !library.TryGetMenu(StockUiSearch.CommentWindow, out var definition)) return;
-                box = new StockUiOpenMenu(definition, from, Array.Empty<string>(), null) { CommentGenre = _commentGenre, HelpTitle = "Search Comment" };
+                box = new StockUiOpenMenu(definition, from, Array.Empty<string>(), null)
+                {
+                    CommentGenre = _commentGenre,
+                    Comment = own.SearchComment,
+                    HelpLineId = StockUiSearch.CommentHelp,
+                };
                 PushOpen(box);
             }
-            if (MacroField.IsOpen) MacroField.Commit();
-            lock (_sync) box.SocialField = MacroField;
-            bool sent = false;
-            MacroField.Open(string.Empty, StockUiSearch.MaxCommentLength, (typed, step) =>
-            {
-                sent = true;
-                CloseAll();
-                _ = SetCommentAsync(typed.Trim(), commentType);
-            }, escapeKeepsText: false, verticalMoves: false);
-            MacroField.OpenChanged += OnClosed;
-            void OnClosed(bool open)
-            {
-                if (open) return;
-                MacroField.OpenChanged -= OnClosed;
-                if (!sent) CloseMenu(box); // Escape: back to the comment type
-            }
-            Changed?.Invoke();
+            BeginCommentLine(box, commentType, 0);
         }
 
-        private async Task SetCommentAsync(string text, uint commentType)
+        /// <summary>
+        /// Starts typing in line <paramref name="line"/> (0-2) of the comment box, with the caret at its end. Return and Down go
+        /// on in the line below, Up in the one above, each stopping at the last; Escape sets the comment, changed or not, and
+        /// goes back to the comment types (retail client on local LSB, 2026-12-21, #1494).
+        /// </summary>
+        private void BeginCommentLine(StockUiOpenMenu box, uint commentType, int line)
+        {
+            if (box.Comment is not { } comment) return;
+            lock (_sync)
+            {
+                box.SocialField = MacroField;
+                box.CommentLine = line;
+            }
+            MacroField.OpenRich(comment.Lines[line], SearchComment.LineLength, ChatText.PhraseBytes, AutoTranslate?.Invoke(), Committed, enterStep: 1,
+                maxShownLength: SearchComment.LineLength);
+            Changed?.Invoke();
+            void Committed(ChatText typed, int step)
+            {
+                var edited = comment.WithLine(line, typed);
+                lock (_sync) box.Comment = edited;
+                if (step != 0)
+                {
+                    BeginCommentLine(box, commentType, Math.Clamp(line + step, 0, SearchComment.LineCount - 1));
+                    return;
+                }
+                CloseMenu(box);
+                _ = SetCommentAsync(edited, commentType);
+            }
+        }
+
+        /// <summary>
+        /// A right click on the open comment box sets the comment, as Escape does (retail on local LSB, 2026-12-21, #1494).
+        /// False when it is not on top.
+        /// </summary>
+        private bool TrySetComment()
+        {
+            if (Top is not { Comment: not null } box || !ReferenceEquals(box.SocialField, MacroField) || !MacroField.IsOpen) return false;
+            MacroField.Escape();
+            return true;
+        }
+
+        private async Task SetCommentAsync(SearchComment comment, uint commentType)
         {
             if (Social is not { } social) return;
             try
             {
-                NoticePosted?.Invoke(await social.SetSearchCommentAsync(text, commentType).ConfigureAwait(false) ?? CommentSetNotice);
+                await social.SetSearchCommentAsync(comment, commentType).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
+                GordianLog.Warn(LogCategories.Ui, $"Setting the search comment failed: {ex.Message}");
                 NoticePosted?.Invoke($"The search comment could not be set: {ex.Message}");
             }
         }

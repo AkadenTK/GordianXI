@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using System.IO;
+using Gordian.Core.Network.Packets;
 using Gordian.Core.Network.Search;
+using Gordian.Core.Network;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Input;
@@ -85,10 +87,13 @@ namespace Gordian.Engine.Tests.Ui
                 return Task.FromResult<string?>(null);
             }
 
-            public Task<string?> SetSearchCommentAsync(string text, uint commentType)
+            public SearchComment SearchComment { get; set; } = SearchComment.Empty;
+
+            public Task SetSearchCommentAsync(SearchComment comment, uint commentType)
             {
-                Comment = (text, commentType);
-                return Task.FromResult<string?>(null);
+                SearchComment = comment;
+                Comment = (string.Join("|", comment.Lines.Select(l => l.Display)), commentType);
+                return Task.CompletedTask;
             }
 
             public List<(string Title, StockUiSocialCommand Command, bool IncludeSelf)> Picks { get; } = new();
@@ -99,10 +104,10 @@ namespace Gordian.Engine.Tests.Ui
                 return null;
             }
 
-            public Dictionary<uint, string> Comments { get; } = new();
+            public Dictionary<uint, SearchCommentLine[]> Comments { get; } = new();
 
-            public Task<string?> SearchCommentAsync(StockUiPerson person) =>
-                Task.FromResult(Comments.TryGetValue(person.CharacterId, out var comment) ? comment : null);
+            public Task<IReadOnlyList<SearchCommentLine>?> SearchCommentAsync(StockUiPerson person) =>
+                Task.FromResult<IReadOnlyList<SearchCommentLine>?>(Comments.TryGetValue(person.CharacterId, out var comment) ? comment : null);
         }
 
         internal static UiMenuDefinition List(string name, params int[] buttonIds) => List(name, 384, 48, UiAnchor.TopRight, buttonIds);
@@ -357,9 +362,13 @@ namespace Gordian.Engine.Tests.Ui
                     new StockUiPerson("Ayame", CharacterId: 0x1234) { HasComment = true, CommentType = 0x11, CommentHeader = "Ayame (Lv75 Samurai):" },
                 }),
             };
-            social.Comments[0x1234] = "LFP WAR75";
+            social.Comments[0x1234] = new[]
+            {
+                new SearchCommentLine("{Hello!} LFP", new[] { new ChatPhraseSpan(0, 8, 0x01010202) }),
+                new SearchCommentLine(new string('8', 60), Array.Empty<ChatPhraseSpan>()),
+            };
             var menus = Controller(new StockUiPartyContext(false, false, 0, false), social, notices);
-            var tinted = new List<(string Text, UiColor Tint)>();
+            var tinted = new List<(ChatLogText Text, UiColor Tint)>();
             menus.TintedNoticePosted += (text, tint) => { lock (tinted) tinted.Add((text, tint)); };
             OpenParty(menus);
             Choose(menus, StockUiParty.UngroupedFindMemberButton);
@@ -368,10 +377,12 @@ namespace Gordian.Engine.Tests.Ui
             menus.Move(InputAction.MenuDown);
             menus.Activate();
             Assert.Equal(StockUiPeople.OptionsMenu, menus.Top!.Name);
-            // Retail's two lines (round 2 image-54), both in the comment type's green.
-            await Until(() => { lock (tinted) return tinted.Count == 2; });
-            Assert.Equal(new[] { "Ayame (Lv75 Samurai):", "  LFP WAR75" }, tinted.Select(t => t.Text));
-            Assert.All(tinted, t => Assert.Equal(StockUiSearch.CommentColor(1), t.Tint));
+            // Retail's header and a row for each line, all in the same green; a line too wide is cut with "..." (#1494).
+            await Until(() => { lock (tinted) return tinted.Count == 3; });
+            string cut = new('8', 45); // 336 px at the 7.45 px a character measures without a font
+            Assert.Equal(new[] { "Ayame (Lv75 Samurai):", "  {Hello!} LFP", "  " + cut + "..." }, tinted.Select(t => t.Text.Text));
+            Assert.Equal(new[] { ChatLogRunKind.AutoTranslateOpen, ChatLogRunKind.Text, ChatLogRunKind.AutoTranslateClose }, tinted[1].Text.Runs.Select(r => r.Kind));
+            Assert.All(tinted, t => Assert.Equal(StockUiSearch.CommentLogColor, t.Tint));
 
             // The "Search Results" bar goes back to the Party list.
             menus.CloseTop();
@@ -573,7 +584,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(("[MNK99/RDM49]Elv", (byte)3, (byte)0, "E F", true), (row.Jobs, row.MissionRank, row.Nation, row.Languages, row.HasComment));
             Assert.True(row.IsSeeking);
             Assert.False(StockUiPeople.FromSearch(entity with { Flags1 = 0 }, null, null, 243).IsSeeking);
-            Assert.Equal((0x11u, "Gordian (Lv99 Monk / Lv49 Red Mage):"), (row.CommentType, row.CommentHeader));
+            Assert.Equal((0x11u, "Gordian (Lv99  Monk / Lv49  Red Mage):"), (row.CommentType, row.CommentHeader));
             Assert.Equal(1, StockUiSearch.CommentGenreOf(row.CommentType));
             Assert.Null(row.Area); // your own area is left blank
             Assert.Equal("Port Jeuno", StockUiPeople.FromSearch(entity with { ZoneId = 246 }, null, z => "Port Jeuno", currentZone: 243).Area);

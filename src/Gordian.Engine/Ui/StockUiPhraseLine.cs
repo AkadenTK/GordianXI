@@ -39,6 +39,12 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public int PhraseLength { get; set; }
 
+        /// <summary>
+        /// The most characters the line may show, a phrase's label counted whole, besides <see cref="MaxLength"/>: a search
+        /// comment's line takes 40 of both (retail on local LSB, 2026-12-21, #1494).
+        /// </summary>
+        public int MaxShownLength { get; set; } = int.MaxValue;
+
         /// <summary>The dictionary Tab completes from.</summary>
         public AutoTranslateCatalog Catalog
         {
@@ -105,7 +111,7 @@ namespace Gordian.Engine.Ui
         /// <summary>Types one character at the caret, unless it is not printable ASCII or the line is full; returns whether it did.</summary>
         public bool Insert(char c)
         {
-            if (c < 0x20 || c > 0x7E || LengthAfter(1, 0) > MaxLength) return false;
+            if (c < 0x20 || c > 0x7E || !Fits(1, 0)) return false;
             EditSpans(_caret, 0, 1);
             _text.Insert(_caret++, c);
             return true;
@@ -177,6 +183,10 @@ namespace Gordian.Engine.Ui
                     return false;
             }
         }
+
+        private bool Fits(int addedChars, int addedPhraseLabel, int removedRange = 0) =>
+            LengthAfter(addedChars, addedPhraseLabel, removedRange) <= MaxLength &&
+            _text.Length + addedChars + addedPhraseLabel - removedRange <= MaxShownLength;
 
         // The line's length with `addedChars` more characters and `addedLabel` more characters of a new phrase's label (0: none).
         private int LengthAfter(int addedChars, int addedPhraseLabel, int removedRange = 0)
@@ -295,7 +305,7 @@ namespace Gordian.Engine.Ui
                 return;
             }
             int removed = _completionEnd - _completionStart;
-            if (LengthAfter(0, row.Label.Length, removed) > MaxLength) return;
+            if (!Fits(0, row.Label.Length, removed)) return;
             int at = _completionStart;
             EditSpans(at, removed, row.Label.Length);
             _text.Remove(at, removed).Insert(at, row.Label);

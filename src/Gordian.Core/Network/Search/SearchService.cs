@@ -1,10 +1,12 @@
 // src/Gordian.Core/Network/Search/SearchService.cs
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources;
 using Gordian.Core.World;
 
 namespace Gordian.Core.Network.Search
@@ -108,9 +110,9 @@ namespace Gordian.Core.Network.Search
         }
 
         /// <summary>Reads a player's search comment into <see cref="SearchState"/>; null when the player has none.</summary>
-        public async Task<string?> GetCommentAsync(uint playerId, CancellationToken cancellationToken = default)
+        public async Task<IReadOnlyList<SearchCommentLine>?> GetCommentAsync(uint playerId, AutoTranslateCatalog catalog, CancellationToken cancellationToken = default)
         {
-            string? comment = await Client.GetSearchCommentAsync(playerId, cancellationToken).ConfigureAwait(false);
+            var comment = await Client.GetSearchCommentAsync(playerId, catalog, cancellationToken).ConfigureAwait(false);
             State.SetComment(playerId, comment);
             return comment;
         }

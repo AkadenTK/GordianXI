@@ -683,8 +683,8 @@ namespace Gordian.Engine.Ui
         /// <summary>A line in the log's system text in the Basic system messages row, as the server's answers to <c>/sea</c> print (the Search menu's result count, #1147, #1358), and the synthesis grid's "Too many materials." (#1412).</summary>
         public event Action<string>? ReplyPosted;
 
-        /// <summary>A notice drawn in a colour of its own (a search comment in its type's colour, #490).</summary>
-        public event Action<string, UiColor>? TintedNoticePosted;
+        /// <summary>A notice drawn in a colour of its own (a search comment, #490).</summary>
+        public event Action<ChatLogText, UiColor>? TintedNoticePosted;
 
         /// <summary>Posts a client message to the log, as the menus' own notices are (used by windows driven from outside, like the dead window).</summary>
         public void PostNotice(string message) => NoticePosted?.Invoke(message);
@@ -696,7 +696,10 @@ namespace Gordian.Engine.Ui
         public void PostEcho(string message) => EchoPosted?.Invoke(message);
 
         /// <summary>Posts a notice drawn in its own colour.</summary>
-        public void PostTinted(string message, UiColor tint) => TintedNoticePosted?.Invoke(message, tint);
+        public void PostTinted(string message, UiColor tint) => PostTinted(ChatLogText.Plain(message), tint);
+
+        /// <summary>Posts a notice with styled runs (a search comment's auto-translate phrases) drawn in its own colour.</summary>
+        public void PostTinted(ChatLogText message, UiColor tint) => TintedNoticePosted?.Invoke(message, tint);
 
         /// <summary>
         /// A system sound the stock UI calls for: the menus' keyboard / gamepad input (cursor, select, cancel, open, page),
@@ -981,7 +984,7 @@ namespace Gordian.Engine.Ui
             // On a trade window or the synthesis grid the key only moves the cursor to Cancel (#756, #1156).
             if (TryMoveToCancel(m => m.IsTradeWindow, StockUiTrade.CancelButton)
                 || TryMoveToCancel(m => m.IsSynthesisGrid, StockUiSynthesis.CancelButton)) return;
-            if (TryCancelDelivery() || TryEndNamingColor()) return;
+            if (TryCancelDelivery() || TryEndNamingColor() || TrySetComment()) return;
             StockUiOpenMenu? closed;
             lock (_sync)
             {
@@ -3432,8 +3435,9 @@ namespace Gordian.Engine.Ui
                 if (mouseButton == MouseButton.Left && button != null && menu != null)
                 {
                     var top = Top!;
-                    // A prompt takes its own answer only; the windows behind it wait.
-                    if (top.IsPrompt && !ReferenceEquals(top, menu)) return true;
+                    // A prompt takes its own answer only; the windows behind it wait. So do those behind the search comment box
+                    // (retail on local LSB, 2026-12-21, #1494).
+                    if ((top.IsPrompt || top.Comment != null) && !ReferenceEquals(top, menu)) return true;
                     if (!ReferenceEquals(top, menu))
                     {
                         // Clicking an entry of a parent window still on screen leaves the windows opened from it.

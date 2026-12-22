@@ -156,36 +156,37 @@ namespace Gordian.App.Graphics
                             placement.Y + lineBox.Y * s, placement.X + (lineBox.X + lineBox.Width) * s, s, placement.Y + (lineBox.Y + lineBox.Height) * s);
                     }
                 }
-                else DrawPhraseLine(renderer, library, font, logFont, macro.RichLines[line], x, y, s);
+                else DrawPhraseLine(renderer, library, font, logFont, PhraseText(macro.RichLines[line]), x, y, s);
                 renderer.ClearClip();
             }
             completion?.Invoke();
         }
 
         /// <summary>
-        /// A macro line not being typed (#388): each auto-translate phrase between the green and red markers, its label in the
+        /// A macro line or a search comment's line not being typed (#388, #1494): each auto-translate phrase between the green and red markers, its label in the
         /// line's own colour, as retail's macro editor shows it (the maintainer's retail capture
         /// <c>388-macro-phrase-not-editing.png</c>, 2026-12-09: "/ma {Stone} &lt;t&gt;"); the markers are the chat log's
-        /// (<see cref="StockUiChatWindow.GaijiGroup"/>, coloured braces without it).
+        /// (<see cref="StockUiChatWindow.GaijiGroup"/>, coloured braces without it). <paramref name="blend"/> Add draws the text without its dark outline.
         /// </summary>
-        private static void DrawPhraseLine(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
-            Gordian.Core.Network.ChatText line, float x, float y, float s)
+        internal static void DrawPhraseLine(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
+            ChatLogText line, float x, float y, float s, UiBlendMode blend = UiBlendMode.Alpha)
         {
-            if (line.Phrases.Count == 0 || logFont == null)
+            if (line.Runs.Count == 0 || logFont == null)
             {
-                DrawLine(renderer, font, logFont, line.Phrases.Count == 0 ? line.Text : line.Display, x, y, s);
+                DrawLine(renderer, font, logFont, line.Text, x, y, s, blend);
                 return;
             }
             int pos = 0;
-            foreach (var phrase in line.Phrases)
+            foreach (var run in line.Runs)
             {
-                x = logFont.Draw(renderer, line.Text.AsSpan(pos, phrase.Start - pos), x, y, s, White);
-                x = DrawMarker(StockUiChatWindow.AutoTranslateOpenImage, "{", StockUiChatWindow.FallbackOpenColor, x);
-                x = logFont.Draw(renderer, line.Text.AsSpan(phrase.Start, phrase.Length), x, y, s, White);
-                x = DrawMarker(StockUiChatWindow.AutoTranslateCloseImage, "}", StockUiChatWindow.FallbackCloseColor, x);
-                pos = phrase.Start + phrase.Length;
+                if (run.Kind == ChatLogRunKind.Text) continue;
+                x = logFont.Draw(renderer, line.Text.AsSpan(pos, run.Start - pos), x, y, s, White, blend: blend);
+                x = run.Kind == ChatLogRunKind.AutoTranslateOpen
+                    ? DrawMarker(StockUiChatWindow.AutoTranslateOpenImage, "{", StockUiChatWindow.FallbackOpenColor, x)
+                    : DrawMarker(StockUiChatWindow.AutoTranslateCloseImage, "}", StockUiChatWindow.FallbackCloseColor, x);
+                pos = run.End;
             }
-            logFont.Draw(renderer, line.Text.AsSpan(pos), x, y, s, White);
+            logFont.Draw(renderer, line.Text.AsSpan(pos), x, y, s, White, blend: blend);
 
             float DrawMarker(int image, string brace, UiColor fallback, float at)
             {
@@ -194,8 +195,16 @@ namespace Gordian.App.Graphics
                     renderer.DrawImage(gaiji.Images[image], at, y, s);
                     return at + StockUiChatLog.MarkerAdvance * s;
                 }
-                return logFont.Draw(renderer, brace, at, y, s, fallback);
+                return logFont.Draw(renderer, brace, at, y, s, fallback, blend: blend);
             }
+        }
+
+        /// <summary>A line's text with its phrases between markers, for <see cref="DrawPhraseLine"/>.</summary>
+        internal static ChatLogText PhraseText(Gordian.Core.Network.ChatText line)
+        {
+            if (line.Phrases.Count == 0) return ChatLogText.Plain(line.Text);
+            string display = line.Display;
+            return StockUiChat.PhraseText(display, display, line.DisplayPhrases);
         }
 
         /// <summary>

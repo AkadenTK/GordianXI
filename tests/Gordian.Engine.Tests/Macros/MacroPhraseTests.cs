@@ -284,6 +284,34 @@ namespace Gordian.Engine.Tests.Macros
             Assert.Single(field.RichText.Phrases);
         }
 
+        /// <summary>
+        /// A search comment's line takes 40 bytes and shows 40 characters (#1494): retail took 8 digits after a phrase of 32
+        /// letters and 34 after one of 4.
+        /// </summary>
+        [Theory]
+        [InlineData("Can I add you to my friend list?", 8)]
+        [InlineData("How?", 34)]
+        public void CommentLine_TakesFortyBytesAndShowsFortyCharacters(string phrase, int digits)
+        {
+            var field = new StockUiTextField();
+            field.OpenRich(Line(string.Empty, phrase, string.Empty), SearchComment.LineLength, ChatText.PhraseBytes, Catalog(phrase),
+                (_, _) => { }, maxShownLength: SearchComment.LineLength);
+            field.InsertText(new string('1', 60));
+            Assert.Equal(phrase + new string('1', digits), field.Text);
+        }
+
+        /// <summary>A phrase whose letters do not fit a search comment's line is refused (#1494).</summary>
+        [Fact]
+        public void CommentLine_RefusesAPhraseItCannotShow()
+        {
+            const string phrase = "Can I add you to my friend list?";
+            var field = new StockUiTextField();
+            field.OpenRich(new ChatText("1234567890 can"), SearchComment.LineLength, ChatText.PhraseBytes, Catalog(phrase), (_, _) => { },
+                maxShownLength: SearchComment.LineLength);
+            field.HandleKey(GordianKey.Tab, InputModifiers.None);
+            Assert.Empty(field.RichText.Phrases);
+        }
+
         [Fact]
         public void EditorField_ConfirmPicksTheMenusRowBeforeMovingOn()
         {

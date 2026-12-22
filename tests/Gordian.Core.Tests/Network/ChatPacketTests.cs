@@ -504,7 +504,7 @@ namespace Gordian.Core.Tests.Network
         public void C2S_0x0E0_SetUserMsg_BuildsValidWirePacket()
         {
             byte[] packet = ChatOutboundPackets.BuildSetUserMsg(
-                "Need EXP party, Level 75 WAR/NIN",
+                new SearchComment(new ChatText("Need EXP party, Level 75 WAR/NIN"), new ChatText(string.Empty), new ChatText("third")),
                 SearchMessageType.EXPPartySeekParty,
                 installTime: 123456,
                 srvExCode: 1,
@@ -519,8 +519,9 @@ namespace Gordian.Core.Tests.Network
 
             Assert.Equal(101, BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(2, 2)));
 
-            string msg = Encoding.ASCII.GetString(packet.AsSpan(4, 32));
-            Assert.Equal("Need EXP party, Level 75 WAR/NIN", msg);
+            // Each line padded with spaces to 40, three spaces after the last, then zeros (retail packet log, #1494).
+            string msg = Encoding.ASCII.GetString(packet.AsSpan(4, 128));
+            Assert.Equal("Need EXP party, Level 75 WAR/NIN".PadRight(80) + "third".PadRight(43) + "\0\0\0\0\0", msg);
 
             Assert.Equal(123456u, BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(132, 4)));
             Assert.Equal((byte)'W', packet[136]);
@@ -712,7 +713,7 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(0x02B, BinaryPrimitives.ReadUInt16LittleEndian(lastSent.Span.Slice(0, 2)) & 0x1FF);
 
             // 5. SetSearchMessageAsync
-            await module.SetSearchMessageAsync("LFG", SearchMessageType.EXPPartySeekParty);
+            await module.SetSearchMessageAsync(new SearchComment(new ChatText("LFG")), SearchMessageType.EXPPartySeekParty);
             Assert.Equal(5, sendCount);
             Assert.Equal(0x0E0, BinaryPrimitives.ReadUInt16LittleEndian(lastSent.Span.Slice(0, 2)) & 0x1FF);
 

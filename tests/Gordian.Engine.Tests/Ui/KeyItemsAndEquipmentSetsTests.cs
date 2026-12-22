@@ -406,7 +406,7 @@ namespace Gordian.Engine.Tests.Ui
                 Menus.EquipSetEquip = n => { Equipped.Add(n); return Task.FromResult<IReadOnlyList<ushort>>(Missing); };
                 Menus.EquipSetPieceNotFound = id => Lines.Add(StockUiEquipSets.PieceNotFoundFallback(Records[id].Name));
                 Menus.StyleLockReady = () => StyleLockReady;
-                Menus.TintedNoticePosted += (m, _) => Lines.Add(m);
+                Menus.TintedNoticePosted += (m, _) => Lines.Add(m.Text);
                 Menus.EquipSetStyleLock = n => { Locked.Add(n); return Task.FromResult(StyleLockAnswer); };
                 Menus.ErrorPosted += m => Lines.Add("error: " + m);
                 Menus.EquipSetCheck = (slot, change, rest) => { Checks.Add((slot, change, rest)); return Task.CompletedTask; };

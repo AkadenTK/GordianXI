@@ -247,8 +247,8 @@ namespace Gordian.App.Graphics
                 }
                 if (person.CommentType != 0)
                 {
-                    int genre = StockUiSearch.CommentGenreOf(person.CommentType);
-                    renderer.DrawTextureRect("colorbal", genre % 4 * 16, genre / 4 * 16, 16, 16, areaX + CommentDotX * s, ry + CommentDotY * s,
+                    var dot = StockUiSearch.CommentDotOf(StockUiSearch.CommentGenreOf(person.CommentType));
+                    renderer.DrawTextureRect("colorbal", dot.X, dot.Y, 14, 14, areaX + CommentDotX * s, ry + CommentDotY * s,
                         CommentDotSize * s, CommentDotSize * s, StockUiMenuWindow.White);
                 }
                 UiColor nameTint = person.Standing switch

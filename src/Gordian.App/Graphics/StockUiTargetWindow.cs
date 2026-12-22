@@ -271,11 +271,8 @@ namespace Gordian.App.Graphics
         /// </summary>
         private static string Truncate(TextMeasure measure, string text, float limit, string dots = "..")
         {
-            for (int length = text.Length - 1; length > 0; length--)
-            {
-                if (measure(text.AsSpan(0, length)) <= limit) return string.Concat(text.AsSpan(0, length).TrimEnd(), dots);
-            }
-            return dots;
+            int kept = StockUiTextLayout.LongestStart(text.Length - 1, limit, length => measure(text.AsSpan(0, length)));
+            return string.Concat(text.AsSpan(0, kept).TrimEnd(), dots);
         }
 
         /// <summary>
