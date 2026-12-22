@@ -294,15 +294,15 @@ namespace Gordian.Engine.Events
         }
 
         /// <summary>
-        /// A message entity: the name (ours for our own id), the sex from a race look (null for fixed models), and the
-        /// article (<see cref="WorldEntity.TakesArticle"/>: monsters and pets without the NamedFlag). PROVISIONAL: NPCs take
+        /// A message entity: the name (ours for our own id), the sex from a race look (null for fixed models), the
+        /// article (<see cref="WorldEntity.TakesArticle"/>: monsters and pets without the NamedFlag) and the plural flag. PROVISIONAL: NPCs take
         /// none (retail's rule for them is not checked).
         /// </summary>
         private MessageEntity Describe(uint serverId, WorldEntity? entity)
         {
             bool self = _player != null && serverId != 0 && serverId == _player.ServerId;
             string name = self ? _playerName() : !string.IsNullOrEmpty(entity?.Name) ? entity!.Name : string.Empty;
-            return new MessageEntity(name, MessageEntity.SexOf(entity), entity?.TakesArticle ?? false);
+            return new MessageEntity(name, MessageEntity.SexOf(entity), entity?.TakesArticle ?? false, entity?.IsPlural ?? false);
         }
 
         /// <summary>

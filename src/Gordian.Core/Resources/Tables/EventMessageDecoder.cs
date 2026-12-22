@@ -28,7 +28,7 @@ namespace Gordian.Core.Resources.Tables
         /// One of several alternatives picked by number parameter <see cref="EventMessageSegment.Argument"/>:
         /// <see cref="EventMessageSegment.Code"/> 0x0C (0x0C n "[a/b/c]") picks alternative n, 0x92 and 0x86 (0x7F 0x92 n
         /// "[a/b]") the first when the number is 1, else the second; 0x87 (0x7F 0x87 n "[hits/hit]") picks by whether
-        /// message entity n is one or many, so always the first here.
+        /// message entity n is one or many, so the first unless the entity is plural (#1538).
         /// </summary>
         Selector,
         /// <summary>

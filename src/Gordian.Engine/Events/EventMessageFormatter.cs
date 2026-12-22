@@ -57,7 +57,7 @@ namespace Gordian.Engine.Events
 
         /// <summary>
         /// Message entity <paramref name="slot"/> of the client's own tables (emotes, system messages): 0 the emote's caster,
-        /// 1 its target. Named by the 0x01 kinds 0x10 / 0x11; their sex and article pick 0x7F 0x90 / 0x91 and 0x7F 0x88.
+        /// 1 its target. Named by the 0x01 kinds 0x10 / 0x11; their sex, article and number pick 0x7F 0x90 / 0x91, 0x7F 0x88 and 0x7F 0x87.
         /// Null when the message has no such entity.
         /// </summary>
         MessageEntity? GetMessageEntity(int slot) => null;
@@ -88,9 +88,10 @@ namespace Gordian.Engine.Events
 
     /// <summary>
     /// An entity a client message names (<see cref="IEventMessageContext.GetMessageEntity"/>): its name, its sex (null when
-    /// not known: a monster, a fixed model) and whether its name takes "the" (a monster's does, a player's does not).
+    /// not known: a monster, a fixed model), whether its name takes "the" (a monster's does, a player's does not) and whether
+    /// it is plural ("The Midnight Wings hit", #1538).
     /// </summary>
-    public readonly record struct MessageEntity(string Name, bool? IsFemale = null, bool TakesArticle = false)
+    public readonly record struct MessageEntity(string Name, bool? IsFemale = null, bool TakesArticle = false, bool IsPlural = false)
     {
         /// <summary>
         /// An entity's sex from its race look's race byte (riding above the face model: 1/2 Hume, 3/4 Elvaan, 5/6 Tarutaru
@@ -338,8 +339,13 @@ namespace Gordian.Engine.Events
                         {
                             int number = context.GetNumber(segment.Argument);
                             // 0x7F 0x92 / 0x86 "[singular/plural]": the first when the number is 1 (xi-tools docs/events/authoring.md).
-                            // 0x7F 0x87 n "[hits/hit]": the form for one entity, the only kind a message entity is here.
-                            int pick = segment.Code is 0x92 or 0x86 ? (number == 1 ? 0 : 1) : segment.Code == 0x87 ? 0 : number;
+                            // 0x7F 0x87 n "[hits/hit]": the second when message entity n is plural (#1538).
+                            int pick = segment.Code switch
+                            {
+                                0x92 or 0x86 => number == 1 ? 0 : 1,
+                                0x87 => context.GetMessageEntity(segment.Argument) is { IsPlural: true } ? 1 : 0,
+                                _ => number,
+                            };
                             Substitute(alternatives[Math.Clamp(pick, 0, alternatives.Count - 1)]);
                         }
                         break;

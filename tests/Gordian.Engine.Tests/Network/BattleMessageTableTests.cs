@@ -1,4 +1,5 @@
 // tests/Gordian.Engine.Tests/Network/BattleMessageTableTests.cs
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -45,7 +46,7 @@ namespace Gordian.Engine.Tests.Network
         private static byte[] Plural(int number) => new byte[] { 0x7F, 0x86, (byte)number };
         private static byte[] Number(int number) => new byte[] { 0x12, (byte)number };
 
-        /// <summary>The layouts of messages 1, 7, 38, 44, 53 and 565.</summary>
+        /// <summary>The layouts of the retail messages with these ids.</summary>
         private static readonly Dictionary<int, byte[]> Table = new()
         {
             [1] = Bytes(Article(0), "[The /]", Entity(0), " ", Verb(0), "[hits/hit] ", Article(1), "[the /]", Entity(1), " for ",
@@ -66,7 +67,9 @@ namespace Gordian.Engine.Tests.Network
             [70] = Bytes(new byte[] { 0x7F, 0x84, 0x00 }, Article(1), "[The /]", Entity(1), " parries ", Article(0), "[the /]", Entity(0), Verb(0),
                 "['s/'] attack with ", new byte[] { 0x7F, 0x91 }, "[his/her] weapon.", Prompt),
             [163] = Bytes("Additional effect: ", Number(2), " point", Plural(2), "[/s] of damage.", Prompt),
-            [174] = Bytes("from the table", Prompt),
+            [172] = Bytes(Article(1), "[The /]", Entity(1), " ", Verb(1), "[seems/seem] ", new byte[] { 0x05, 0x01 }, ".", new byte[] { 0x07 },
+                Verb(1), "[It/They] ", Verb(1), "[seems/seem] to have high evasion but low defense.", Prompt),
+            [174] = Bytes(Article(1), "[The /]", Entity(1), " ", Verb(1), "[seems/seem] ", new byte[] { 0x05, 0x01 }, ".", Prompt),
             [565] = Bytes(Entity(1), " obtains ", new byte[] { 0x7F, 0xB4, 0x00 }, ".", Prompt),
         };
 
@@ -123,10 +126,70 @@ namespace Gordian.Engine.Tests.Network
         [Fact]
         public void FallsBackToTheHandWrittenText()
         {
-            // A number the packet does not carry (index 3), a message the table lacks, and the monster check.
+            // A number the packet does not carry (index 3) and a message the table lacks.
             Assert.Equal("Knot's spikes deal 5 damage to Wild Rabbit.", Format(44, Rabbit, Knot, 5, 0));
             Assert.Equal("Knot defeats Wild Rabbit.", Format(6, Knot, Rabbit, 0, 0));
+        }
+
+        [Fact]
+        public void MonsterCheck_ReadsTheTableWithTheRating()
+        {
             Assert.Equal("The Wild Rabbit seems like an even match.", Format(174, Knot, Rabbit, 40, 68));
+            Assert.Equal("The Wild Rabbit seems incredibly tough.\nIt seems to have high evasion but low defense.", Format(172, Knot, Rabbit, 40, 71));
+            // A monster with a proper name takes no "The".
+            Assert.Equal("Knot seems tough.", Format(174, Rabbit, Knot, 40, 69));
+        }
+
+        private const uint Wings = 0x01000003;
+
+        private static string? NamesWithWings(uint id) => id == Wings ? "Midnight Wings" : Names(id);
+
+        private static string FormatWings(ushort message, uint caster, uint target, uint param, uint value, Func<int, EventMessage?> table) =>
+            CombatLogFormatter.FormatBattleMessage(
+                new CombatMessageRecord { MessageId = message, CasterId = caster, TargetId = target, Param = param, Value = value },
+                NamesWithWings, entityTakesArticle: id => id is Rabbit or Wings, battleMessages: table,
+                catalog: Gordian.Engine.Tests.Actions.TestCatalog.Build(), entityIsPlural: id => id == Wings);
+
+        /// <summary>
+        /// #1538: a plural entity (SingleFlag) takes the second verb of "[hits/hit]", as retail printed for the Midnight Wings
+        /// (local LSB, 2026-12-21). The other entity of the line keeps its own form.
+        /// </summary>
+        [Fact]
+        public void PluralEntity_TakesThePluralVerb()
+        {
+            Assert.Equal("The Midnight Wings hit Knot for 26 points of damage.", FormatWings(1, Wings, Knot, 0, 26, Lookup));
+            Assert.Equal("Knot hits the Midnight Wings for 26 points of damage.", FormatWings(1, Knot, Wings, 0, 26, Lookup));
+            Assert.Equal("Knot casts Cure.\nThe Midnight Wings recover 30 HP.", FormatWings(7, Knot, Wings, 1, 30, Lookup));
+            Assert.Equal("Knot parries the Midnight Wings' attack with his weapon.", FormatWings(70, Wings, Knot, 0, 0, Lookup));
+            Assert.Equal("The Midnight Wings seem tough.\nThey seem to have high evasion but low defense.", FormatWings(172, Knot, Wings, 40, 69, Lookup));
+        }
+
+        [Fact]
+        public void PluralActor_TakesThePluralVerbInActionLines()
+        {
+            var crit = new CombatActionRecord
+            {
+                ActorId = Wings, Category = ActionCategory.BasicAttack,
+                Targets = { new CombatActionTargetRecord { TargetId = Knot, Results = new() { new CombatActionResult { Resolution = ActionResolution.Hit, Param = 25, MessageId = 67 } } } },
+            };
+            var lines = CombatLogFormatter.FormatActionLines(crit, NamesWithWings, entityTakesArticle: id => id == Wings, battleMessages: Lookup,
+                entityIsPlural: id => id == Wings);
+            Assert.Equal(new[] { "The Midnight Wings score a critical hit!", "Knot takes 25 points of damage." }, lines.Select(l => l.Text));
+        }
+
+        /// <summary>The same against the retail table (#1538). Skipped without the game install.</summary>
+        [Fact]
+        public void RetailTable_PluralEntityTakesThePluralVerb()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var table = new ClientMessageTables(rm.LoadDatBytesByFileId).BattleMessages!;
+            Assert.Equal("The Midnight Wings hit Knot for 26 points of damage.", FormatWings(1, Wings, Knot, 0, 26, table.GetMessage));
+            Assert.Equal("The Midnight Wings miss Knot.", FormatWings(15, Wings, Knot, 0, 0, table.GetMessage));
+            Assert.Equal("Knot defeats the Midnight Wings.", FormatWings(6, Knot, Wings, 0, 0, table.GetMessage));
+            Assert.Equal("The Midnight Wings seem tough.\nThey seem to have low evasion and defense.", FormatWings(178, Knot, Wings, 40, 69, table.GetMessage));
+            Assert.Equal("The Wild Rabbit seems tough.\nIt seems to have low evasion and defense.", FormatWings(178, Knot, Rabbit, 40, 69, table.GetMessage));
         }
 
         private static CombatActionRecord Action(ActionCategory category, uint actionId, CombatActionResult result) => new()
