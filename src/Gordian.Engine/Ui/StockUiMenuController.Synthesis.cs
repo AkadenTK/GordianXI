@@ -36,7 +36,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The grid's last material list: retail opens the list again on the row last under its cursor, scrolled as it was,
-        /// and draws it so beside the grid (local LSB, 2026-12-12, #1156).
+        /// and draws it so beside the grid (local LSB, 2026-12-12, #1156). A new grid's stands where the item lists would open
+        /// (<c>StockUiMenuController.SelectLastItemSlot</c>, #1458). Null on the History grid.
         /// </summary>
         public StockUiOpenMenu? SynthesisMaterialList { get; internal set; }
 
@@ -100,7 +101,7 @@ namespace Gordian.Engine.Ui
             return true;
         }
 
-        /// <summary>Synthesis > Crystal Synthesis: the inventory's crystals in the item list ("Items 3/30", "Select an item.").</summary>
+        /// <summary>Synthesis > Crystal Synthesis: the inventory's crystals in the item list ("Items 3/30", "Select an item."), on the slot last used (<see cref="SelectLastItemSlot"/>).</summary>
         public StockUiOpenMenu? OpenCrystalList(StockUiOpenMenu? parent)
         {
             var library = _library;
@@ -115,7 +116,7 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 FillItemRows(list);
-                list.SelectedButtonId = 1;
+                SelectLastItemSlot(list);
                 PushOpen(list);
             }
             Changed?.Invoke();
@@ -136,7 +137,8 @@ namespace Gordian.Engine.Ui
                 return null;
             }
             var library = _library;
-            if (library == null || !library.TryGetMenu(StockUiSynthesis.GridMenu, out var definition)) return null;
+            if (library == null || !library.TryGetMenu(StockUiSynthesis.GridMenu, out var definition)
+                || !library.TryGetMenu(StockUiItems.ListMenu, out var materials)) return null;
             var grid = new StockUiOpenMenu(definition, parent, Array.Empty<string>(), null)
             {
                 IsSynthesisGrid = true,
@@ -149,6 +151,8 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 grid.CompanionRows = StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), Inventory, grid.SynthesisCrystal, grid.SynthesisSlots, ItemLookup);
+                grid.SynthesisMaterialList = MaterialList(grid, materials, -1);
+                SelectLastItemSlot(grid.SynthesisMaterialList);
                 PushOpen(grid);
             }
             GordianLog.Debug(LogCategories.Craft, $"Synthesis grid opened with crystal {crystal.ItemId} (inventory slot {crystal.Slot}).");
@@ -213,6 +217,15 @@ namespace Gordian.Engine.Ui
         }
 
         private IReadOnlyList<SynthesisHistoryEntry> HistoryEntries() => SynthesisHistory?.Invoke()?.Entries ?? Array.Empty<SynthesisHistoryEntry>();
+
+        /// <summary>The History row of a recipe; -1 when it is not in the History, or there is none.</summary>
+        private int HistoryIndexOf(SynthesisHistoryEntry? recipe)
+        {
+            if (recipe == null) return -1;
+            var entries = HistoryEntries();
+            for (int i = 0; i < entries.Count; i++) if (entries[i].SameRecipe(recipe)) return i;
+            return -1;
+        }
 
         /// <summary>
         /// The History grid's OK, greyed while the recipe shown lacks an item, or there is no recipe (retail on local LSB,
@@ -287,7 +300,7 @@ namespace Gordian.Engine.Ui
             {
                 bool reopened;
                 lock (_sync) reopened = ReopenHistoryList(grid);
-                if (!reopened) CloseMenu(grid);
+                if (!reopened) ReturnToItemList(grid);
                 Changed?.Invoke();
                 return;
             }
@@ -295,6 +308,34 @@ namespace Gordian.Engine.Ui
             int index = id - 1;
             var library = _library;
             if (library == null || !library.TryGetMenu(StockUiItems.ListMenu, out var template)) return;
+            lock (_sync)
+            {
+                var list = MaterialList(grid, template, index);
+                if (grid.SynthesisMaterialList is { } last) ResumeList(list, last);
+                grid.SynthesisMaterialList = list;
+                PushOpen(list);
+            }
+            Changed?.Invoke();
+        }
+
+        /// <summary>
+        /// Closes the grid back to the list its crystal came from, which opens anew: the crystal is the slot last used, its row
+        /// at the top (retail on local LSB, 2026-12-21, #1458).
+        /// </summary>
+        private void ReturnToItemList(StockUiOpenMenu grid)
+        {
+            CloseMenu(grid);
+            if (grid.Parent is not { IsItemList: true } list) return;
+            lock (_sync)
+            {
+                RememberItemWindow(list);
+                SelectLastItemSlot(list);
+            }
+        }
+
+        /// <summary>The inventory list beside <paramref name="grid"/> that fills <paramref name="slot"/>, not opened yet (called under the lock).</summary>
+        private StockUiOpenMenu MaterialList(StockUiOpenMenu grid, UiMenuDefinition template, int slot)
+        {
             var definition = Placed(template, StockUiSynthesis.ListX, template.Frame.Y);
             var list = new StockUiOpenMenu(definition, grid, Array.Empty<string>(), null, VisibleRowsOf(definition))
             {
@@ -302,17 +343,10 @@ namespace Gordian.Engine.Ui
                 ItemContainer = ContainerId.Inventory,
                 ItemLookup = ItemLookup,
                 ItemOwner = this,
-                SynthesisTargetSlot = index,
+                SynthesisTargetSlot = slot,
             };
-            lock (_sync)
-            {
-                FillItemRows(list);
-                if (grid.SynthesisMaterialList is { } last) ResumeList(list, last);
-                else list.SelectedButtonId = 1;
-                grid.SynthesisMaterialList = list;
-                PushOpen(list);
-            }
-            Changed?.Invoke();
+            FillItemRows(list);
+            return list;
         }
 
         /// <summary>A material or trade item list opens where the last one was left: the same first row and the cursor on the same entry, within its rows.</summary>
@@ -403,7 +437,7 @@ namespace Gordian.Engine.Ui
             Changed?.Invoke();
         }
 
-        /// <summary>The grid's companion rows after a change (under the lock).</summary>
+        /// <summary>The grid's companion rows after a change, and the material list's place among them (under the lock).</summary>
         private void RefreshSynthesisRows(StockUiOpenMenu grid)
         {
             if (grid.IsSynthesisHistory)
@@ -413,6 +447,7 @@ namespace Gordian.Engine.Ui
                 return;
             }
             grid.CompanionRows = StockUiSynthesis.MaterialRows(OrderedRows(ContainerId.Inventory), Inventory, grid.SynthesisCrystal, grid.SynthesisSlots, ItemLookup);
+            if (grid.SynthesisMaterialList is { } list) FillItemRows(list);
         }
 
         /// <summary>
@@ -474,12 +509,6 @@ namespace Gordian.Engine.Ui
             if (!top.IsSynthesisGrid || !top.IsSynthesisHistory) return false;
             var library = _library;
             if (library == null || !library.TryGetMenu(StockUiSynthesis.HistoryListMenu, out var template)) return false;
-            int index = 0;
-            if (top.SynthesisRecipe is { } recipe)
-            {
-                var entries = HistoryEntries();
-                for (int i = 0; i < entries.Count; i++) if (entries[i].SameRecipe(recipe)) index = i;
-            }
             var definition = Placed(template, StockUiSynthesis.ListX, template.Frame.Y);
             var list = new StockUiOpenMenu(definition, top, Array.Empty<string>(), null, VisibleRowsOf(definition))
             {
@@ -489,7 +518,7 @@ namespace Gordian.Engine.Ui
                 ItemOwner = this,
             };
             FillItemRows(list);
-            SelectEntry(list, index);
+            SelectEntry(list, HistoryIndexOf(top.SynthesisRecipe));
             PushOpen(list);
             PreviewHistory(list);
             return true;
@@ -547,11 +576,7 @@ namespace Gordian.Engine.Ui
             lock (_sync)
             {
                 FillItemRows(list);
-                var entries = HistoryEntries();
-                for (int i = 0; i < entries.Count; i++)
-                {
-                    if (entries[i].SameRecipe(recipe)) SelectEntry(list, i);
-                }
+                SelectEntry(list, HistoryIndexOf(recipe));
                 PreviewHistory(list);
             }
             Changed?.Invoke();
