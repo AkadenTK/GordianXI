@@ -122,14 +122,15 @@ namespace Gordian.App.Tests.Graphics
             // The Cast Lot / Pass window over the list's right part, level with the cloth's row (#1080).
             var lot = Place(menus.Top!);
             Assert.Equal((px + 134, py + 23), ((int)lot.X, (int)lot.Y));
-            // Pass is selected (Cast Lot is greyed after a lot): its glyphs are drawn in the selected orange.
+            // The cursor is on Cast Lot, greyed after a lot (#1541), so Pass is not drawn in the selected orange.
             bool orange = false;
             for (int x = (int)lot.X + 21; x < (int)lot.X + 100 && !orange; x++)
             {
                 var p = screen.Pixel(shot, x, (int)lot.Y + 21 + 7);
                 orange = p.R > 200 && p.G > 120 && p.B < 120;
             }
-            Assert.True(orange, "no selected Pass label");
+            Assert.Equal(StockUiTreasurePool.LotButton, menus.Top!.SelectedButtonId);
+            Assert.False(orange, "Pass drawn as selected");
         }
     }
 }
