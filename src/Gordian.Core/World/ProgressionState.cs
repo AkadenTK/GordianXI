@@ -539,13 +539,13 @@ namespace Gordian.Core.World
 
         public void CancelEventByServer() => EventCancelledByServer?.Invoke();
 
-        /// <summary>Raised by S2C 0x052 mode 0: the server released the character's control after an event.</summary>
+        /// <summary>Raised by S2C 0x052 mode 0: the server released the character's control, after a talk that started no event too (#1487).</summary>
         public event Action? EventControlReleased;
 
         /// <summary>Raised by S2C 0x052 mode 3: the server closed the event's number or password input.</summary>
         public event Action? EventInputCancelled;
 
-        /// <summary>Handles S2C 0x052 mode 0 (release control after a cutscene).</summary>
+        /// <summary>Handles S2C 0x052 mode 0 (release control after a cutscene or a talk with no event).</summary>
         public void ReleaseEventControl() => EventControlReleased?.Invoke();
 
         /// <summary>Handles S2C 0x052 mode 3 (cancel the number or password input of the running event).</summary>

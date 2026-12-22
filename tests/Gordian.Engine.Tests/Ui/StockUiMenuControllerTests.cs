@@ -189,6 +189,38 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(1, menus.OpenActionList(StockUiActionList.JobAbilities, 2, null)!.SelectedButtonId);
         }
 
+        /// <summary>
+        /// The pages under which retail shows neither the command menu nor the compass, and the ones that leave both up (#1394;
+        /// retail on local LSB, 2026-12-20), at the retail DAT's frames.
+        /// </summary>
+        [Theory]
+        [InlineData(StockUiStatus.CommandMenu, 384, 48, 112, 218, true)] // Status: the list is at the right, its stats side at the left
+        [InlineData("inventor", 16, 48, 182, 190, true)] // Items
+        [InlineData("evitem", 16, 48, 366, 248, true)] // Key Items
+        [InlineData(StockUiConfigPages.ChatFiltersPage, 16, 48, 366, 248, true)]
+        [InlineData("missionm", 384, 48, 112, 122, false)]
+        [InlineData(StockUiMenuEntries.ConfigMenu, 384, 48, 112, 218, false)]
+        [InlineData(StockUiSearch.LinkshellItemMenu, 16, 106, 366, 190, false)] // its frame overlaps, but retail leaves both up
+        public void PageOverTheCommandMenusPlace_CoversIt(string name, short x, short y, short width, short height, bool covers)
+        {
+            var frame = new UiMenuFrame { X = x, Y = y, Width = width, Height = height, Anchor = x > 256 ? UiAnchor.TopRight : UiAnchor.TopLeft };
+            var page = new StockUiOpenMenu(new UiMenuDefinition { Name = name, Frame = frame }, null, Array.Empty<string>(), null);
+            Assert.Equal(covers, page.CoversCommandMenu);
+
+            var menus = Controller();
+            Assert.True(menus.OpenCommandMenu(Target(StockUiTargetKind.Monster, engaged: true, engagedWithTarget: true)));
+            Assert.False(menus.Top!.CoversCommandMenu);
+            Assert.Equal(covers, page.OverlapsAuthored(menus.Top));
+        }
+
+        [Fact]
+        public void DeathWindow_LeavesTheCompassUp()
+        {
+            var frame = new UiMenuFrame { X = 16, Y = 94, Width = 128, Height = 44, Anchor = UiAnchor.TopLeft };
+            var window = new StockUiOpenMenu(new UiMenuDefinition { Name = StockUiDeathMenu.MenuName, Frame = frame }, null, Array.Empty<string>(), null);
+            Assert.False(window.CoversCommandMenu);
+        }
+
         [Fact]
         public void EngagedCommandMenu_RightOnDisengage_SwapsToCallForHelpAndBack()
         {

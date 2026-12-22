@@ -467,6 +467,13 @@ namespace Gordian.Engine.Sessions
             Events.Attach(NetworkManager.Progression, ProgressionModule, World, LocalPlayer, Chat, ActionService.Menus, () => CharacterName,
                 Party, index => _ = EntityModule.RequestEntityInfoAsync(index, sendNow: false));
             Locomotion.Events = Events;
+            // Retail drops the target as any event ends (finished, cancelled or released by the server), whoever it was, and before
+            // its C2S 0x05B, so one Confirm too many does not talk to the NPC again (local LSB, 2026-12-20, #1487).
+            Events.EventEnded += (_, _) => ActionService.ClearTarget();
+            Events.EventNotPlayed += () => ActionService.ClearTarget();
+            // With no event, S2C 0x052 mode 0 ends the talk and drops the target: a shop or delivery box opening, a line, a door
+            // (retail on local LSB, 2026-12-20; XiPackets 0x0052 has the client cancel its event target there).
+            NetworkManager.Progression.EventControlReleased += () => ActionService.ClearTarget();
             // Event opcodes 0xA6 / 0x75 send the sub-map packets (C2S 0x0EB / 0x0F2) through the zone module.
             Events.Lifecycle = NetworkManager.Parser.LifecycleModule;
             // Event opcode 0x73 casts a spell between two actors (the field manuals' support spells, #953) as S2C 0x03A does.
