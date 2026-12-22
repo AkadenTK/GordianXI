@@ -41,10 +41,12 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(0.2f, ZoneMapProjection.ScaleOf(130, 0)); // Ru'Aun Gardens
             Assert.Equal(0.2f, ZoneMapProjection.ScaleOf(100, 0)); // West Ronfaure: a field (round 2 of #485)
             Assert.Equal(0.8f, ZoneMapProjection.ScaleOf(26, 1)); // Tavnazian Safehold's town map...
-            Assert.Equal(0.2f, ZoneMapProjection.ScaleOf(26, 3)); // ...and its 0.2 map
+            Assert.Equal(0.8f, ZoneMapProjection.ScaleOf(26, 3)); // ...and its lower floor, from retail's squares (#1553)
             Assert.Equal(0.8f, ZoneMapProjection.ScaleOf(9, 1)); // Pso'Xja: fitted on its floors' collision (#481)
             Assert.Equal(0.4f, ZoneMapProjection.ScaleOf(162, 4)); // Castle Zvahl Keep's floor 4 (#481)
-            Assert.Null(ZoneMapProjection.ScaleOf(9, 16)); // the floor fit was not decisive
+            Assert.Equal(0.8f, ZoneMapProjection.ScaleOf(9, 16)); // from retail's squares (#1553)
+            Assert.Equal(0.4f, ZoneMapProjection.ScaleOf(151, 4)); // Castle Oztroja (#1553)
+            Assert.Null(ZoneMapProjection.ScaleOf(70, 7)); // no scale fits retail's squares with the DAT's corner
             Assert.Null(ZoneMapProjection.ScaleOf(230, 1));
         }
 

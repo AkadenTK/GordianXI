@@ -575,7 +575,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { "Set #3 equipped." }, h.Lines);
 
             h.Lines.Clear();
-            h.StyleLockAnswer = PlayerActionResult.CommandError(ChatCommandResultKind.LockstyleSet);
+            h.StyleLockAnswer = PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.LockstyleSet);
             h.Menus.Activate();
             h.Choose(StockUiEquipSets.StyleLockButton);
             Assert.Equal(new[] { 3 }, h.Locked);
@@ -984,7 +984,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public async Task Equipset_LeavesOutItemsNotFoundWithoutALine_EmptyAndBadNumbersAreCommandErrors()
+        public async Task Equipset_LeavesOutItemsNotFoundWithoutALine_BadNumbersAreCommandErrors()
         {
             var h = new ServiceHarness();
             h.Service.EquipmentSets.Set(1, new EquipmentSet("Gone").WithPiece(EquipSlotId.Sub, EquipmentSetPiece.Item(ContainerId.Inventory, 9, Shield)));
@@ -993,13 +993,51 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(string.Empty, missing.Message);
             Assert.Equal(new[] { Shield }, await h.Service.SendEquipsetAsync(1)); // the menu's Equip names it
             Assert.Empty(h.Sent);
-            // Retail: no set, a word, a number out of range (#1064) and an empty set (#1480) are its command error.
-            foreach (string bad in new[] { "/equipset", "/equipset 0", "/equipset 201", "/equipset x", "/equipset 2" })
+            // Retail: no set, a word and a number out of range are its command error (#1064).
+            foreach (string bad in new[] { "/equipset", "/equipset 0", "/equipset 201", "/equipset x" })
             {
                 var result = await h.Service.ExecuteCommandAsync(bad);
                 Assert.Equal(PlayerActionResultKind.CommandError, result.Kind);
             }
             Assert.Empty(h.Sent);
+        }
+
+        /// <summary>An empty set sends and prints nothing (retail, 2026-12-22, #1480).</summary>
+        [Theory]
+        [InlineData("/equipset 50")]
+        [InlineData("/lockstyleset 50")]
+        [InlineData("/lockstyleset 50 echo")]
+        public async Task EmptySet_SendsAndPrintsNothing(string line)
+        {
+            var h = new ServiceHarness();
+            var result = await h.Service.ExecuteCommandAsync(line);
+            Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message);
+            Assert.Empty(h.Sent);
+        }
+
+        /// <summary>
+        /// Use Current while gear is loading: a slot whose item has not arrived is left out, not saved as "Remove piece", and the
+        /// set stays as it is until the server has said what is worn (PR #1556 review).
+        /// </summary>
+        [Fact]
+        public void FromWorn_MarksOnlyEmptySlotsAsRemove()
+        {
+            var saved = new EquipmentSet("Tank").WithPiece(EquipSlotId.Sub, EquipmentSetPiece.Item(ContainerId.Inventory, 5, Shield));
+            var inventory = new InventoryState();
+            Assert.Same(saved, StockUiEquipSets.FromWorn(saved, null));
+            Assert.Same(saved, StockUiEquipSets.FromWorn(saved, inventory));
+
+            inventory.SetEquip(EquipSlotId.Main, ContainerId.Wardrobe, 1); // its item comes later
+            inventory.SetEquip(EquipSlotId.Head, ContainerId.Inventory, 0); // LandSandBoat's unequip
+            var loading = StockUiEquipSets.FromWorn(saved, inventory);
+            Assert.Equal(EquipmentSetPiece.Empty, loading[EquipSlotId.Main]);
+            Assert.Equal(EquipmentSetPiece.Remove, loading[EquipSlotId.Head]);
+            Assert.Equal(EquipmentSetPiece.Remove, loading[EquipSlotId.Sub]);
+
+            inventory.SetContainerSizes(ContainerId.Wardrobe, 80, 80);
+            inventory.SetItem(ContainerId.Wardrobe, 1, BronzeSword, 1, ItemLockFlag.Normal);
+            Assert.Equal(EquipmentSetPiece.Item(ContainerId.Wardrobe, 1, BronzeSword), StockUiEquipSets.FromWorn(saved, inventory)[EquipSlotId.Main]);
         }
 
         [Fact]
@@ -1028,7 +1066,6 @@ namespace Gordian.Engine.Tests.Ui
 
             h.Sent.Clear();
             Assert.Equal(PlayerActionResultKind.CommandError, (await h.Service.ExecuteCommandAsync("/lockstyleset 7 loud")).Kind);
-            Assert.Equal(PlayerActionResultKind.CommandError, (await h.Service.ExecuteCommandAsync("/lockstyleset 8")).Kind); // empty
             Assert.Empty(h.Sent);
         }
 

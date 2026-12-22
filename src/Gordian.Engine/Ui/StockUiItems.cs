@@ -73,8 +73,7 @@ namespace Gordian.Engine.Ui
         SynthesisGrid,
 
         /// <summary>
-        /// In a trade window's slot: orange, and still refused with "Already placed in trade slot." (retail on local LSB,
-        /// 2026-12-07, #913).
+        /// In a trade window's slot: orange (retail on local LSB, 2026-12-07, #913); picking it again takes it out (#1488).
         /// </summary>
         TradeSlot,
     }
@@ -427,12 +426,18 @@ namespace Gordian.Engine.Ui
             return set;
         }
 
+        /// <summary>
+        /// Whether the server has nothing in an equipment slot; false too for a slot whose item has not arrived yet, where
+        /// <see cref="EquippedItem"/> has nothing to return.
+        /// </summary>
+        public static bool IsNothingWorn(InventoryState inventory, EquipSlotId slot) => inventory.GetEquipped(slot).Slot is 0 or 0xFF;
+
         /// <summary>The item worn in an equipment slot, if any.</summary>
         public static InventoryItem? EquippedItem(InventoryState? inventory, EquipSlotId slot)
         {
             if (inventory == null) return null;
+            if (IsNothingWorn(inventory, slot)) return null;
             var (container, index) = inventory.GetEquipped(slot);
-            if (index == 0 || index == 0xFF) return null;
             return inventory.TryGetItem(container, index, out var item) && item.ItemId != 0 ? item : null;
         }
 

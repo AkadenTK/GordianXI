@@ -2,6 +2,7 @@
 using System.Linq;
 using System.Text;
 using Gordian.Engine.Events;
+using Gordian.Core.Resources;
 using Gordian.Core.Resources.Tables;
 using Xunit;
 
@@ -187,6 +188,55 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal("within 1 minute.", Assert.Single(EventMessageFormatter.FormatLines(minutes, new SimpleMessageContext(new[] { 0, 1 }))));
         }
 
+        /// <summary>"Here's " + a key item tag + ".", named from <paramref name="resources"/>.</summary>
+        private static string KeyItemLine(ResourceManager resources, byte kind, int id) => Assert.Single(EventMessageFormatter.FormatLines(
+            EventMessageDecoder.Decode(Ascii("Here's ").Concat(Tag(kind, 0)).Concat(Ascii(".")).ToArray()),
+            new SimpleMessageContext(new[] { id }, resolveName: (k, i) => EventMessageNames.Resolve(resources, k, i))));
+
+        /// <summary>Key item 0 prints nothing, article included, not the name of one of the table's separator rows (#1531).</summary>
+        [Theory]
+        [InlineData(0x33)]
+        [InlineData(0x35)]
+        [InlineData(0x36)]
+        public void KeyItemTags_PrintNothingForKeyItemZero(byte kind)
+        {
+            var directory = System.IO.Directory.CreateTempSubdirectory();
+            try
+            {
+                Assert.Equal("Here's .", KeyItemLine(new ResourceManager(directory.FullName), kind, 0));
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [Fact]
+        public void KeyItemTags_NameTheRetailTablesKeyItem()
+        {
+            RetailData.SkipIfMissing();
+            var resources = new ResourceManager(RetailData.GameDirectory!);
+            resources.InitializeFileTable();
+
+            Assert.Equal("Here's an archducal audience permit.", KeyItemLine(resources, 0x36, 56));
+            Assert.Equal("Here's archducal audience permit.", KeyItemLine(resources, 0x33, 56));
+            Assert.Equal("Here's .", KeyItemLine(resources, 0x36, 0));
+        }
+
+        [Fact]
+        public void Decode_ReadsTheClientsAccentedLetters()
+        {
+            // Ru'Lude Gardens 10127: 88 69 is é (#1532); 88 40 À, 88 7E þ and 88 80 ÿ are the run's ends, 88 9F is CP932's 亜.
+            var line = EventMessageDecoder.Decode(Ascii("So, you're the new attach").Concat(new byte[] { 0x88, 0x69, (byte)'.' }).ToArray());
+            Assert.Equal("So, you're the new attaché.", Assert.Single(EventMessageFormatter.FormatLines(line, new SimpleMessageContext())));
+            Assert.Equal("Àþÿ亜", EventMessageDecoder.Decode(new byte[] { 0x88, 0x40, 0x88, 0x7E, 0x88, 0x80, 0x88, 0x9F }).ToPlainText());
+
+            // Inside a pick list too, and only as a lead byte: 81 87 81 69 is two CP932 characters.
+            var pick = EventMessageDecoder.Decode(new byte[] { 0x0C, 0x00 }.Concat(Ascii("[fianc")).Concat(new byte[] { 0x88, 0x69 }).Concat(Ascii("/x]")).ToArray());
+            Assert.Equal("fiancé", Assert.Single(EventMessageFormatter.FormatLines(pick, new SimpleMessageContext(new[] { 0 }))));
+            Assert.Equal("∞（", EventMessageDecoder.Decode(new byte[] { 0x81, 0x87, 0x81, 0x69 }).ToPlainText());
+        }
+
         [Fact]
         public void FormatLines_ItemTagForms()
         {
@@ -220,7 +270,7 @@ namespace Gordian.Engine.Tests.Events
             var keyItem = EventMessageDecoder.Decode(Ascii("Obtained key item: ").Concat(new byte[] { 0x7F, 0x80, 0x01 }).Concat(Tag(0x33, 0)).Concat(Ascii(".")).ToArray());
             Assert.Equal("Obtained key item: Traverser stone.", Assert.Single(EventMessageFormatter.FormatLines(keyItem, new SimpleMessageContext(new[] { 1 }, resolveName: Item))));
 
-            // {01 05 36} key item, {01 05 35} key item plural, {01 05 37} zone; the capital applies to the next substitution only.
+            // {01 05 36} key item (no article known here), {01 05 35} key item plural, {01 05 37} zone; the capital applies to the next substitution only.
             var raw = new byte[] { 0x7F, 0x80, 0x01 }.Concat(Tag(0x35, 0)).Concat(Ascii(" and ")).Concat(Tag(0x36, 0)).Concat(Ascii(" in "))
                 .Concat(Tag(0x37, 1)).ToArray();
             Assert.Equal("Traverser stones and traverser stone in Southern San d'Oria",

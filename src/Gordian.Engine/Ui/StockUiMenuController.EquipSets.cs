@@ -402,7 +402,7 @@ namespace Gordian.Engine.Ui
             try
             {
                 var result = await styleLock(number).ConfigureAwait(false);
-                if (string.IsNullOrEmpty(result.Message) || result.Kind == PlayerActionResultKind.CommandError) return;
+                if (string.IsNullOrEmpty(result.Message)) return;
                 if (result.Success) PostTinted(result.Message, StockUiFontColors.FixedColor(ChatLogChannel.System));
                 else ErrorPosted?.Invoke(result.Message);
             }

@@ -135,7 +135,8 @@ namespace Gordian.Engine.Actions
         /// <c>/lockstyleset</c>: without a set number retail sends C2S 0x053 mode Enable (as <c>/lockstyle on</c>); with one,
         /// mode Set with the set's sixteen slots in slot order (empty and "Remove piece" slots with item 0, which
         /// LandSandBoat shows as the worn item), and <c>echo</c> sets Flags bit 0 (XiPackets world/client/0x0053) and prints
-        /// "Appearance locked to equipment set 3.". An empty set is retail's command error (local LSB, 2026-12-21, #1480).
+        /// "Appearance locked to equipment set 3.". An empty set sends and prints nothing (see
+        /// <see cref="EquipsetAsync(string)"/>).
         /// </summary>
         public async Task<PlayerActionResult> LockstyleSetAsync(string args)
         {
@@ -157,7 +158,7 @@ namespace Gordian.Engine.Actions
             if (set.IsEmpty)
             {
                 GordianLog.Info(LogCategories.Lockstyle, $"Style lock to set {number} not sent: the set is empty.");
-                return PlayerActionResult.CommandError(ChatCommandResultKind.LockstyleSet);
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.LockstyleSet);
             }
             if (RefuseWhileStyleLockWaits(ChatCommandResultKind.LockstyleSet) is { } refused) return refused;
             var module = InventoryModule;
@@ -175,8 +176,9 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// <c>/equipset &lt;n&gt;</c>: equips set <paramref name="args"/> with C2S 0x051, one entry per slot holding an item or a
         /// "Remove piece" mark (index 0, which LandSandBoat's <c>EquipItem</c> takes as unequip). Each item is looked for where
-        /// the set recorded it, else anywhere it can be worn from. Items not found are left out without a line, and an empty set is
-        /// retail's command error (local LSB, 2026-12-20, #1480).
+        /// the set recorded it, else anywhere it can be worn from. Items not found are left out without a line, and an empty set
+        /// sends and prints nothing (retail on local LSB, 2026-12-22, #1480). Retail gives its command error for an empty set only
+        /// while the character has never opened that page of twenty in the set list; GordianXI has every set from the start.
         /// </summary>
         public async Task<PlayerActionResult> EquipsetAsync(string args)
         {
@@ -191,7 +193,11 @@ namespace Gordian.Engine.Actions
         {
             if (!EquipmentSetBook.IsValidNumber(number)) return PlayerActionResult.CommandError(ChatCommandResultKind.Equipset);
             var set = EquipmentSets.Get(number);
-            if (set.IsEmpty) return PlayerActionResult.CommandError(ChatCommandResultKind.Equipset);
+            if (set.IsEmpty)
+            {
+                GordianLog.Info(LogCategories.Equipset, $"/equipset {number} not sent: the set is empty.");
+                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Equipset);
+            }
             if (InventoryModule == null) return PlayerActionResult.Fail("Equipment sets are unavailable: no inventory module.", ChatCommandResultKind.Equipset);
             await SendEquipsetAsync(number).ConfigureAwait(false);
             return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.Equipset);

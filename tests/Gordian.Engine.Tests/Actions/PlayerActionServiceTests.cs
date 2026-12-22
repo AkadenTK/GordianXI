@@ -1016,10 +1016,10 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Empty(_sentChunks);
         }
 
-        /// <summary><c>/lockstyleset 3</c> with no equipment sets loaded sends nothing.</summary>
+        /// <summary><c>/lockstyleset 3</c> with no equipment sets loaded sends nothing (#1480).</summary>
         [Theory]
         [InlineData("/lockstyleset 3")]
-        public async Task ExecuteCommand_Lockstyle_UnsupportedArgumentsSendNothing(string input)
+        public async Task ExecuteCommand_Lockstyle_AnEmptySetSendsNothing(string input)
         {
             _actionService.InventoryModule = new InventoryPacketModule(new InventoryState(), _localPlayer, (mem, _) =>
             {
@@ -1029,7 +1029,7 @@ namespace Gordian.Engine.Tests.Actions
 
             var result = await _actionService.ExecuteCommandAsync(input);
 
-            Assert.Equal(PlayerActionResultKind.CommandError, result.Kind);
+            Assert.True(result.Success);
             Assert.Empty(_sentChunks);
         }
 

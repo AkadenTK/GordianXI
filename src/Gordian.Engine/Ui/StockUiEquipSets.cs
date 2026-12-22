@@ -159,15 +159,18 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The Use Current set: every slot's worn item (where it is now), and "Remove piece" for a slot with nothing worn, so using
-        /// the set takes off what is there (retail on local LSB, 2026-12-20, #1479).
+        /// the set takes off what is there (retail on local LSB, 2026-12-20, #1479). A worn item that has not arrived yet leaves its
+        /// slot out of the set, and the set stays as it is until the server has said what is worn.
         /// </summary>
         public static EquipmentSet FromWorn(EquipmentSet set, InventoryState? inventory)
         {
+            if (inventory is not { IsWornGearKnown: true }) return set;
             var pieces = new EquipmentSetPiece[EquipmentSet.SlotCount];
             for (int i = 0; i < EquipmentSet.SlotCount; i++)
             {
-                var worn = StockUiItems.EquippedItem(inventory, (EquipSlotId)i);
-                pieces[i] = worn != null ? EquipmentSetPiece.Item(worn.Container, worn.Slot, worn.ItemId) : EquipmentSetPiece.Remove;
+                var slot = (EquipSlotId)i;
+                pieces[i] = StockUiItems.EquippedItem(inventory, slot) is { } worn ? EquipmentSetPiece.Item(worn.Container, worn.Slot, worn.ItemId)
+                    : StockUiItems.IsNothingWorn(inventory, slot) ? EquipmentSetPiece.Remove : EquipmentSetPiece.Empty;
             }
             return set.WithPieces(pieces);
         }

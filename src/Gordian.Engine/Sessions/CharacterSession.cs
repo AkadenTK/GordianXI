@@ -370,6 +370,7 @@ namespace Gordian.Engine.Sessions
             Chat.CharacterId = () => CharacterId;
             Chat.Settings = () => ActionService.UiSettings;
             Chat.BattleSideOf = BattleSideOf;
+            Chat.MemberSideOf = MemberSideOf;
             Chat.CancelStatus = id => _ = ActionService.CancelBuffAsync(id);
             Chat.Log.Window1Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow1Types);
             Chat.Log.Window2Types = () => (uint)ActionService.UiSettings.GetValue(Ui.StockUiSettingKey.LogWindow2Types);
@@ -467,6 +468,7 @@ namespace Gordian.Engine.Sessions
             Events.Attach(NetworkManager.Progression, ProgressionModule, World, LocalPlayer, Chat, ActionService.Menus, () => CharacterName,
                 Party, index => _ = EntityModule.RequestEntityInfoAsync(index, sendNow: false));
             Locomotion.Events = Events;
+            NetworkManager.Progression.EventStarted += _ => ActionService.Menus.CloseForEvent();
             // Retail drops the target as any event ends (finished, cancelled or released by the server), whoever it was, and before
             // its C2S 0x05B, so one Confirm too many does not talk to the NPC again (local LSB, 2026-12-20, #1487).
             Events.EventEnded += (_, _) => ActionService.ClearTarget();
@@ -598,11 +600,11 @@ namespace Gordian.Engine.Sessions
             var treasureLog = new Ui.StockUiTreasure(id => ActionService.Menus.ItemLookup?.Invoke(id), ResolveEntityName, () => LocalPlayer.ServerId);
             Treasure.Found += found =>
             {
-                foreach (var line in treasureLog.FormatFoundRich(found)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
+                foreach (var line in treasureLog.FormatFoundRich(found)) Chat.Log.Add(Ui.StockUiTreasure.LineFor(line, DateTime.Now));
             };
             Treasure.Solved += solution =>
             {
-                foreach (var line in treasureLog.FormatSolutionRich(solution)) Chat.Log.Add(new Ui.ChatLogLine(Ui.ChatLogChannel.System, line, DateTime.Now));
+                foreach (var line in treasureLog.FormatSolutionRich(solution)) Chat.Log.Add(Ui.StockUiTreasure.LineFor(line, DateTime.Now));
             };
             // Synthesis results print to the message log as the retail client does, once the datagram that brought them has
             // been read: after the skill-up the server sends behind the result (#1255).
@@ -728,13 +730,8 @@ namespace Gordian.Engine.Sessions
             return World.TryGetByServerId(id, out var entity) && !string.IsNullOrEmpty(entity?.Name) ? entity.Name : null;
         }
 
-        /// <summary>
-        /// Who an entity is to the player for the Chat Filters' battle rows (<see cref="Ui.StockUiBattleFilter"/>): the party
-        /// list first, so a Trust is the party's, then a pet's owner, then a monster's claim. Read on the retail client
-        /// (local LSB, 2026-12-15/16, #1195): a pet is on its owner's side (you, party, alliance), but a stranger's pet is an
-        /// NPC; only your own claim makes a monster a foe, one claimed by your party or anyone else is an NPC too.
-        /// </summary>
-        internal Ui.BattleFilterSide BattleSideOf(uint id)
+        /// <summary>You, or a member of your party (a Trust too) or of the alliance's other parties; null for anyone else, pets included.</summary>
+        private Ui.BattleFilterSide? MemberSideOf(uint id)
         {
             uint me = LocalPlayer.ServerId;
             if (id == me || id == CharacterId) return Ui.BattleFilterSide.You;
@@ -744,6 +741,19 @@ namespace Gordian.Engine.Sessions
                 if (member.ServerId != id) continue;
                 return member.PartyNumber == Ui.PartyWindowOrder.OwnPartyNumber(members, me) ? Ui.BattleFilterSide.Party : Ui.BattleFilterSide.Alliance;
             }
+            return null;
+        }
+
+        /// <summary>
+        /// Who an entity is to the player for the Chat Filters' battle rows (<see cref="Ui.StockUiBattleFilter"/>): the party
+        /// list first, so a Trust is the party's, then a pet's owner, then a monster's claim. Read on the retail client
+        /// (local LSB, 2026-12-15/16, #1195): a pet is on its owner's side (you, party, alliance), but a stranger's pet is an
+        /// NPC; only your own claim makes a monster a foe, one claimed by your party or anyone else is an NPC too.
+        /// </summary>
+        internal Ui.BattleFilterSide BattleSideOf(uint id)
+        {
+            if (MemberSideOf(id) is { } member) return member;
+            uint me = LocalPlayer.ServerId;
             if (!World.TryGetByServerId(id, out var entity) || entity == null) return Ui.BattleFilterSide.Npc;
             if (entity.Type == EntityType.Player) return Ui.BattleFilterSide.Other;
             if (entity.OwnerTargetIndex != 0 && World.TryGetByTargetIndex(entity.OwnerTargetIndex, out var owner)
@@ -890,7 +900,10 @@ namespace Gordian.Engine.Sessions
             }, Ui.MogHouseExitMenu.VisibleRows) != null;
         }
 
-        /// <summary>The exit menu's area list: the chosen area is sent as its exit mode; Cancel goes back to the exit menu.</summary>
+        /// <summary>
+        /// The exit menu's area list: the chosen area is sent as its exit mode; Cancel goes back to the exit menu. An event that
+        /// closes the list brings nothing back (retail on local LSB, 2026-12-22, #1488).
+        /// </summary>
         private void OpenMogHouseAreaList(MogHouseExitBit exitBit)
         {
             var menus = ActionService.Menus;
@@ -901,8 +914,10 @@ namespace Gordian.Engine.Sessions
             {
                 if (World.MogHouseRoom == 0) return;
                 if (Ui.MogHouseExitMenu.AreaModeOf(answer, areaCount) is { } mode) _ = NetworkManager.RequestMogHouseExitAsync(exitBit, mode);
-                else OpenMogHouseExitMenu(exitBit, Ui.MogHouseExitMenu.SelectArea - 1);
-            }, Ui.MogHouseExitMenu.VisibleRows);
+            }, Ui.MogHouseExitMenu.VisibleRows, cancelled: () =>
+            {
+                if (World.MogHouseRoom != 0) OpenMogHouseExitMenu(exitBit, Ui.MogHouseExitMenu.SelectArea - 1);
+            });
         }
 
         public void Disconnect()

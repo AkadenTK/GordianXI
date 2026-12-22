@@ -466,6 +466,11 @@ namespace Gordian.Core.World
         }
 
         /// <summary>
+        /// Whether the server has said what is worn (S2C 0x04F or 0x050) since login; until then every slot only looks empty.
+        /// </summary>
+        public bool IsWornGearKnown { get; private set; }
+
+        /// <summary>
         /// When the item now in <paramref name="equipSlot"/> was put there (the client's clock), or <see cref="DateTime.MinValue"/>.
         /// An enchanted piece's Use is ready its use delay after this: LandSandBoat starts the delay when the item is equipped,
         /// at login too (<c>charutils::EquipItem</c>, <c>CItemUsable::setAssignTime</c>), and keeps it out of the item's ExtData.
@@ -490,6 +495,7 @@ namespace Gordian.Core.World
             {
                 if (_equippedGear[idx] != (container, slot)) _equippedAtUtc[idx] = now;
                 _equippedGear[idx] = (container, slot);
+                IsWornGearKnown = true;
             }
 
             EquipChanged?.Invoke(equipSlot, container, slot);
@@ -508,6 +514,7 @@ namespace Gordian.Core.World
                     cleared[i] = _equippedGear[i].Slot != 0xFF;
                     _equippedGear[i] = (ContainerId.Inventory, 0xFF);
                 }
+                IsWornGearKnown = true;
             }
 
             for (int i = 0; i < cleared.Length; i++)
