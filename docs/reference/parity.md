@@ -2,7 +2,7 @@
 
 > One row for every feature of the retail client a player can use: windows and menus, config settings, text commands, activities, events and the PlayOnline services. Each row has a GordianXI status and the issue behind any gap, so what is missing is found by listing retail rather than by running into it. Release rules: [release-targets.md](../release-targets.md). Packets and event opcodes have their own registries ([network/packets.md](../network/packets.md), [events/opcodes.md](../events/opcodes.md)); a row here names the ids and points at them rather than repeating them.
 
-**Status: first full pass 2026-12-13.** 306 rows: 159 done, 63 partial, 73 missing, 11 n/a (recounted 2026-12-19). Many `partial` activities run through the event VM with no doc, test or capture behind them; those say "unverified" and are listed under [Needs an in-game check](#needs-an-in-game-check).
+**Status: first full pass 2026-12-13.** 307 rows: 159 done, 63 partial, 74 missing, 11 n/a (recounted 2026-12-20). Many `partial` activities run through the event VM with no doc, test or capture behind them; those say "unverified" and are listed under [Needs an in-game check](#needs-an-in-game-check).
 
 ## Conventions
 
@@ -92,6 +92,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Current Time | done | | | | `StockUiMenuEntries.cs` (CurrentTime) |
 | Shut Down | done | | | | `StockUiMenuEntries.cs`; #270 |
 | Log Out | done | | | | `StockUiMenuEntries.cs` (LogOut) |
+| Lobby > Create Character: random name on the name step (keypad +, "Namingway") | missing | Beta | #1510 | The help bar names the key; the hint and the key are not built | character-lobby.md "Screens and input" |
 | Help bar "Help" caption; Network window (top right) | missing | Beta | #1143 | | issue |
 | Mog House moogle > Storage | done | | | | `StockUiMenuController.MogHouse.cs`; #93 |
 | Mog House moogle > Delivery Box | done | | | Receive and Send, and Send from a town's delivery NPCs | `StockUiMenuController.Delivery.cs`; stock-ui.md "Delivery Box"; #1153 |

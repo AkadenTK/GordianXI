@@ -245,6 +245,7 @@ namespace Gordian.App.Services
                 window.Closed += (_, _) =>
                 {
                     if (ReferenceEquals(_primaryWindow, window)) _primaryWindow = null;
+                    _primaryViewModel.Lobby?.CancelDeletion(); // the lobby stays open without its window (#1472)
                 };
                 TrackFocus(window, _primaryViewModel);
 

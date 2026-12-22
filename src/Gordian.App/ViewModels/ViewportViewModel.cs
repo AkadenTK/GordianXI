@@ -925,6 +925,7 @@ namespace Gordian.App.ViewModels
         private void SetCurrentLobby(Gordian.Engine.Ui.Lobby.LobbyController? lobby, bool parked)
         {
             bool changed = !ReferenceEquals(_lobby, lobby) || _lobbyParked != parked;
+            if (changed) _lobby?.CancelDeletion(); // no deletion counts down out of sight (#1472)
             _lobby = lobby;
             _lobbyParked = parked;
             if (!changed) return;
@@ -952,6 +953,7 @@ namespace Gordian.App.ViewModels
             private set
             {
                 if (_lobbyParked == value || (value && _lobby == null)) return;
+                if (value) _lobby?.CancelDeletion(); // no deletion counts down out of sight (#1472)
                 _lobbyParked = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(ShownLobby));

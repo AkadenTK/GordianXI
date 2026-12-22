@@ -547,16 +547,16 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Character creation: the step's window at the top left (labels from the in-game <c>windowps</c> set), the large
-        /// race caption (<c>race1</c>-<c>race8</c>) and, once chosen, the nation flag (<c>nation1</c>-<c>nation3</c>) at the
-        /// top right, the nation's title and description on the nation step, and the name / world fields with what is
-        /// typed and chosen.
+        /// race caption (<c>race1</c>-<c>race8</c>) at the top right, on the nation step the nation flag (<c>nation1</c>-
+        /// <c>nation3</c>) there instead with the nation's title and description, and the name / world fields with what is
+        /// typed and chosen. Under the register question the nation step shows only its flag, as in retail (#1470).
         /// </summary>
         private static void DrawCreation(StockUiRenderer renderer, UiResourceLibrary library, UiFont? font, LobbyController lobby, LobbyRect rect,
             long timestamp, bool cursor)
         {
             var creation = lobby.PreviewCreation;
             var step = lobby.CreationStep;
-            bool showFlag = lobby.HasChosenNation || step == LobbyCreationStep.Nation;
+            bool showFlag = step == LobbyCreationStep.Nation;
             if (!lobby.IsRenaming && !showFlag && library.TryGetMenu($"race{Math.Clamp((int)creation.Race, 1, 8)}", out var raceCaption))
             {
                 renderer.DrawMenu(raceCaption, Place(raceCaption, rect), includeButtons: false, border: false);
@@ -566,8 +566,9 @@ namespace Gordian.App.Graphics
                 renderer.DrawMenu(flag, Place(flag, rect), includeButtons: false, border: false);
             }
 
-            if (step <= LobbyCreationStep.Nation && lobby.CreationMenu is { } choices)
+            if (step is not (LobbyCreationStep.Name or LobbyCreationStep.World) && lobby.CreationMenu is { } choices)
             {
+                if (showFlag && lobby.Prompt != null) return;
                 DrawChoiceMenu(renderer, library, choices, rect, timestamp, cursor);
                 if (step == LobbyCreationStep.Nation && font != null) DrawNationText(renderer, font, lobby, creation.Nation, rect);
                 return;

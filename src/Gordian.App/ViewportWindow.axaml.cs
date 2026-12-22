@@ -166,6 +166,7 @@ namespace Gordian.App
                     foreach (var held in _symbolShortcutKeys.Values) held.State.SetKeyUp(held.Key);
                     _symbolShortcutKeys.Clear();
                     _imguiButtons = 0;
+                    _lobbyDeleteHeld = false;
                 };
             }
 
@@ -603,10 +604,12 @@ namespace Gordian.App
 
         /// <summary>
         /// The lobby's keys: the arrows and numeric keypad 8/2/4/6 move the cursor, Enter / keypad 5 confirm, Escape
-        /// cancels, Backspace deletes a letter of a name being typed. Every key is the lobby's while it is open.
+        /// cancels, Backspace deletes a letter of a name being typed, D held lets the deletion's Delete button answer
+        /// (#1472). Every key is the lobby's while it is open.
         /// </summary>
-        private static void HandleLobbyKey(Gordian.Engine.Ui.Lobby.LobbyController lobby, KeyEventArgs e)
+        private void HandleLobbyKey(Gordian.Engine.Ui.Lobby.LobbyController lobby, KeyEventArgs e)
         {
+            if (e.Key == Key.D) _lobbyDeleteHeld = true;
             Gordian.Engine.Ui.Lobby.LobbyInput? input = e.Key switch
             {
                 Key.Up or Key.NumPad8 => Gordian.Engine.Ui.Lobby.LobbyInput.Up,
@@ -621,9 +624,12 @@ namespace Gordian.App
             // Letter keys stay unhandled so their text input follows (the name step types it, OnGameTextInput); Avalonia
             // drops the WM_CHAR text input after a handled key press on Windows.
             if (input is not { } action) return;
-            lobby.HandleInput(action);
+            lobby.HandleInput(action, _lobbyDeleteHeld);
             e.Handled = true;
         }
+
+        /// <summary>Whether the D key is held (pressed while a lobby took the keyboard).</summary>
+        private bool _lobbyDeleteHeld;
 
         /// <summary>The mouse over the lobby: hovering a button moves the cursor there, a left press activates it, a right press cancels.</summary>
         private void LobbyPointer(Gordian.Engine.Ui.Lobby.LobbyController lobby, Point point, Avalonia.Input.MouseButton? pressed)
@@ -640,7 +646,7 @@ namespace Gordian.App
             {
                 // A click on the Config window's volume slider sets it to that place (#554).
                 if (StockUiLobby.SliderFractionAt(lobby, hit.Menu, hit.ButtonId, (float)point.X) is { } fraction) lobby.SetSlider(hit.Menu, hit.ButtonId, fraction);
-                else lobby.Activate(hit.Menu, hit.ButtonId);
+                else lobby.Activate(hit.Menu, hit.ButtonId, _lobbyDeleteHeld);
             }
             else if (pressed == null) lobby.PointAt(hit.Menu, hit.ButtonId);
         }
@@ -965,6 +971,7 @@ namespace Gordian.App
             // before an ImGui text field took the keyboard is not left down.
             ImGuiBridge?.Key(ImGuiKeyMap.FromAvalonia(e.Key), false);
             if (_symbolShortcutKeys.Remove(e.PhysicalKey, out var translated)) translated.State.SetKeyUp(translated.Key);
+            if (e.Key == Key.D) _lobbyDeleteHeld = false;
             if (ActiveLobby != null) return;
             var session = _viewModel?.ActiveTab?.Session;
             if (session == null) return;

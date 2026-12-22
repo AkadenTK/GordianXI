@@ -8,7 +8,7 @@ using Gordian.Core.Resources.Tables;
 
 namespace Gordian.Engine.Ui.Lobby
 {
-    /// <summary>The steps of character creation, in the order the lobby walks them.</summary>
+    /// <summary>The steps of character creation, in the order retail's lobby walks them (2026-12-20, #1470).</summary>
     public enum LobbyCreationStep
     {
         Race,
@@ -16,16 +16,18 @@ namespace Gordian.Engine.Ui.Lobby
         Hair,
         Size,
         Job,
-        Nation,
         Name,
         World,
+        Nation,
     }
 
     /// <summary>
     /// Character creation (#33) and the rename flow: race (<c>chmkrace</c>), face (<c>chmkface</c>), hair (<c>chmkhair</c>),
-    /// size (<c>chmksize</c>), job (<c>chmkjobs</c>), nation (<c>chmktown</c>), the name (<c>chmkname</c>) and the world
-    /// (<c>chmkserv</c> / <c>worldsel</c>), then "Register "Name" and begin play?" and the lobby's 0x22 / 0x21 requests,
-    /// after which the new character is selected and the game starts. The preview shows the choice under the cursor.
+    /// size (<c>chmksize</c>), job (<c>chmkjobs</c>), the name (<c>chmkname</c>), the world (<c>chmkserv</c> /
+    /// <c>worldsel</c>, then the lobby's name check 0x22) and the nation (<c>chmktown</c>), then "Register "Name" and begin
+    /// play?", the creation (0x21) and "Player data registered.", after which the new character is selected and the game
+    /// starts. The preview shows the choice under the cursor. Retail's Gold World Pass step between the world and the nation
+    /// is left out (private servers have none), so a name is checked on the world step.
     /// </summary>
     public sealed partial class LobbyController
     {
@@ -40,8 +42,10 @@ namespace Gordian.Engine.Ui.Lobby
 
         private LobbyCharacter? _freeSlot;
         private LobbyCharacter? _renaming;
-        private byte _race = 1, _face, _hair, _size = 1, _job = 1, _nation;
+        private byte _race = 1, _face, _hair, _size, _job = 1, _nation;
         private int _worldIndex;
+        private bool _created;
+        private string _keptName = string.Empty;
         private int _caret;
 
         public LobbyCreationStep CreationStep { get; private set; }
@@ -63,9 +67,6 @@ namespace Gordian.Engine.Ui.Lobby
 
         public bool IsRenaming => _renaming != null;
 
-        /// <summary>Whether the nation has been chosen (the flag shows from then on).</summary>
-        public bool HasChosenNation => Screen == LobbyScreen.Creation && CreationStep > LobbyCreationStep.Nation;
-
         /// <summary>The look being created, with the choice under the cursor applied (the live preview).</summary>
         public LobbyCharacterCreation PreviewCreation
         {
@@ -74,7 +75,7 @@ namespace Gordian.Engine.Ui.Lobby
                 lock (SyncRoot)
                 {
                     byte race = _race, face = _face, hair = _hair, size = _size, job = _job, nation = _nation;
-                    if (CreationMenu is { } menu && CreationStep <= LobbyCreationStep.Nation && IsCreationChoice(menu.SelectedButtonId))
+                    if (CreationMenu is { } menu && IsCreationChoice(menu.SelectedButtonId))
                     {
                         byte choice = (byte)menu.SelectedButtonId;
                         switch (CreationStep)
@@ -135,6 +136,10 @@ namespace Gordian.Engine.Ui.Lobby
             _ => 0,
         };
 
+        /// <summary>
+        /// Opens creation on the race step. As in retail, the choices and the name of a creation the player cancelled are
+        /// still there; only a finished creation starts the next one from the defaults.
+        /// </summary>
         private void StartCreation()
         {
             _freeSlot = null;
@@ -152,9 +157,13 @@ namespace Gordian.Engine.Ui.Lobby
                 return;
             }
             _renaming = null;
-            (_race, _face, _hair, _size, _job, _nation, _worldIndex) = (1, 0, 0, 1, 1, 0, 0);
-            NameText = string.Empty;
-            _caret = 0;
+            if (_created)
+            {
+                _created = false;
+                (_race, _face, _hair, _size, _job, _nation, _worldIndex) = (1, 0, 0, 0, 1, 0, 0);
+                NameText = string.Empty;
+            }
+            _caret = NameText.Length;
             ChosenWorld = null;
             Screen = LobbyScreen.Creation;
             GoToStep(LobbyCreationStep.Race);
@@ -166,6 +175,7 @@ namespace Gordian.Engine.Ui.Lobby
             {
                 _renaming = character;
                 _freeSlot = null;
+                _keptName = NameText;
                 NameText = string.Empty;
                 _caret = 0;
                 Screen = LobbyScreen.Creation;
@@ -183,16 +193,17 @@ namespace Gordian.Engine.Ui.Lobby
             UpdateHelp();
         }
 
-        private int CreationHelpLine() => CreationStep switch
+        private string CreationHelp() => CreationStep switch
         {
-            LobbyCreationStep.Race => LobbyTextTables.HelpChooseRace,
-            LobbyCreationStep.Face => LobbyTextTables.HelpChooseFace,
-            LobbyCreationStep.Hair => LobbyTextTables.HelpChooseHair,
-            LobbyCreationStep.Size => LobbyTextTables.HelpChooseSize,
-            LobbyCreationStep.Job => LobbyTextTables.HelpChooseJob,
-            LobbyCreationStep.Nation => LobbyTextTables.HelpChooseNation,
-            LobbyCreationStep.World => LobbyTextTables.HelpWorldPass,
-            _ => -1,
+            LobbyCreationStep.Race => Status(LobbyTextTables.HelpChooseRace),
+            LobbyCreationStep.Face => Status(LobbyTextTables.HelpChooseFace),
+            LobbyCreationStep.Hair => Status(LobbyTextTables.HelpChooseHair),
+            LobbyCreationStep.Size => Status(LobbyTextTables.HelpChooseSize),
+            LobbyCreationStep.Job => Status(LobbyTextTables.HelpChooseJob),
+            LobbyCreationStep.Name => _text?.Notice(LobbyTextTables.HelpEnterName) ?? string.Empty,
+            LobbyCreationStep.World => _text?.Config(LobbyTextTables.HelpChooseWorld) ?? string.Empty,
+            LobbyCreationStep.Nation => Status(LobbyTextTables.HelpChooseNation),
+            _ => string.Empty,
         };
 
         private void HandleCreation(LobbyInput input)
@@ -226,8 +237,9 @@ namespace Gordian.Engine.Ui.Lobby
                     CommitChoice();
                     break;
                 case LobbyInput.Cancel:
+                    // Retail's nation step goes back to the race step, the choices kept (#1470).
                     if (CreationStep == LobbyCreationStep.Race) LeaveCreation();
-                    else GoToStep(CreationStep - 1);
+                    else GoToStep(CreationStep == LobbyCreationStep.Nation ? LobbyCreationStep.Race : CreationStep - 1);
                     break;
             }
         }
@@ -244,7 +256,10 @@ namespace Gordian.Engine.Ui.Lobby
                 case LobbyCreationStep.Hair: _hair = (byte)(choice - 1); break;
                 case LobbyCreationStep.Size: _size = (byte)(choice - 1); break;
                 case LobbyCreationStep.Job: _job = choice; break;
-                case LobbyCreationStep.Nation: _nation = (byte)(choice - 1); break;
+                case LobbyCreationStep.Nation:
+                    _nation = (byte)(choice - 1);
+                    AskToRegister();
+                    return;
             }
             GoToStep(CreationStep + 1);
         }
@@ -255,6 +270,7 @@ namespace Gordian.Engine.Ui.Lobby
             if (_renaming != null)
             {
                 _renaming = null;
+                NameText = _keptName;
                 Screen = LobbyScreen.CharacterList;
             }
             else
@@ -308,7 +324,7 @@ namespace Gordian.Engine.Ui.Lobby
                     break;
                 case LobbyInput.Cancel:
                     if (_renaming != null) LeaveCreation();
-                    else GoToStep(LobbyCreationStep.Nation);
+                    else GoToStep(LobbyCreationStep.Job);
                     break;
                 case LobbyInput.Confirm:
                     ConfirmName();
@@ -365,13 +381,13 @@ namespace Gordian.Engine.Ui.Lobby
                     if (!IsCreationChoice(menu.SelectedButtonId)) break;
                     _worldIndex = menu.SelectedButtonId - 1;
                     ChosenWorld = Worlds[_worldIndex];
-                    CheckNameAndAsk();
+                    CheckName();
                     break;
             }
         }
 
-        /// <summary>The name and world check (0x22), then "Register "Name" and begin play?".</summary>
-        private void CheckNameAndAsk()
+        /// <summary>The name and world check (0x22), then the nation step; a refused name goes back to the name step.</summary>
+        private void CheckName()
         {
             var slot = _freeSlot!;
             string name = NameText, world = ChosenWorld?.Name ?? string.Empty;
@@ -380,22 +396,30 @@ namespace Gordian.Engine.Ui.Lobby
                 await _backend.CheckNameAsync(slot, name, world, ct).ConfigureAwait(false);
                 lock (SyncRoot)
                 {
-                    // IsBusy is cleared by RunRequest once the question is up (#514): cleared here first, a reader outside the lock
-                    // could see the request done while the window still showed the status line, or nothing if this threw.
-                    var lines = new List<string>();
-                    string first = Status(LobbyTextTables.RegisterAndBeginLine1);
-                    lines.Add(first.Length > 0 ? first.Replace("%s", name, StringComparison.Ordinal) : $"Register \"{name}\"");
-                    string second = Status(LobbyTextTables.RegisterAndBeginLine2);
-                    if (second.Length > 0) lines.Add(second);
-                    ShowChoice(YesNoPromptMenu, lines, PromptFirstButton, yes =>
-                    {
-                        if (yes) Create();
-                    });
+                    // IsBusy is cleared by RunRequest once the step is up (#514): cleared here first, a reader outside the lock
+                    // could see the request done while the window still showed the status line.
+                    GoToStep(LobbyCreationStep.Nation);
                     Touch();
                 }
             }, onError: () => GoToStep(LobbyCreationStep.Name));
         }
 
+        /// <summary>"Register "Name" and begin play?" over the nation step: No, where the cursor starts, goes back to the step.</summary>
+        private void AskToRegister()
+        {
+            var lines = new List<string> { MenuNoticeTable.Printf(Status(LobbyTextTables.RegisterAndBeginLine1), "Register \"%s\"", NameText) };
+            string second = Status(LobbyTextTables.RegisterAndBeginLine2);
+            if (second.Length > 0) lines.Add(second);
+            ShowChoice(YesNoPromptMenu, lines, yes =>
+            {
+                if (yes) Create();
+            });
+        }
+
+        /// <summary>
+        /// Creates the character (0x21) and says "Player data registered."; its OK starts the game with the character. A
+        /// refusal (the name taken since its check) goes back to the name, the choices kept.
+        /// </summary>
         private void Create()
         {
             var slot = _freeSlot!;
@@ -405,10 +429,22 @@ namespace Gordian.Engine.Ui.Lobby
                 await _backend.CreateCharacterAsync(slot, creation, ct).ConfigureAwait(false);
                 var created = _backend.Characters.FirstOrDefault(c => !c.IsEmpty && string.Equals(c.Name, creation.Name, StringComparison.OrdinalIgnoreCase))
                     ?? throw new LobbyRequestException("character creation", 0, $"The new character '{creation.Name}' is not in the refreshed list.");
-                SetStatus(Status(LobbyTextTables.NotifyingLobbyOfChoice));
-                var ticket = await _backend.SelectCharacterAsync(created, ct).ConfigureAwait(false);
-                Enter(ticket);
-            });
+                lock (SyncRoot)
+                {
+                    _created = true;
+                    string registered = Status(LobbyTextTables.PlayerDataRegistered);
+                    ShowMessage(new[] { registered.Length > 0 ? registered : $"\"{creation.Name}\" was created." }, () => Select(created, onError: ShowCreated));
+                    Touch();
+                }
+            }, onError: () => GoToStep(LobbyCreationStep.Name));
+
+            // The character exists but could not enter the game: creation is over, so it is on the character list. Should the
+            // list have come back empty, OpenList does nothing and the title menu is up.
+            void ShowCreated()
+            {
+                LeaveCreation();
+                OpenList(deleting: false);
+            }
         }
 
         private static IReadOnlyList<string> SplitLines(string text) =>
