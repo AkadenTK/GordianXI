@@ -910,8 +910,8 @@ namespace Gordian.Core.World
         }
 
         /// <summary>
-        /// The objectives S2C 0x111 lists, in its slot order (the order the Records of Eminence Current list shows them; LSB
-        /// shifts the later ones up when one is removed): slots 0-29 the objectives taken, slot 63 the time-limited one LSB
+        /// The objectives S2C 0x111 lists, in its slot order (the Records of Eminence Current list shows them so, after the
+        /// time-limited one; LSB shifts the later ones up when one is removed): slots 0-29 the objectives taken, slot 63 the time-limited one LSB
         /// sends (#493). Empty slots are left out.
         /// </summary>
         public IReadOnlyList<(int Slot, ushort ObjectiveId, uint Progress)> GetRoeSlots()
