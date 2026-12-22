@@ -58,9 +58,9 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// How long after a style lock change the client refuses the next one: <c>/lockstyle on</c> and <c>off</c>, <c>/lockstyleset</c>
-        /// the Equipment Sets' Style Lock and Config's (Misc. 3) share it, <c>/lockstyle</c> alone is free. PROVISIONAL: retail on local LSB,
-        /// 2026-12-21 (#1480), took the next one 8.8, 9.0 and 9.7 s after the last and refused others up to about 9.5 s after.
+        /// How long after a style lock change the client refuses the next one: <c>/lockstyle on</c> and <c>off</c>,
+        /// <c>/lockstyleset</c>, the Equipment Sets' Style Lock and Config's (Misc. 3) share it, <c>/lockstyle</c> alone is free.
+        /// PROVISIONAL: retail on local LSB, 2026-12-21 (#1480), took the next one 8.8, 9.0 and 9.7 s after the last and refused others up to about 9.5 s after.
         /// </summary>
         internal static readonly TimeSpan StyleLockWait = TimeSpan.FromSeconds(9);
 
