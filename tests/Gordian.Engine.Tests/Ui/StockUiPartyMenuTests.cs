@@ -11,10 +11,10 @@ using Xunit;
 
 namespace Gordian.Engine.Tests.Ui
 {
-    /// <summary>The main menu's Party entry (#397): which of the three DAT lists opens, what is greyed and Disband.</summary>
+    /// <summary>The main menu's Party entry (#397): which of the four DAT lists opens, what is greyed and Disband.</summary>
     public class StockUiPartyMenuTests
     {
-        private static UiMenuDefinition List(string name, short x, short y, UiAnchor anchor, params int[] buttonIds)
+        internal static UiMenuDefinition List(string name, short x, short y, UiAnchor anchor, params int[] buttonIds)
         {
             var buttons = new List<UiMenuButton>();
             for (int i = 0; i < buttonIds.Length; i++)
@@ -45,6 +45,7 @@ namespace Gordian.Engine.Tests.Ui
                 List(StockUiParty.NotInPartyMenu, 384, 48, UiAnchor.TopRight, 1, 2, 5, 6, 3, 4, 7),
                 List(StockUiParty.MemberMenu, 384, 48, UiAnchor.TopRight, 1, 6, 7, 4, 5, 2, 3),
                 List(StockUiParty.LeaderMenu, 384, 48, UiAnchor.TopRight, 1, 2, 11, 12, 3, 4, 9, 10, 5, 6, 7, 8),
+                List(StockUiParty.AlliedLeaderMenu, 384, 48, UiAnchor.TopRight, 1, 2, 11, 12, 3, 4, 9, 10, 5, 6, 7, 8),
             });
             return new StockUiMenuController { Library = library, PartyContext = () => party };
         }
@@ -57,12 +58,15 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Theory]
-        [InlineData(false, false, StockUiParty.NotInPartyMenu)]
-        [InlineData(true, false, StockUiParty.MemberMenu)]
-        [InlineData(true, true, StockUiParty.LeaderMenu)]
-        public void Party_OpensTheListForTheCharactersState(bool inParty, bool leader, string expected)
+        [InlineData(false, false, false, false, StockUiParty.NotInPartyMenu)]
+        [InlineData(true, false, false, false, StockUiParty.MemberMenu)]
+        [InlineData(true, false, true, false, StockUiParty.MemberMenu)]
+        [InlineData(true, true, false, false, StockUiParty.LeaderMenu)]
+        [InlineData(true, true, true, true, StockUiParty.LeaderMenu)]
+        [InlineData(true, true, true, false, StockUiParty.AlliedLeaderMenu)] // #1469
+        public void Party_OpensTheListForTheCharactersState(bool inParty, bool leader, bool alliance, bool allianceLeader, string expected)
         {
-            var menus = Controller(new StockUiPartyContext(inParty, leader, inParty ? 2 : 0, false));
+            var menus = Controller(new StockUiPartyContext(inParty, leader, inParty ? 2 : 0, alliance, IsAllianceLeader: allianceLeader));
 
             Assert.Equal(expected, OpenParty(menus).Name);
         }
@@ -93,19 +97,34 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(alone.IsGreyed(StockUiParty.LeaderDisbandButton));
 
             var grouped = OpenParty(Controller(new StockUiPartyContext(true, true, 2, false)));
-            Assert.False(grouped.IsGreyed(StockUiParty.AllianceButton));
             Assert.False(grouped.IsGreyed(StockUiParty.ChangeLeaderButton));
+            Assert.False(alone.IsGreyed(StockUiParty.LevelSyncButton)); // retail leaves it lit (2026-12-20)
+        }
 
-            // Alliance opens Form / Dissolve, so an alliance keeps it to dissolve.
-            var allied = OpenParty(Controller(new StockUiPartyContext(true, true, 2, true)));
-            Assert.False(allied.IsGreyed(StockUiParty.AllianceButton));
-            Assert.True(alone.IsGreyed(StockUiParty.LevelSyncButton));
+        /// <summary>#1469, the retail client role by role: the greyed entries of the two leader lists and of Alliance's list.</summary>
+        [Theory]
+        // Leading a party with no alliance: Alliance needs a player targeted.
+        [InlineData(StockUiParty.LeaderMenu, false, false, false, StockUiParty.AllianceButton)]
+        [InlineData(StockUiParty.LeaderMenu, false, false, true)]
+        [InlineData(StockUiParty.AllianceMenu, false, false, true, StockUiParty.AllianceDissolveButton)]
+        // Leading the alliance: no Disband, and Form needs the target too.
+        [InlineData(StockUiParty.LeaderMenu, true, true, false, StockUiParty.LeaderDisbandButton)]
+        [InlineData(StockUiParty.AllianceMenu, true, true, false, StockUiParty.AllianceFormButton)]
+        [InlineData(StockUiParty.AllianceMenu, true, true, true)]
+        // Leading a party in someone else's alliance, then after its Dissolve with the list still open.
+        [InlineData(StockUiParty.AlliedLeaderMenu, true, false, false, StockUiParty.LeaderDisbandButton)]
+        [InlineData(StockUiParty.AlliedLeaderMenu, false, false, false, StockUiParty.AlliedDissolveButton)]
+        public void LeaderLists_GreyWhatRetailGreys(string menu, bool alliance, bool allianceLeader, bool playerTargeted, params int[] expected)
+        {
+            var greyed = StockUiParty.GreyedButtons(menu, new StockUiPartyContext(true, true, 2, alliance, IsAllianceLeader: allianceLeader, PlayerTargeted: playerTargeted));
+
+            Assert.Equal(expected, (greyed ?? new HashSet<int>()).OrderBy(id => id));
         }
 
         [Fact]
         public void EveryPartyButtonHasAnEntry()
         {
-            foreach (var (menu, count) in new[] { (StockUiParty.NotInPartyMenu, 7), (StockUiParty.SeekingMenu, 6), (StockUiParty.MemberMenu, 7), (StockUiParty.LeaderMenu, 12) })
+            foreach (var (menu, count) in new[] { (StockUiParty.NotInPartyMenu, 7), (StockUiParty.SeekingMenu, 6), (StockUiParty.MemberMenu, 7), (StockUiParty.LeaderMenu, 12), (StockUiParty.AlliedLeaderMenu, 12) })
             {
                 int found = Enumerable.Range(1, 12).Count(id => StockUiMenuEntries.TryGet(menu, id, out _));
                 Assert.Equal(count, found);
@@ -136,10 +155,34 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(menus.IsOpen);
         }
 
+        /// <summary>#1469: Confirm on a greyed row does nothing and prints nothing, as in retail.</summary>
+        [Fact]
+        public void GreyedRow_IsSilent()
+        {
+            var menus = Controller(new StockUiPartyContext(true, true, 1, true, IsAllianceLeader: true));
+            var notices = new List<string>();
+            menus.NoticePosted += notices.Add;
+            menus.PartyDisbandRequested = _ => throw new System.InvalidOperationException("Disband ran while greyed.");
+            var list = OpenParty(menus);
+            while (list.SelectedButtonId != StockUiParty.LeaderDisbandButton) menus.Move(InputAction.MenuDown);
+            menus.Activate();
+
+            Assert.Empty(notices);
+            Assert.Same(list, menus.Top);
+        }
+
+        [Fact]
+        public void FindMember_HasTheSearchHelpLine()
+        {
+            var list = OpenParty(Controller(new StockUiPartyContext(true, true, 1, false)));
+            Assert.Equal(StockUiParty.FindMemberHelp, StockUiMenuHelpBar.HelpIdOf(list)); // the cursor opens on it
+        }
+
         [Fact]
         public void PartyTitles_NameTheHelpBar()
         {
             Assert.Equal("Party Leader", StockUiParty.TitleOf(StockUiParty.LeaderMenu));
+            Assert.Equal("Party Leader", StockUiParty.TitleOf(StockUiParty.AlliedLeaderMenu));
             Assert.Equal("Party", StockUiParty.TitleOf(StockUiParty.MemberMenu));
             Assert.Equal("Party", StockUiParty.TitleOf(StockUiParty.NotInPartyMenu));
             Assert.Null(StockUiParty.TitleOf(StockUiMenuEntries.MainMenu));

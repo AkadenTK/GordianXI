@@ -4114,12 +4114,11 @@ namespace Gordian.Engine.Actions
                     return PlayerActionResult.Ok(string.Empty, cmd.Kind);
 
                 case ChatCommandResultKind.PartyKick:
-                    if (cmd.TargetServerId != 0)
-                    {
-                        await _partyModule.KickMemberAsync(cmd.TargetServerId, cmd.TargetIndex, cmd.TargetName).ConfigureAwait(false);
-                        return PlayerActionResult.Ok(string.Empty, cmd.Kind); // retail prints nothing (#1425)
-                    }
-                    return PlayerActionResult.Warn($"Member '{cmd.TargetName}' not found in party.", cmd.Kind);
+                    // By name, so a member in another zone goes too; retail prints nothing (#1425).
+                    string kicked = NameOrTokenName(cmd.TargetName);
+                    if (kicked.Length == 0 || ChatCommandRouter.IsTargetToken(kicked)) return PlayerActionResult.Warn(string.Empty, cmd.Kind);
+                    await _partyModule.KickMemberAsync(kicked).ConfigureAwait(false);
+                    return PlayerActionResult.Ok(string.Empty, cmd.Kind);
 
                 // Server Command Passthrough (!pos, !zone, etc.)
                 case ChatCommandResultKind.ServerCommand:

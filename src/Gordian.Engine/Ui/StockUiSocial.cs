@@ -166,6 +166,9 @@ namespace Gordian.Engine.Ui
         /// <summary>Breaks the alliance up (as <c>/acmd breakup</c>).</summary>
         AllianceDissolve,
 
+        /// <summary>Takes the party out of the alliance (as <c>/acmd leave</c>).</summary>
+        AllianceLeave,
+
         /// <summary>Invites the person to the party (as <c>/pcmd add</c>).</summary>
         Invite,
 

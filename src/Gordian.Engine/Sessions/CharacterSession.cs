@@ -426,9 +426,15 @@ namespace Gordian.Engine.Sessions
             {
                 var members = Party.Members;
                 uint self = LocalPlayer.ServerId;
-                return new Gordian.Engine.Ui.StockUiPartyContext(members.Count > 0, Party.IsLeaderOf(self), members.Count(m => m.ServerId != self), members.Any(m => m.PartyNumber != 0),
-                    ActionService.ConfigModule?.State.IsSet(PlayerConfigFlags.Invite) == true, members.Any(m => m.ServerId == self && m.IsAllianceLeader));
+                return new Gordian.Engine.Ui.StockUiPartyContext(members.Count > 0, Party.IsLeaderOf(self), Gordian.Engine.Ui.PartyWindowOrder.OwnParty(members, self).Count(m => m.ServerId != self), members.Any(m => m.PartyNumber != 0 || m.IsAllianceLeader),
+                    ActionService.ConfigModule?.State.IsSet(PlayerConfigFlags.Invite) == true, members.Any(m => m.ServerId == self && m.IsAllianceLeader),
+                    ActionService.CurrentTarget is { Type: EntityType.Player });
             };
+            Party.MemberJoined += _ => ActionService.Menus.RefreshPartyMenus();
+            Party.MemberUpdated += _ => ActionService.Menus.RefreshPartyMenus();
+            Party.MemberLeft += _ => ActionService.Menus.RefreshPartyMenus();
+            Party.PartyDisbanded += ActionService.Menus.RefreshPartyMenus;
+            ActionService.TargetChanged += _ => ActionService.Menus.RefreshPartyMenus();
             ActionService.Menus.PartyDisbandRequested = leader => ActionService.DisbandOrLeavePartyAsync(leader);
             // The rest of the Party menu, Search, Linkshell and Communication (#489, #490).
             ActionService.Menus.Social = new Gordian.Engine.Ui.StockUiSocialActions(ActionService, Party, PartyModule, ChatModule,

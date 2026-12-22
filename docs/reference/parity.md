@@ -56,7 +56,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Abilities > Mount | partial | Beta | #1249 | Mount list stays open; own log lines | `StockUiMenuController.Mounts.cs`; #87 |
 | Party (not in party: Seek Party, Find Member, Request, View Request, Autogroup, Languages) | done | | | LSB ignores party requests (C2S 0x11C) | stock-ui.md "Party menu entries"; #489 |
 | Party > Alarm Type | partial | Beta | #1291 | Stored and marked; no sound plays on invite | stock-ui.md "Party menu entries" Alarm Type |
-| Party (member / leader: Member List, Distribution, Chg. Leader, Rmv. Member, Disband, Level Sync, Alliance Form / Dissolve) | done | | | Seek/Autogroup print extra lines (#1233, 1.0) | `StockUiMenuController.Party.cs`; #489, #397, #1077 |
+| Party (member / leader: Member List, Distribution, Chg. Leader, Rmv. Member, Disband, Level Sync, Alliance Form / Dissolve, the other party's Dissolve) | done | | | | `StockUiMenuController.Party.cs`; #489, #397, #1077, #1469 |
 | Party > Focus | partial | Beta | #1291 | Only toggles and prints; what focus targeting does is not built | stock-ui.md "Party menu entries" Focus (PROVISIONAL) |
 | Party > Rearrange | missing | Beta | #1291 | "not available yet"; party keeps server order | `StockUiMenuEntries.cs` (Rearrange NotAvailable) |
 | Trade (main menu) and trade windows | done | | | | stock-ui.md "Trade windows"; #486 |
