@@ -25,8 +25,8 @@ namespace Gordian.Engine.Ui
         /// </summary>
         SkillUp,
         /// <summary>
-        /// Experience, limit points, levels and gil (565, #1467): the Basic system messages row, retail's pale yellow (255, 255, 217-231) over
-        /// the log, the row's (255, 255, 160) plus the backdrop (local LSB, #849).
+        /// Experience, limit points, levels and gil (565, #1467): the Basic system messages row, retail's pale yellow (255,
+        /// 255, 217-231) over the log, the row's (255, 255, 160) plus the backdrop (local LSB, #849).
         /// </summary>
         Experience,
         /// <summary>A monster check's result (<c>/check</c>): white in retail's log (local LSB, 2026-12-10, #1016).</summary>
@@ -43,12 +43,13 @@ namespace Gordian.Engine.Ui
         Ability,
         /// <summary>
         /// A status effect coming or going on its own (S2C 0x029, not an action's line): battle messages 204 ("X is no longer
-        /// poisoned."), 205 (the text of 280, sent for item effects such as the Haste Belt's, #1459), 206 ("X's Double-Up Chance
-        /// effect wears off.") and 280 ("X gains the effect of Haste.", as LandSandBoat sends a GM's <c>!addeffect</c>). White in
-        /// retail's log on yourself and a party member alike (local LSB, 2026-12-19, #1422: (255, 255, 255) peaks on retail, (255, 255, 89-115) here before; Haste, poison, paralysis and Double-Up
-        /// Chance). PROVISIONAL for a monster's: LandSandBoat sends its wear-off only to the one who applied the effect, and
-        /// retail's line was not measured. As for <see cref="Ability"/>, which white row and Log page type retail files them
-        /// under is not checked, so they keep the Standard battle messages type.
+        /// poisoned."), 205 (the text of 280, sent for item effects such as the Haste Belt's, #1459), 206 ("X's Double-Up
+        /// Chance effect wears off.") and 280 ("X gains the effect of Haste.", as LandSandBoat sends a GM's
+        /// <c>!addeffect</c>). White in retail's log on yourself and a party member alike (local LSB, 2026-12-19, #1422: (255,
+        /// 255, 255) peaks on retail, (255, 255, 89-115) here before; Haste, poison, paralysis and Double-Up Chance).
+        /// PROVISIONAL for a monster's: LandSandBoat sends its wear-off only to the one who applied the effect, and retail's
+        /// line was not measured. As for <see cref="Ability"/>, which white row and Log page type retail files them under is
+        /// not checked, so they keep the Standard battle messages type.
         /// </summary>
         StatusChange,
         /// <summary>
@@ -160,16 +161,16 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>
-        /// A defeat line's colour (battle messages 6, 20 and 97), or null for white. The first that fits: you fell, pink; you did
-        /// it, yellow; someone in your party did it, dim yellow; someone in your party fell, red; else white. "Your party" takes
-        /// in its Trusts but no pets: a pet's lines are white, your own avatar's too. A KO with no killer has the fallen character as its actor, so a party member's is dim yellow.
+        /// A defeat line's colour (battle messages 6, 20 and 97), or null for white. The first that fits: you fell, pink; you
+        /// did it, yellow; someone in your party did it, dim yellow; someone in your party fell, red; else white. "Your party"
+        /// takes in its Trusts but no pets: a pet's lines are white, your own avatar's too. A KO with no killer has the fallen
+        /// character as its actor, so a party member's is dim yellow.
         /// <para>
-        /// Retail on local LSB (2026-12-21, #1467, West Ronfaure): each pair sent as made-up messages between the player, a party
-        /// member, a Trust, an avatar, a player outside the party and a monster, and real kills and KOs, with the Font Colors rows set to
-        /// distinct colours. None of these lines moved with a row, and each matches the fixed colour of a <c>1F c</c> code
-        /// (<see cref="StockUiTextColors"/>). <b>Differs from #1016 and #1218</b>, which read a party member's kill as the Effects
-        /// others resist row and their KO as white. PROVISIONAL for the alliance's other parties: only their kill was compared
-        /// (the same dim yellow, #1467).
+        /// Retail on local LSB (2026-12-21, #1467, West Ronfaure): each pair sent as made-up messages between the player, a
+        /// party member, a Trust, an avatar, a player outside the party and a monster, and real kills and KOs, with the Font
+        /// Colors rows set to distinct colours. None of these lines moved with a row, and each matches the fixed colour of a
+        /// <c>1F c</c> code (<see cref="StockUiTextColors"/>). PROVISIONAL for the alliance's other parties: only their kill
+        /// was compared (the same dim yellow, #1467).
         /// </para>
         /// </summary>
         public static UiColor? DefeatTint(BattleFilterSide actor, BattleFilterSide target)
