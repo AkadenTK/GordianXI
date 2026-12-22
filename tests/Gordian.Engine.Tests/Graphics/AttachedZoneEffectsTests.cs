@@ -198,7 +198,7 @@ namespace Gordian.Engine.Tests.Graphics
         {
             for (int i = 0; i < frames; i++)
             {
-                player.Update(1f, (t, door) => emitters.Get(t, door, out _), null);
+                player.Update(1f, (t, door) => emitters.Get(t, door), null);
                 foreach (var e in emitters.All.ToList()) e.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
             }
         }
@@ -214,27 +214,52 @@ namespace Gordian.Engine.Tests.Graphics
             {
                 trigger.Observe("_0g8", 8, open: false, player);
                 RunDoors(player, emitters, 3);
-                Assert.Empty(emitters.Get(ring, 8, out _).Particles);
+                Assert.Empty(emitters.Get(ring, 8).Particles);
             }
             trigger.Observe("_0g8", 8, open: true, player);
             RunDoors(player, emitters, 200);
-            Assert.NotEmpty(emitters.Get(ring, 8, out _).Particles);
+            Assert.NotEmpty(emitters.Get(ring, 8).Particles);
             Assert.Equal(1, player.RunningCount);
 
             // The first door, whose directory holds the ring, comes into view closed: its ki0s kills its own only.
             trigger.Observe("_0g1", 1, open: false, player);
             RunDoors(player, emitters, 200);
-            Assert.NotEmpty(emitters.Get(ring, 8, out _).Particles);
-            Assert.Empty(emitters.Get(ring, 1, out _).Particles);
+            Assert.NotEmpty(emitters.Get(ring, 8).Particles);
+            Assert.Empty(emitters.Get(ring, 1).Particles);
             Assert.Equal(1, player.RunningCount);
 
             // Closing stops the auto-running ring; its last particles live out their 100 frames.
             trigger.Observe("_0g8", 8, open: false, player);
             RunDoors(player, emitters, 10);
-            Assert.NotEmpty(emitters.Get(ring, 8, out _).Particles);
+            Assert.NotEmpty(emitters.Get(ring, 8).Particles);
             RunDoors(player, emitters, 100);
-            Assert.Empty(emitters.Get(ring, 8, out _).Particles);
+            Assert.Empty(emitters.Get(ring, 8).Particles);
             Assert.Equal(0, player.RunningCount);
+        }
+
+        /// <summary>A door generator's child (zones 63, 258, 259, 262, 265) is that door's own too, and is handed to the renderer to bind and advance.</summary>
+        [Fact]
+        public void DoorEmitters_HandOverEachDoorsChildren_WithTheirParent()
+        {
+            var parent = Generator("prnt", 100);
+            var child = Generator("chld", 100);
+            parent.Children["chld"] = child;
+            child.Children["prnt"] = parent; // a cycle ends
+            var made = new List<(ZoneEmitterTemplate, ZoneParticleEmitter)>();
+            var emitters = new DoorEmitters((template, emitter) => made.Add((template, emitter)));
+
+            var first = emitters.Get(parent, 1);
+            Assert.Equal(new[] { (parent, first), (child, emitters.Get(child, 1)) }, made);
+            Assert.Same(emitters.Get(child, 1), first.ChildResolver!(child));
+            Assert.NotSame(emitters.Get(child, 1), emitters.Get(child, 2));
+            Assert.Equal(4, made.Count);
+            Assert.Equal(2, emitters.Of(child).Count);
+
+            // Being made as a child does not count as the child's own start.
+            Assert.True(emitters.FirstAutoStart(child, 1));
+            Assert.False(emitters.FirstAutoStart(child, 1));
+            emitters.Clear();
+            Assert.True(emitters.FirstAutoStart(child, 1));
         }
 
         [Fact]

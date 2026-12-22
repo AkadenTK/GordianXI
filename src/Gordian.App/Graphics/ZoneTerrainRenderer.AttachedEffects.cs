@@ -54,10 +54,8 @@ namespace Gordian.App.Graphics
         private ZoneParticleEmitter? ResolveRoutineEmitter(ZoneEmitterTemplate template, uint doorServerId)
         {
             if (!_emittersByTemplate.TryGetValue(template, out var shared)) return null;
-            if (doorServerId == 0 || !_attachedLayers.TryGetValue(shared, out var layer)) return shared;
-            var own = _doorEmitters.Get(template, doorServerId, out bool created);
-            if (created) _attachedLayers[own] = layer;
-            return own;
+            if (doorServerId == 0 || !_attachedLayers.ContainsKey(shared)) return shared;
+            return _doorEmitters.Get(template, doorServerId);
         }
 
         /// <summary>
@@ -162,7 +160,7 @@ namespace Gordian.App.Graphics
             foreach (var layer in _autoDoorLayers)
             {
                 doors ??= ZoneDoors.DoorEntities(World, _doorScratch);
-                if (!doors.TryGetValue(layer.OwnerDoorId!, out var door) || _doorEmitters.Has(layer.Emitter!, door.ServerId) ||
+                if (!doors.TryGetValue(layer.OwnerDoorId!, out var door) || !_doorEmitters.FirstAutoStart(layer.Emitter!, door.ServerId) ||
                     ResolveRoutineEmitter(layer.Emitter!, door.ServerId) is not { } emitter) continue;
                 BindAttached(emitter, new ZoneRoutineActors(door.ServerId, door.ServerId));
                 // The door's intc / into, queued above, kills it or starts it again before it emits.

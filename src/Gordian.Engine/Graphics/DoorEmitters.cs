@@ -14,18 +14,27 @@ namespace Gordian.Engine.Graphics
     {
         private readonly Dictionary<(ZoneEmitterTemplate Template, uint Door), ZoneParticleEmitter> _emitters = new();
         private readonly Dictionary<ZoneEmitterTemplate, List<ZoneParticleEmitter>> _byTemplate = new(ReferenceEqualityComparer.Instance);
+        private readonly HashSet<(ZoneEmitterTemplate Template, uint Door)> _autoStarted = new();
+        private readonly Action<ZoneEmitterTemplate, ZoneParticleEmitter>? _created;
+
+        /// <summary><paramref name="created"/> hears of every emitter made, children included, before anything starts it.</summary>
+        public DoorEmitters(Action<ZoneEmitterTemplate, ZoneParticleEmitter>? created = null) => _created = created;
 
         /// <summary>Every emitter made so far.</summary>
         public IReadOnlyCollection<ZoneParticleEmitter> All => _emitters.Values;
 
-        /// <summary>Whether a door has its emitter of a generator already.</summary>
-        public bool Has(ZoneEmitterTemplate template, uint doorServerId) => _emitters.ContainsKey((template, doorServerId));
+        /// <summary>
+        /// Whether an auto-running generator is still to start on a door: true once. Its emitter may be there already, as
+        /// another generator's child.
+        /// </summary>
+        public bool FirstAutoStart(ZoneEmitterTemplate template, uint doorServerId) => _autoStarted.Add((template, doorServerId));
 
         /// <summary>Drops every emitter (the zone is shown again).</summary>
         public void Clear()
         {
             _emitters.Clear();
             _byTemplate.Clear();
+            _autoStarted.Clear();
         }
 
         /// <summary>Every door's emitter of a generator (empty when no door has started it).</summary>
@@ -34,23 +43,24 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// The emitter of <paramref name="template"/> on the door <paramref name="doorServerId"/>, made on first use
-        /// (<paramref name="created"/>); its children resolve to the same door's. An auto-running generator waits for a start
+        /// with those of its children, which resolve to the same door's. An auto-running generator waits for a start
         /// and emits until it is killed, as the door's routines expect: <c>ki0s</c> puts out the ring <c>mar1</c> of a stream
         /// first seen closed.
         /// </summary>
-        public ZoneParticleEmitter Get(ZoneEmitterTemplate template, uint doorServerId, out bool created)
+        public ZoneParticleEmitter Get(ZoneEmitterTemplate template, uint doorServerId)
         {
             ArgumentNullException.ThrowIfNull(template);
-            created = !_emitters.TryGetValue((template, doorServerId), out var emitter);
-            if (!created) return emitter!;
+            if (_emitters.TryGetValue((template, doorServerId), out var emitter)) return emitter;
             emitter = new ZoneParticleEmitter(template, seed: HashCode.Combine(_emitters.Count, doorServerId))
             {
                 StartsOnTrigger = true,
-                ChildResolver = child => Get(child, doorServerId, out _)
+                ChildResolver = child => Get(child, doorServerId)
             };
             _emitters[(template, doorServerId)] = emitter;
             if (!_byTemplate.TryGetValue(template, out var emitters)) _byTemplate[template] = emitters = new List<ZoneParticleEmitter>();
             emitters.Add(emitter);
+            _created?.Invoke(template, emitter);
+            foreach (var child in template.Children.Values) Get(child, doorServerId);
             return emitter;
         }
     }

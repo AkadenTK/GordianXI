@@ -1313,9 +1313,15 @@ namespace Gordian.App.Graphics
             public Dictionary<ZoneParticleEmitter, WeatherSkyLayer> AttachedLayers { get; } = new(ReferenceEqualityComparer.Instance);
             public Dictionary<ZoneParticleEmitter, AttachedBinding> AttachedBindings { get; } = new(ReferenceEqualityComparer.Instance);
             public DoorEffectTrigger? DoorEffects { get; set; }
-            public DoorEmitters DoorEmitters { get; } = new();
+            public DoorEmitters DoorEmitters { get; }
             public Dictionary<string, Matrix4x4> DoorFrames { get; set; } = new(StringComparer.Ordinal);
             public List<WeatherSkyLayer> AutoDoorLayers { get; } = new();
+
+            /// <summary>A door's own emitter, a child's too, is attached as the zone's one of the same generator is (#1476).</summary>
+            public ZoneRuntime() => DoorEmitters = new DoorEmitters((template, own) =>
+            {
+                if (EmittersByTemplate.TryGetValue(template, out var shared) && AttachedLayers.TryGetValue(shared, out var layer)) AttachedLayers[own] = layer;
+            });
 
             public void Dispose() => DisposeSubEnvironmentScenes(SubEnvironmentScenes);
         }
