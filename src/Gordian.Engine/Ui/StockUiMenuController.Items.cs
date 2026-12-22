@@ -1221,6 +1221,8 @@ namespace Gordian.Engine.Ui
                 Changed?.Invoke();
                 return resume.List;
             }
+            // Knocked out while picking the target (#1540): the dead window stands alone.
+            if (IsUnconscious()) return null;
             // Anything else still open (not the list) goes first, so the reopened menus are the only ones.
             if (IsOpen) CloseAll();
             StockUiOpenMenu? parent = null;

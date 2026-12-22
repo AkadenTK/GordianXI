@@ -316,7 +316,7 @@ namespace Gordian.App.Graphics
             long now = Stopwatch.GetTimestamp();
             Vector2? targetTip = null;
             bool cursorsHidden = (_hiddenElements & StockUiElement.TargetCursor) != 0;
-            if (targetCursor is { } cursor && session.ActionService.CurrentTarget != null && !inEvent && !zoning && !cursorsHidden)
+            if (targetCursor is { } cursor && session.ActionService is { CurrentTarget: not null, IsTargetUnseen: false } && !inEvent && !zoning && !cursorsHidden)
             {
                 targetTip = CursorTip(cursor, targetPlate);
                 StockUiTargetWindow.DrawCursor(renderer, library, targetTip.Value, Layout.EffectiveScale, now);
@@ -1398,8 +1398,10 @@ namespace Gordian.App.Graphics
         {
             // The target window follows the sub-target cursor while it is up (retail note C3 and image-26, 2026-10-12).
             var picking = session.ActionService.SubTargeting;
-            // None shows while an event runs, though the character keeps its target until the end (#1490).
-            var target = session.Events.IsActive ? null : picking?.Current ?? session.ActionService.CurrentTarget;
+            // None shows while an event runs, though the character keeps its target until the end (#1490), nor for a target
+            // kept through a knockout (#1540).
+            var held = session.ActionService.IsTargetUnseen ? null : session.ActionService.CurrentTarget;
+            var target = session.Events.IsActive ? null : picking?.Current ?? held;
             var font = _font;
             if (!library.TryGetMenu("targetwi", out var menu)) return;
 

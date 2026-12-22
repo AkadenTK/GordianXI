@@ -125,6 +125,16 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public long TargetSelectedTimestamp { get; private set; }
         public bool IsLockedOn { get; private set; }
+
+        /// <summary>
+        /// Whether the target is held unseen: a knockout closes the Target window, its lock frame and the cursor over the
+        /// target and lets the lock-on go, but the target stays (#1540). Retail on local LSB, 2026-12-22, a party member and
+        /// a monster being fought: C2S 0x015 kept naming the target and its party row kept the arrow, KO'd and after the
+        /// Raise; Confirm then opened the command menu on it, still with no Target window, and Cancel dropped it. Taking a
+        /// target, the same one too, or engaging it shows the window again.
+        /// </summary>
+        public bool IsTargetUnseen { get; private set; }
+
         public CombatState? Combat => _combatModule?.State;
         public event Action<WorldEntity?>? TargetChanged;
         public event Action<bool>? LockOnChanged;
@@ -552,6 +562,8 @@ namespace Gordian.Engine.Actions
         private void OnEngagementChanged()
         {
             var combat = Combat;
+            // Retail's /attack on a target kept through a knockout brings its window back (local LSB, 2026-12-22, #1540).
+            if (combat is { IsEngaged: true } && CurrentTarget?.ServerId == combat.TargetServerId) IsTargetUnseen = false;
             if (combat is not { IsEngaged: true } || !_uiSettings.IsOn(StockUiSettingKey.AutoLockOnEngage)) return;
             if (CurrentTarget == null && _world.TryGetByServerId(combat.TargetServerId, out var fought) && fought != null) SetTarget(fought);
             if (CurrentTarget != null) SetLockOn(true);
@@ -618,12 +630,31 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// The character's S2C 0x037 status turned engaged: the server took the attack, and the engagement starts
         /// (<see cref="ConfirmEngagement"/>). It left "engaged" (e.g. after the target died): the weapon goes away (the
-        /// renderer plays the sheathe) and the engaged target is dropped, as the legacy client does.
+        /// renderer plays the sheathe) and the engaged target is dropped, as the legacy client does. A knockout keeps the
+        /// target, unseen (<see cref="IsTargetUnseen"/>).
         /// </summary>
         private void OnLocalServerStatusChanged(byte previous, byte current)
         {
+            if (_localPlayer.IsDead && !LocalPlayerState.IsDeathStatus(previous))
+            {
+                OnKnockedOut();
+                return;
+            }
             if (current == StatusEngaged && previous != StatusEngaged) ConfirmEngagement();
             else if (previous == StatusEngaged && current != StatusEngaged) EndEngagement();
+        }
+
+        /// <summary>
+        /// The character was knocked out: the engagement, the lock-on and a sub-target being picked end, and the target is
+        /// kept unseen (<see cref="IsTargetUnseen"/>, #1540).
+        /// </summary>
+        private void OnKnockedOut()
+        {
+            if (_subTarget != null) CancelSubTarget();
+            if (Combat is { IsEngaged: true } combat) combat.Disengage();
+            _relockAfterTargetDied = 0;
+            SetLockOn(false);
+            IsTargetUnseen = CurrentTarget != null;
         }
 
         /// <summary>
@@ -769,11 +800,12 @@ namespace Gordian.Engine.Actions
         /// <summary>Selects an entity as the active target; a new one plays <paramref name="cue"/>.</summary>
         private void SetTarget(WorldEntity? target, StockUiSoundCue cue)
         {
+            // Retail cannot target anything else while a check window is open (in-game check 2026-10-07); clearing
+            // the target (it went away) still goes through.
+            if (CurrentTarget != target && target != null && Menus.IsCheckOpen) return;
+            IsTargetUnseen = false;
             if (CurrentTarget != target)
             {
-                // Retail cannot target anything else while a check window is open (in-game check 2026-10-07); clearing
-                // the target (it went away) still goes through.
-                if (target != null && Menus.IsCheckOpen) return;
                 // The command menu is about the target it was opened on; it closes with it. A Switch Target cursor over it stays
                 // up (#770, retail on local LSB 2026-12-03: the engaged monster died, the menu closed, the cursor on another
                 // monster stayed; one on the monster that died goes with it, OnEntityUpdated).

@@ -691,6 +691,118 @@ namespace Gordian.Engine.Tests.Network
             AssertAction(Assert.Single(sent), 1, CliActionId.TractorMenu, 1);
         }
 
+        [Theory]
+        [InlineData(DeathMenuType.Raise, StockUiDeathMenu.RaiseMenu)]
+        [InlineData(DeathMenuType.Tractor, StockUiMenuEntries.MessageYesNoMenu)]
+        public async Task Offer_TakesThePlaceOfTheHomePointPrompt(DeathMenuType offer, string window)
+        {
+            // Retail on local LSB, 2026-12-22 (#1539): a Raise and a Tractor each replaced "Return to Home Point?".
+            var h = new Harness();
+            var menus = h.Actions.Menus;
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            menus.Activate(); // Back to Home Point
+            Assert.Equal(StockUiDeathMenu.HomePointQuestion, menus.Top!.Message);
+
+            h.Player.ApplyDeathMenu(offer);
+            Assert.Equal(new[] { StockUiDeathMenu.MenuName, window }, menus.OpenMenus.Select(m => m.Name));
+            Assert.NotEqual(StockUiDeathMenu.HomePointQuestion, menus.Top!.Message);
+            if (offer == DeathMenuType.Raise) menus.Move(InputAction.MenuDown); // Tractor starts on No
+            menus.Activate(); // No
+            var sent = await WaitForSentAsync(h, 1);
+            AssertAction(Assert.Single(sent), 1, offer == DeathMenuType.Raise ? CliActionId.RaiseMenu : CliActionId.TractorMenu, 1);
+
+            // Back on the dead window, whose button asks again.
+            await WaitUntilAsync(() => h.Player.DeathMenu == DeathMenuType.HomePoint);
+            Assert.Equal(StockUiDeathMenu.MenuName, Assert.Single(menus.OpenMenus).Name);
+            menus.Activate();
+            Assert.Equal(StockUiDeathMenu.HomePointQuestion, menus.Top!.Message);
+        }
+
+        private static WorldEntity AddMob(Harness h)
+        {
+            var mob = new WorldEntity(0x0100, 0x100, EntityType.Monster) { Name = "Mob", Position = new Vector3(0f, 0f, 3f), IsSpawned = true, Hpp = 100 };
+            h.World.UpsertEntity(mob);
+            return mob;
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void KnockedOut_KeepsTheTargetUnseen_AndLetsTheLockOnGo(bool engaged)
+        {
+            // Retail on local LSB, 2026-12-22 (#1540): no Target window or lock-on from the KO on, also once raised, while C2S
+            // 0x015 still names the target; targeting the same one again shows the window.
+            var h = new Harness();
+            var mob = AddMob(h);
+            h.Actions.SetTarget(mob);
+            if (engaged)
+            {
+                SendStatus(h.Player, 1);
+                h.Actions.Combat!.Engage(mob.ServerId, mob.TargetIndex);
+            }
+            h.Actions.SetLockOn(true);
+            Assert.False(h.Actions.IsTargetUnseen);
+
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            Assert.Same(mob, h.Actions.CurrentTarget);
+            Assert.Equal(mob.TargetIndex, h.Player.MainTargetIndex);
+            Assert.True(h.Actions.IsTargetUnseen);
+            Assert.False(h.Actions.IsLockedOn);
+            Assert.False(h.Actions.Combat!.IsEngaged);
+
+            SendStatus(h.Player, 0);
+            Assert.Same(mob, h.Actions.CurrentTarget);
+            Assert.True(h.Actions.IsTargetUnseen);
+
+            h.Actions.SetTarget(mob);
+            Assert.False(h.Actions.IsTargetUnseen);
+        }
+
+        [Fact]
+        public void KnockedOut_EngagingShowsTheKeptTargetAgain()
+        {
+            var h = new Harness();
+            var mob = AddMob(h);
+            h.Actions.SetTarget(mob);
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            SendStatus(h.Player, 0);
+
+            h.Actions.Combat!.Engage(mob.ServerId, mob.TargetIndex);
+            Assert.Same(mob, h.Actions.CurrentTarget);
+            Assert.False(h.Actions.IsTargetUnseen);
+        }
+
+        [Fact]
+        public void KnockedOut_WithNoTarget_HidesNothing_AndClearingResets()
+        {
+            var h = new Harness();
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            Assert.False(h.Actions.IsTargetUnseen);
+            SendStatus(h.Player, 0);
+
+            h.Actions.SetTarget(AddMob(h));
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            h.Actions.ClearTarget();
+            Assert.False(h.Actions.IsTargetUnseen);
+        }
+
+        [Fact]
+        public void KnockedOut_DropsTheSubTargetCursor_AndItsLockOnStaysOff()
+        {
+            var h = new Harness();
+            var mob = AddMob(h);
+            h.Actions.SetTarget(mob);
+            h.Actions.SetLockOn(true);
+            h.Actions.BeginSubTarget("Test", ActionTargetFlags.Enemy, _ => Task.FromResult(PlayerActionResult.Ok("ok")));
+            Assert.NotNull(h.Actions.SubTargeting);
+
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            Assert.Null(h.Actions.SubTargeting);
+            Assert.False(h.Actions.IsLockedOn);
+            Assert.False(h.Actions.Menus.Suspended);
+            Assert.Equal(StockUiDeathMenu.MenuName, Assert.Single(h.Actions.Menus.OpenMenus).Name);
+        }
+
         [Fact]
         public void OfferWithdrawn_ClosesThePrompt_AndRevivalClosesEverything()
         {
