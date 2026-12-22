@@ -75,7 +75,7 @@ namespace Gordian.Core.Resources.Graphics
                     return true;
                 }
             }
-            if (IsInDoor(directory))
+            if (ZoneDataLoader.DoorIdOfPath(directory) != null)
             {
                 foreach (string scope in Ancestors(directory))
                 {
@@ -123,18 +123,6 @@ namespace Gordian.Core.Resources.Graphics
                 if (slash < 0) break;
                 dir = dir.Substring(0, slash);
             }
-        }
-
-        /// <summary>Whether a directory is a door's (<c>&lt;zone code&gt;/door/&lt;door id&gt;</c>) or inside one.</summary>
-        private static bool IsInDoor(string? directory)
-        {
-            if (string.IsNullOrEmpty(directory)) return false;
-            string[] parts = directory.Split('/');
-            for (int i = 1; i < parts.Length; i++)
-            {
-                if (string.Equals(parts[i - 1], "door", StringComparison.OrdinalIgnoreCase) && parts[i].Length > 0 && parts[i][0] == '_') return true;
-            }
-            return false;
         }
     }
 }

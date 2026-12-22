@@ -278,6 +278,25 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.Equal(new[] { (FirstStream + "/snwg/se01", 8u, true), (FirstStream + "/snwg/se01", 8u, false) }, sounds);
         }
 
+        /// <summary>A Promyvion with its 11 streams open is 11 runs of nine routines at once; the limit is only for routines that start each other.</summary>
+        [Fact]
+        public void EveryStreamOpenAtOnce_FitsTheRunLimit_AndMoreAreRefused()
+        {
+            var library = new ZoneRoutineLibrary();
+            var parts = Enumerable.Range(1, 8).Select(i => "lpa" + i).ToArray();
+            library.AddRoutine("z/door/_001", Routine("into", 100, parts.Select(p => Cmd(0x73, 0, p)).Append(Cmd(0x02, 100, "g001")).Append(Cmd(0x02, 0, "g001")).ToArray()), byName: false);
+            foreach (string part in parts) library.AddRoutine("z/door/_001", Routine(part, 70, Cmd(0x02, 70, "g001")), byName: false);
+            var player = new ZoneRoutinePlayer(library);
+            void Open(uint door) => player.PlayAt("z/door/_001", "into", new ZoneRoutineActors(door, door));
+            for (uint door = 1; door <= 11; door++) Open(door);
+            player.Update(1f, (_, _) => null, null);
+            Assert.Equal(99, player.RunningCount);
+
+            for (uint door = 12; door <= 60; door++) Open(door);
+            player.Update(1f, (_, _) => null, null);
+            Assert.Equal(ZoneRoutinePlayer.MaxRunning, player.RunningCount);
+        }
+
         [Fact]
         public void EndDoors_DropsTheDoorsRuns_NotTheNamedOnes()
         {

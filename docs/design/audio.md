@@ -230,7 +230,7 @@ Playback (`ZoneEmitterAudio`, App): each auto-run source starts when the listene
 
 A source under `weat/<weather>` runs only while the weather resolves to that directory: the weather itself when the zone authors it, else the first of `fine`, `suny`, `clod`, `mist` it has, the sky's fall back (#1024), but never "any weather" (`ZoneSoundEmitter.Weather`, `ZoneSoundTable.GeneratorWeather`; #1026): Eastern Altepa's nine tornadoes (`weat/sand/se01`-`se09`, sound 2211, near 30, far 100, each audible a few hours a day) ran in every weather. *Inference* from the data, not compared with retail: none of them is in range of a place the #1026 takes stood. A weather counts as authored when the zone has a `weat` directory for it, whatever it holds (a sky, effects, a loop, or only a generator's pointer, as zone 75's `wind` with `2027`), so the sound and the sky agree on which set a weather uses. Only server weather names gate: zones 72-77 also keep sets named `sun1`, `clo1`, `rai1` and so on that no weather selects, and their `2309` generators play ungated, as before (not checked against retail).
 
-Provisional: the nearest-point reading of path sounds, the replay of one-shot files (retail re-emits on the generator's own timing), the flat-path height, and the unknown third 0x4C float and path `w`. Not done: generators that routines spawn on demand (doors, scheduler effects: not auto-run), sounds of actor-attached effects.
+Provisional: the nearest-point reading of path sounds, the replay of one-shot files (retail re-emits on the generator's own timing), the flat-path height, and the unknown third 0x4C float and path `w`. Generators that routines start on demand (doors, scheduler effects) play through `GameAudioService.PlayZoneRoutineSounds`, at their place or at the actor they ride: a one-shot file once, a looped one until a routine kills or stops its generator, as an open Promyvion stream's hum (#1476). When the zone's sounds have just loaded (arriving, or turning to another character), the looped ones still running start and the one-shots of before are dropped (`WorldState.TakeLastZoneSounds`); more in [particles.md](../rendering/particles.md).
 
 ## Event music and volumes (#167)
 
@@ -259,7 +259,6 @@ The lightning of Port Jeuno 324: the task `0rak` (57129) runs on the invisible s
 
 Still missing in cutscenes (not built):
 - Sounds of **motions** (emotes, gestures, actor motion routines that carry 0x0A / 0x0B), which need the motion routine player to raise sound commands; `MotionRoutineDecoder` drops them today.
-- Sounds of **zone routines** an event starts (0x2D / 0x51 / 0x54 / 0x60 sub 2, `ZoneRoutinePlayer`) and of **actor-attached effects**: their generators are filtered out before playback (audio generators have no draw layer).
 - **Event-zone ambience**: in an event zone (0x34 / 0x35) the ambient loop and sound generators stay those of the current zone.
 - Scene tasks whose routine name reads empty (Lufaise Meadows 117 starts tasks on 51257, 30904, 30905 and 51343 with no name: "no such routine") play nothing, sounds included; that is the event VM's task opcode reading, not audio.
 
