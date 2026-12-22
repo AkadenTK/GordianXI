@@ -40,10 +40,10 @@ namespace Gordian.Engine.Ui
     /// What an objective's detail page shows: the objective, its progress, and whether it is taken, done for good, the
     /// time-limited record (LandSandBoat's slot 63, which cannot be removed), or was ever completed (S2C 0x112).
     /// </summary>
-    public sealed record StockUiRoeDetail(RoeObjective Objective, int Progress, bool Taken, bool Done, bool LimitedTime, bool EverCompleted = false)
+    public sealed record StockUiRoeDetail(RoeObjective Objective, int Progress, bool Taken, bool Done, bool LimitedTime, bool EverCompleted)
     {
         /// <summary>Whether the ball stands before the name, else the small bullet (<see cref="StockUiRecordsOfEminence.HasBall"/>).</summary>
-        public bool Marked => StockUiRecordsOfEminence.HasBall(EverCompleted || Done, Finished);
+        public bool Marked => StockUiRecordsOfEminence.HasBall(EverCompleted, Finished);
 
         /// <summary>Taken and at its number, the reward still to come (#1525).</summary>
         public bool Finished => Taken && StockUiRecordsOfEminence.IsFinished(Progress, Objective.Required);

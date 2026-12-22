@@ -296,6 +296,13 @@ namespace Gordian.Engine.Tests.Ui
             new(new[] { new StockUiRoeSlot(0, 12, 199), new StockUiRoeSlot(1, 1, 1), new StockUiRoeSlot(63, 4, 0) }, _ => false);
 
         [Fact]
+        public void RoeObjective_KeepsItsTextsLineBreaks_NotItsNames()
+        {
+            var objective = RoeTables().Objective(20)!;
+            Assert.Equal(("Physical Damage Kills", "[Limited-time Challenge]\nDefeat the enemies."), (objective.Name, objective.Description));
+        }
+
+        [Fact]
         public void RoeCurrentRows_TimeLimitedFirst_FinishedYellowWithBullet()
         {
             var (rows, keys) = StockUiRecordsOfEminence.CurrentRows(RoeTables(), TakenRoeState());
@@ -895,10 +902,10 @@ namespace Gordian.Engine.Tests.Ui
             static void Str(byte[] block, int table, string text)
             {
                 BitConverter.GetBytes(1).CopyTo(block, table);
-                BitConverter.GetBytes(0x0C).CopyTo(block, table + 4);
-                System.Text.Encoding.ASCII.GetBytes(text).CopyTo(block, table + 0x0C + 0x1C);
+                BitConverter.GetBytes(0x40).CopyTo(block, table + 4);
+                System.Text.Encoding.ASCII.GetBytes(text).CopyTo(block, table + 0x40 + 0x1C);
             }
-            byte[] Objective(int id, string name, int required, bool repeat, int sparks = 0, int exp = 0, int accolades = 0)
+            byte[] Objective(int id, string name, int required, bool repeat, int sparks = 0, int exp = 0, int accolades = 0, string? description = null)
             {
                 var b = new byte[0x1400];
                 BitConverter.GetBytes(0xE000 + id).CopyTo(b, 0);
@@ -908,6 +915,13 @@ namespace Gordian.Engine.Tests.Ui
                 BitConverter.GetBytes(exp).CopyTo(b, 0x14);
                 BitConverter.GetBytes(accolades).CopyTo(b, 0x1C);
                 Str(b, 0x20, name);
+                if (description != null)
+                {
+                    // String 4 of five; the table counts them first.
+                    BitConverter.GetBytes(5).CopyTo(b, 0x20);
+                    BitConverter.GetBytes(0x100).CopyTo(b, 0x20 + 4 + 4 * 8);
+                    System.Text.Encoding.ASCII.GetBytes(description).CopyTo(b, 0x20 + 0x100 + 0x1C);
+                }
                 return b;
             }
             byte[] Category(int record, string name, params (int Id, uint Condition)[] children)
@@ -925,7 +939,8 @@ namespace Gordian.Engine.Tests.Ui
             }
             var objectives = Rotate(Objective(1, "First Step Forward", 1, false)
                 .Concat(Objective(12, "Vanquish Multiple Enemies I", 200, true, 1000, 5000, 100))
-                .Concat(Objective(13, "Vanquish Multiple Enemies II", 500, false)).ToArray());
+                .Concat(Objective(13, "Vanquish Multiple Enemies II", 500, false))
+                .Concat(Objective(20, "Physical\nDamage Kills", 20, true, description: "[Limited-time Challenge]\nDefeat the enemies.")).ToArray());
             // Locked needs objective 4 itself; Other needs nothing, but its only subcategory needs objective 4 (as the retail table's
             // Other), and that subcategory's objective needs objective 5.
             var categories = Rotate(Category(0xF200, "", (0xF210, 0), (0xF211, 0), (0xF212, 0x01000004), (0xF213, 0))

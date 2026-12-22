@@ -290,7 +290,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | Job points | done | | #491 | | packets.md S2C 0x08D, C2S 0x0BF / 0x0C0 |
 | Master Levels | partial | Beta | #654 | Status window shows them; EP at the cap and on death is a research spike | #487 closed; #654 |
 | Alter Ego points (Trust upgrades) | done | | #491 | LSB accepts C2S 0x0C1 but applies no upgrade | packets.md S2C 0x08E, C2S 0x0C1 |
-| Records of Eminence | done | | #493 | | #493, #817 closed; captures `RoE_*.png`; packets.md S2C 0x111 / 0x112, C2S 0x10C / 0x10D |
+| Records of Eminence | done | | #493, #1525 | | #493, #817 closed; captures `RoE_*.png`; packets.md S2C 0x111 / 0x112, C2S 0x10C-0x10E |
 | Unity (menus, chat, ranking, Unity warp) | done | | #94 | Cosmetic #1267; the warp and Unity NMs run on the event VM | #65, #94, #491 closed; packets.md S2C 0x110, C2S 0x116-0x118 |
 | Sparks, Unity accolade and similar exchange shops | partial | Beta | #1316 | Event menus; the item information window they open is event opcode 0xCC (stepped). A Sparks exchange verified on LSB 2026-12-18, same as retail: the item window shows and the event ends cleanly. Unity accolade exchanges unverified. LSB: implemented (`sparkshop.lua`) | opcodes.md 0xCC; in-game check #1427 |
 | Gobbie Mystery Box | done | | #1427 | Event and trade driven; a dial draw verified on LSB 2026-12-18, same menus as retail. LSB: implemented (`gobbie_mystery_box.lua`, daily tally on; needs a character older than 45 days) | in-game check #1427 |
