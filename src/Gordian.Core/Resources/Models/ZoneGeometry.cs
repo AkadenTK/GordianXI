@@ -172,10 +172,12 @@ namespace Gordian.Core.Resources.Models
     /// an animated multi-part object (a door or an elevator) moved by the client.</param>
     /// <param name="FileIdLink">Record +0x50: the sub-area (building interior) this placement stands in for, hidden while
     /// that interior is shown; 0 for none (xi-tools docs/zone/subareas.md, #68).</param>
-    /// <param name="NoPointLights">Record +0x46 bit 0: the placement takes no point lights although it references some
-    /// (inferred from retail captures, #428 round 1; see docs/rendering/lighting.md).</param>
+    /// <param name="NoPointLights">Record +0x46 bit 0: the placement takes no lasting point lights although it references
+    /// some (inferred from retail captures, #428 round 1), only those a routine brings up
+    /// (<see cref="Graphics.ParticleGeneratorDefinition.IsDrivenPointLight"/>, #1476; see docs/rendering/lighting.md).</param>
     /// <param name="InteriorLightsOnly">Record +0x46 bit 1: the placement takes point lights only in a building interior's
-    /// DAT, never in a zone's (inferred from retail captures, #428 round 3; see docs/rendering/lighting.md).</param>
+    /// DAT, never in a zone's (inferred from retail captures, #428 round 3; see docs/rendering/lighting.md), but for those a
+    /// routine brings up, as with <paramref name="NoPointLights"/> (#1533).</param>
     /// <param name="RecordIndex">The record's index in the ZoneDef, the index the culling tables list; -1 when unknown.</param>
     /// <param name="LodNear">Record +0x38: within this distance (yalms, camera eye to placement origin) the high-detail
     /// <c>_h</c> variant draws.</param>

@@ -269,6 +269,23 @@ namespace Gordian.Core.Resources.Events
         StopGenerator,
 
         /// <summary>
+        /// Op 0x6F: moves the brightness multiplier of the point-light generator <see cref="SceneCommand.Reference"/> to
+        /// <see cref="SceneCommand.Factor"/> (f32 at +16, 0 = out, 1 = as authored) over the command's duration.
+        /// <para>
+        /// Read from the retail zone DATs (#1476, 2026-12-22; 1,185 uses of 0x6F / 0x70 in zones 0-299): Promyvion's stream
+        /// doors light <c>a005</c> with <c>ws08</c> (0x02, 0x70 to 1 over 5 frames, 0x6F to 1 over 40), start it lit with
+        /// <c>st08</c> (over 0) and put it out with <c>wk08</c>, which is only this command (to 0 over 200). Of the 296 lights
+        /// the two ops name, 288 start dark (init 0x58 multiplier arguments of -1), where all but 10 of the other 15,499
+        /// start as authored. Of the 53 only 0x6F names, 51 start with the brightness at 0 and the range whole, which tells
+        /// the two apart; xi-tools names 0x70 <c>LightDrive</c> and no more.
+        /// </para>
+        /// </summary>
+        LightFade,
+
+        /// <summary>Op 0x70: as <see cref="LightFade"/>, for the light's range multiplier.</summary>
+        LightRange,
+
+        /// <summary>
         /// Op 0x29: moves the colour the routine's actor is drawn with toward <see cref="SceneCommand.Color"/> over the
         /// command's duration (B, G, R, A half scale: 0x80 = as drawn, alpha 0 = invisible, FF = twice as bright).
         /// <para>
@@ -346,7 +363,7 @@ namespace Gordian.Core.Resources.Events
     /// <summary>
     /// One command of a scene routine, starting <see cref="StartFrame"/> 60 Hz frames into it and lasting
     /// <see cref="Duration"/> frames. <see cref="Color"/> is B, G, R, A from the low byte, 0x80 = unchanged.
-    /// <see cref="Reference2"/> is the second FourCC of op 0x3F, <see cref="Factor"/> the float of op 0x0E,
+    /// <see cref="Reference2"/> is the second FourCC of op 0x3F, <see cref="Factor"/> the float of ops 0x0E, 0x6F and 0x70,
     /// <see cref="Number"/> the u32 operand of ops 0x7B, 0x7D and 0xAF. <see cref="TargetStepTicks"/>: for a command inside
     /// the routine's per-target block (ops 0x31 / 0x32, <see cref="Graphics.MotionRoutineDecoder.TargetSteps"/>), the frames
     /// between one target's pass of it and the next's; 0 outside one (#773). <see cref="Range"/>: a sound command's range in
@@ -355,9 +372,10 @@ namespace Gordian.Core.Resources.Events
     public readonly record struct SceneCommand(byte Opcode, SceneCommandKind Kind, int StartFrame, int Duration, string Reference, uint Color, string Reference2 = "", float Factor = 1f, uint Number = 0,
         int TargetStepTicks = 0, float Range = 0f)
     {
-        /// <summary>Whether the command runs a particle generator or a routine (what <c>SceneEffectPlayer</c> plays).</summary>
+        /// <summary>Whether the command runs a particle generator or a routine, or moves a point light (<c>ZoneRoutinePlayer</c> only; <c>SceneEffectPlayer</c> plays the rest).</summary>
         public bool IsEffect => Kind is SceneCommandKind.SpawnGenerator or SceneCommandKind.KillGenerator or SceneCommandKind.ReplaceGenerator
-            or SceneCommandKind.StartRoutine or SceneCommandKind.LoopRoutine or SceneCommandKind.StopRoutine or SceneCommandKind.StopGenerator;
+            or SceneCommandKind.StartRoutine or SceneCommandKind.LoopRoutine or SceneCommandKind.StopRoutine or SceneCommandKind.StopGenerator
+            or SceneCommandKind.LightFade or SceneCommandKind.LightRange;
 
         /// <summary>
         /// Whether the command is a link to the actor's routine that holds the rest of its routine back until that routine
@@ -509,6 +527,12 @@ namespace Gordian.Core.Resources.Events
                     reference = ReadFourCc(payload.Slice(p + 8, 4));
                     if (reference.Length > 0) kind = SceneCommandKind.LinkActorRoutine;
                 }
+                else if (op is 0x6F or 0x70 && size >= 20 && p + 20 <= payload.Length)
+                {
+                    reference = ReadFourCc(payload.Slice(p + 8, 4));
+                    factor = BinaryPrimitives.ReadSingleLittleEndian(payload.Slice(p + 16));
+                    if (reference.Length > 0) kind = op == 0x6F ? SceneCommandKind.LightFade : SceneCommandKind.LightRange;
+                }
                 else if (EffectKind(op) is { } effect && size >= 12 && p + 12 <= payload.Length)
                 {
                     reference = ReadFourCc(payload.Slice(p + 8, 4));
@@ -533,7 +557,7 @@ namespace Gordian.Core.Resources.Events
             _ => null,
         };
 
-        /// <summary>Whether the routine runs generators or other routines (see <see cref="SceneCommand.IsEffect"/>).</summary>
+        /// <summary>Whether the routine runs generators or other routines, or moves a point light (see <see cref="SceneCommand.IsEffect"/>).</summary>
         public bool HasEffects
         {
             get
@@ -546,6 +570,10 @@ namespace Gordian.Core.Resources.Events
             }
         }
 
+        /// <summary>
+        /// A resource's name without its padding, as <see cref="DatSectionHeader.DatId"/> holds it: Castle Oztroja's torch
+        /// stands start their flames as <c>"kem "</c> and <c>"hs  "</c> (#1533).
+        /// </summary>
         private static string ReadFourCc(ReadOnlySpan<byte> span)
         {
             int end = span.IndexOf((byte)0);
@@ -554,7 +582,7 @@ namespace Gordian.Core.Resources.Events
             {
                 if (b < 0x20 || b > 0x7E) return string.Empty;
             }
-            return Encoding.ASCII.GetString(span.Slice(0, end));
+            return Encoding.ASCII.GetString(span.Slice(0, end)).TrimEnd();
         }
     }
 

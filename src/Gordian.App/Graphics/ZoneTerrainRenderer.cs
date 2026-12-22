@@ -77,9 +77,21 @@ namespace Gordian.App.Graphics
         private DoorAnimator? _doorAnimator;
 
         /// <summary>
-        /// The displayed session's world, whose elevator entities drive the zone's moving platforms.
+        /// The displayed session's world, whose elevator entities drive the zone's moving platforms. Another world's doors
+        /// start over even in the same zone: a stream may be open for one character and closed for the next, and its hum
+        /// is asked of the world shown (#1476).
         /// </summary>
-        public WorldState? World { get; set; }
+        public WorldState? World
+        {
+            get => _world;
+            set
+            {
+                if (ReferenceEquals(_world, value)) return;
+                _world = value;
+                RestartDoorEffects();
+            }
+        }
+        private WorldState? _world;
 
         /// <summary>The Vana'diel day of the week now on the displayed session's clock (the local clock without one).</summary>
         private int CurrentDayOfWeek()
@@ -1268,6 +1280,7 @@ namespace Gordian.App.Graphics
                 _runtimes[resident] = runtime;
             }
             ApplyRuntime(runtime);
+            if (resumed) RestartDoorEffects();
 
             _entityRenderer?.ResetEnvironmentProbes();
             _lightSourceVisibility.Clear();
@@ -1312,6 +1325,15 @@ namespace Gordian.App.Graphics
             public Dictionary<ZoneParticleEmitter, WeatherSkyLayer> AttachedLayers { get; } = new(ReferenceEqualityComparer.Instance);
             public Dictionary<ZoneParticleEmitter, AttachedBinding> AttachedBindings { get; } = new(ReferenceEqualityComparer.Instance);
             public DoorEffectTrigger? DoorEffects { get; set; }
+            public DoorEmitters DoorEmitters { get; }
+            public Dictionary<string, Matrix4x4> DoorFrames { get; set; } = new(StringComparer.Ordinal);
+            public List<WeatherSkyLayer> AutoDoorLayers { get; } = new();
+
+            /// <summary>A door's own emitter, a child's too, is attached as the zone's one of the same generator is (#1476).</summary>
+            public ZoneRuntime() => DoorEmitters = new DoorEmitters((template, own) =>
+            {
+                if (EmittersByTemplate.TryGetValue(template, out var shared) && AttachedLayers.TryGetValue(shared, out var layer)) AttachedLayers[own] = layer;
+            });
 
             public void Dispose() => DisposeSubEnvironmentScenes(SubEnvironmentScenes);
         }
@@ -1339,13 +1361,17 @@ namespace Gordian.App.Graphics
             runtime.WeatherRoutines = zone.WeatherRoutineGroups.Count > 0 ? new WeatherRoutinePlayer(zone.WeatherRoutineGroups) : null;
             runtime.MapRoutines = zone.MapRoutines.RoutineCount > 0 ? new ZoneRoutinePlayer(zone.MapRoutines) : null;
             if (runtime.MapRoutines != null) runtime.MapRoutines.GeneratorWithoutEmitterStarted += PostRoutineSound;
+            if (runtime.MapRoutines != null) runtime.MapRoutines.GeneratorWithoutEmitterStopped += PostRoutineSoundStop;
             runtime.MapRoutineZoneId = (ushort)zone.ZoneId;
             runtime.DoorEffects = zone.DoorDirectories.Count > 0 ? new DoorEffectTrigger(zone.DoorDirectories) : null;
             foreach (var (layer, emitter) in runtime.Emitters)
             {
                 if (layer.PointLightSlot >= 0 && layer.PointLightSlot < PointLightTableLayout.Slots) runtime.PointLights.Add((layer, emitter));
-                if (layer.IsActorAttached) runtime.AttachedLayers[emitter] = layer;
+                if (!layer.IsActorAttached) continue;
+                runtime.AttachedLayers[emitter] = layer;
+                if (layer.OwnerDoorId != null && emitter.Template.Definition.AutoRun && !emitter.Template.ChildOnly) runtime.AutoDoorLayers.Add(layer);
             }
+            if (runtime.AttachedLayers.Count > 0) runtime.DoorFrames = DoorFrames(zone);
             LogDoorEffects(zone.DoorDirectories.Count, runtime.AttachedLayers.Count, (ushort)zone.ZoneId);
             runtime.EmittersWarm = false;
             return runtime;
@@ -1366,6 +1392,9 @@ namespace Gordian.App.Graphics
             _attachedLayers = runtime.AttachedLayers;
             _attachedBindings = runtime.AttachedBindings;
             _doorEffects = runtime.DoorEffects;
+            _doorEmitters = runtime.DoorEmitters;
+            _doorFrames = runtime.DoorFrames;
+            _autoDoorLayers = runtime.AutoDoorLayers;
         }
 
         /// <summary>Writes the zone's scalar simulation state back into its runtime before another zone is shown.</summary>
@@ -3949,8 +3978,8 @@ namespace Gordian.App.Graphics
             // Doors play their own routines as they open and close (#227).
             UpdateDoorEffects();
             _bindAttached ??= BindAttached;
-            _mapRoutines?.Update(_emittersWarm ? emitterFrames : 0.0f,
-                template => _emittersByTemplate.TryGetValue(template, out var triggered) ? triggered : null, _bindAttached);
+            _resolveRoutineEmitter ??= ResolveRoutineEmitter;
+            _mapRoutines?.Update(_emittersWarm ? emitterFrames : 0.0f, _resolveRoutineEmitter, _bindAttached);
             // Generators that ride an actor run in its model space (#232).
             UpdateAttachedEmitters(camera, environment, _emittersWarm ? Math.Clamp(deltaSeconds, 0.0f, 0.25f) * 60.0f : 0.0f);
             foreach (var (emitterLayer, emitter) in _emitters)
