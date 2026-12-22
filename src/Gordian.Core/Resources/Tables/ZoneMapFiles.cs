@@ -121,7 +121,7 @@ namespace Gordian.Core.Resources.Tables
         /// (one image, shipped 30 times) and the blank "NO MAP" parchment (two images), found by their pixels; all but one place the 0x31 quad at (0, 0)
         /// (read 2026-10-31, round 2 of #168: Castle Zvahl Keep's home point opened on its "Dummy Map" map 0, image-33).
         /// A zone that also has real maps leaves these out (<see cref="MapsOf"/>); a zone with nothing else keeps them,
-        /// though retail shows none of them: the Map window says "There is no map for this area." there (#1553).
+        /// though retail's Map window doesn't open on them and says "There is no map for this area." there (#1553).
         /// </summary>
         private static readonly HashSet<(int Zone, int Map)> Placeholders = new()
         {
@@ -203,8 +203,8 @@ namespace Gordian.Core.Resources.Tables
 
         /// <summary>
         /// The map to show for a zone's floor <paramref name="collisionFloor"/> (<see cref="CollisionTriangle.MapFloor"/>, #481):
-        /// that map when the zone has it, else the zone's first map (a single-map zone's floors name none), or -1 for a
-        /// zone without maps.
+        /// that map when the zone has it, else the zone's first map (most single-map zones' floors name none;
+        /// <see cref="HasSquares"/> has the exceptions), or -1 for a zone without maps.
         /// </summary>
         public static int FloorOf(int zoneId, int collisionFloor) => Resolve(zoneId, collisionFloor);
 
