@@ -812,8 +812,11 @@ namespace Gordian.Engine.Tests.Network
             var mob = AddMob(h);
             h.Actions.SetTarget(mob);
             h.Actions.SetLockOn(true);
-            h.Actions.BeginSubTarget("Test", ActionTargetFlags.Enemy, _ => Task.FromResult(PlayerActionResult.Ok("ok")));
+            // Picked from a menu, which steps aside for the cursor.
+            Assert.True(h.Actions.Menus.OpenMainMenu());
+            h.Actions.BeginSubTarget("Test", ActionTargetFlags.Enemy, _ => Task.FromResult(PlayerActionResult.Ok("ok")), menus: SubTargetMenus.StepAside);
             Assert.NotNull(h.Actions.SubTargeting);
+            Assert.True(h.Actions.Menus.Suspended);
 
             SendStatus(h.Player, LocalPlayerState.StatusDead);
             Assert.Null(h.Actions.SubTargeting);
