@@ -188,22 +188,39 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal("within 1 minute.", Assert.Single(EventMessageFormatter.FormatLines(minutes, new SimpleMessageContext(new[] { 0, 1 }))));
         }
 
+        /// <summary>"Here's " + a key item tag + ".", named from <paramref name="resources"/>.</summary>
+        private static string KeyItemLine(ResourceManager resources, byte kind, int id) => Assert.Single(EventMessageFormatter.FormatLines(
+            EventMessageDecoder.Decode(Ascii("Here's ").Concat(Tag(kind, 0)).Concat(Ascii(".")).ToArray()),
+            new SimpleMessageContext(new[] { id }, resolveName: (k, i) => EventMessageNames.Resolve(resources, k, i))));
+
         /// <summary>Key item 0 prints nothing, article included, not the name of one of the table's separator rows (#1531).</summary>
+        [Theory]
+        [InlineData(0x33)]
+        [InlineData(0x35)]
+        [InlineData(0x36)]
+        public void KeyItemTags_PrintNothingForKeyItemZero(byte kind)
+        {
+            var directory = System.IO.Directory.CreateTempSubdirectory();
+            try
+            {
+                Assert.Equal("Here's .", KeyItemLine(new ResourceManager(directory.FullName), kind, 0));
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
+        }
+
         [Fact]
-        public void KeyItemTags_PrintNothingForKeyItemZero()
+        public void KeyItemTags_NameTheRetailTablesKeyItem()
         {
             RetailData.SkipIfMissing();
             var resources = new ResourceManager(RetailData.GameDirectory!);
             resources.InitializeFileTable();
-            string Line(byte kind, int id) => Assert.Single(EventMessageFormatter.FormatLines(
-                EventMessageDecoder.Decode(Ascii("Here's ").Concat(Tag(kind, 0)).Concat(Ascii(".")).ToArray()),
-                new SimpleMessageContext(new[] { id }, resolveName: (k, i) => EventMessageNames.Resolve(resources, k, i))));
 
-            Assert.Equal("Here's an archducal audience permit.", Line(0x36, 56));
-            Assert.Equal("Here's archducal audience permit.", Line(0x33, 56));
-            Assert.Equal("Here's .", Line(0x36, 0));
-            Assert.Equal("Here's .", Line(0x33, 0));
-            Assert.Equal("Here's .", Line(0x35, 0));
+            Assert.Equal("Here's an archducal audience permit.", KeyItemLine(resources, 0x36, 56));
+            Assert.Equal("Here's archducal audience permit.", KeyItemLine(resources, 0x33, 56));
+            Assert.Equal("Here's .", KeyItemLine(resources, 0x36, 0));
         }
 
         [Fact]

@@ -125,7 +125,8 @@ namespace Gordian.Engine.Tests.Events
         [Fact]
         public void KeyItemArticle_TakesTheCapitalAndTheLinesColour()
         {
-            // Ru'Lude Gardens 10420's shape: 7F 80 01 <36 p0> ", " <36 p1> ", and " <33 p1>. Retail: "An overdue book ..., an airship pass".
+            // Ru'Lude Gardens 10420's opening, 7F 80 01 <36 p0> ", " <36 p1> (retail: "Some clock tower oil, an ..."), and a 33 tag,
+            // which has no article.
             var raw = Bytes(new byte[] { 0x7F, 0x80, 0x01, 0x01, 0x05, 0x36, 0x82, 0x80, 0x80, 0x80 }, ", ", new byte[] { 0x01, 0x05, 0x36, 0x82, 0x81, 0x80, 0x80 },
                 ", and this ", new byte[] { 0x01, 0x05, 0x33, 0x82, 0x81, 0x80, 0x80 }, ".");
             var context = new SimpleMessageContext(new[] { 19, 8 }, "Gemini", string.Empty, (kind, id) => (kind, id) switch
