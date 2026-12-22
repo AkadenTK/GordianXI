@@ -2030,7 +2030,7 @@ namespace Gordian.Engine.Input
             if (footRadius > 0.0f && MovingPlatforms.TryGetPlatformUnder(_platforms, feet, StepUpHeight, MaxFallDistance, out var platform)
                 && (!collision.TryGetGround(feet, StepUpHeight, MaxFallDistance, out var under) || under.Height > platform.Height))
             {
-                from.Y = platform.Height;
+                from.Y = MathF.Max(feet.Y, platform.Height); // +Y is down: only ever lower, never up to a platform above the feet
             }
             bool found = footRadius > 0.0f
                 ? collision.TryGetSteppedGround(from, StepUpHeight, MaxFallDistance, footRadius, RoundedStepHeight, out ground)

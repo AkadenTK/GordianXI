@@ -403,6 +403,26 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(-0.16f, me.Position.Y, 3);
         }
 
+        /// <summary>
+        /// A door floor a step above the feet lifts them onto itself only: a ledge a step above that floor is out of reach from
+        /// where they stand, so one probe must not climb both (#1505 review).
+        /// </summary>
+        [Fact]
+        public void PlatformAboveTheFeet_DoesNotReachTheLedgeAStepAboveIt()
+        {
+            var plate = new DoorBlocker("_5k1", new Vector3(0, -0.25f, 0), 0f, new Vector3(1.5f, 0.5f, 3f)); // its top 0.5 up
+            var ledge = Floor(0.75f, -2, 5, 2, -1.0f); // 1.0 above the feet, 0.5 above the plate
+            var world = new WorldState { Collision = new ZoneCollisionMesh(Floor(-20, -20, 20, 20, 0.0f).Concat(ledge).ToList()) { Doors = new[] { plate } } };
+            var player = new LocalPlayerState { ServerId = 0x1001 };
+            var me = new PlayerEntity(player.ServerId, 1) { Position = new Vector3(0.4f, 0, 0), IsSpawned = true };
+            world.UpsertEntity(me);
+            var controller = new Gordian.Engine.Input.PlayerLocomotionController(new Gordian.Engine.Input.InputState(),
+                Gordian.Engine.Input.InputProfile.CreateCompact(), world, player);
+
+            controller.SettleOnGround(me);
+            Assert.Equal(-0.5f, me.Position.Y, 3);
+        }
+
         [Fact]
         public void RemoteCharacterOnTheLift_IsDrawnRidingIt()
         {
