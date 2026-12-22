@@ -434,28 +434,159 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         /// <summary>
-        /// The trap doors found in the retail data (#1448): Castle Oztroja (and its [S] zone), the pressure plates of Bostaunieux
-        /// Oubliette and the falling floors of Pso'Xja and The Shrouded Maw. Metalworks, Alzadaal's flat boxes (72) and
-        /// Promyvion's streams (18) have none. The Oztroja heights are retail's (2026-12-19): -72.753, 0.248 and 24.092.
+        /// A closed door holds at the top of its box, whatever the box's shape. The heights are where the retail client stands on
+        /// local LandSandBoat: trap doors (#1448, 2026-12-19), Oldton Movalpolos' drop floor, a Pso'Xja panel, a lying box with a
+        /// floor close under it (Halvung, The Eldieme Necropolis [S]), one turned 45 degrees (Caedarva Mire), a cube (<c>_47j</c>)
+        /// and upright doors 2.0 and 0.1 thick (Talacca Cove, Metalworks) (#1463, 2026-12-20).
         /// </summary>
         [Theory]
-        [InlineData(151, 3)]
-        [InlineData(99, 3)]
-        [InlineData(167, 26)]
-        [InlineData(9, 3)]
-        [InlineData(10, 24)]
-        [InlineData(237, 0)]
-        [InlineData(72, 0)]
-        [InlineData(18, 0)]
-        [InlineData(158, 0)]
-        public void TrapDoors_AreToldFromOtherDoors(int zoneId, int count)
+        [InlineData(151, "_478", -72.753f)]
+        [InlineData(151, "_47a", 0.248f)]
+        [InlineData(151, "_47d", 24.092f)]
+        [InlineData(151, "_47j", -2.2f)]
+        [InlineData(11, "_0b3", 11.8f)]
+        [InlineData(9, "_i9x", 16.0f)]
+        [InlineData(62, "_1qg", 18.4f)]
+        [InlineData(175, "_mv7", -34.1f)]
+        [InlineData(79, "_275", -0.6f)]
+        [InlineData(57, "_1l0", -19.0f)]
+        [InlineData(237, "_6l9", -18.7f)]
+        public void ClosedDoor_HoldsAtTheTopOfItsBox(int zoneId, string id, float height)
         {
             var zone = LoadZone(zoneId)!;
-            Assert.NotEmpty(zone.Doors);
-            Assert.Equal(count, zone.Doors.Count(d => d.TrapFloor != null));
-            if (zoneId != 151) return;
-            foreach (var (id, height) in new[] { ("_478", -72.753f), ("_47a", 0.248f), ("_47d", 24.092f) })
-                Assert.Equal(height, zone.Doors.Single(d => d.Id == id).TrapFloor!.AuthoredHeight, 0.01f);
+            var door = zone.Doors.Single(d => d.Id == id);
+            var world = new WorldState { Collision = zone };
+            var other = new WorldEntity(2, 2, EntityType.Npc) { Position = new Vector3(door.Center.X, height - 0.3f, door.Center.Z), IsSpawned = true };
+            Assert.Equal(height, EntityGrounding.GetDisplayHeight(other, zone, MovingPlatforms.Evaluate(zone, world, 0.0)), 0.06f);
+        }
+
+        /// <summary>
+        /// Oldton Movalpolos' three drop floors (#1463), walked from (168, -60) to (194, -60) as on retail: closed, across at
+        /// 11.8 to 12.0; open, down to 20.0.
+        /// </summary>
+        [Theory]
+        [InlineData(ZoneDoors.StatusClosed)]
+        [InlineData(ZoneDoors.StatusOpen)]
+        public void OldtonDropFloors_AreCrossedOnlyWhileClosed(byte status)
+        {
+            var world = new WorldState { Collision = LoadZone(11)! };
+            var me = new PlayerEntity(1, 1) { Position = new Vector3(168f, 12f, -60f), IsSpawned = true };
+            world.UpsertEntity(me);
+            ushort index = 0x100;
+            foreach (var id in new[] { "_0b3", "_0b4", "_0b5" })
+                world.UpsertEntity(new WorldEntity(0x100B000u + index, index++, EntityType.Door) { TransportId = id, AnimationState = status, IsSpawned = true });
+            var input = new Gordian.Engine.Input.InputState();
+            var controller = new Gordian.Engine.Input.PlayerLocomotionController(input, Gordian.Engine.Input.InputProfile.CreateCompact(), world,
+                new LocalPlayerState { ServerId = 1 }) { CameraYaw = 0f }; // east, +X
+            input.SetKeyDown(Gordian.Engine.Input.GordianKey.W);
+            float lowest = me.Position.Y;
+            for (int i = 0; i < 600 && me.Position.X < 194f; i++)
+            {
+                controller.Update(TimeSpan.FromSeconds(1.0 / 60));
+                lowest = MathF.Max(lowest, me.Position.Y); // +Y is down
+            }
+            if (status == ZoneDoors.StatusClosed)
+            {
+                Assert.True(me.Position.X >= 194f, $"{me.Position}");
+                Assert.Equal(12f, lowest, 0.05f);
+            }
+            else
+            {
+                Assert.Equal(20f, lowest, 0.05f);
+            }
+        }
+
+        /// <summary>
+        /// Zoning in over a closed drop floor stands the player on it (#1463): the arrival used the platforms of the zone the
+        /// player came from.
+        /// </summary>
+        [Fact]
+        public void ZoningInOverAClosedDropFloor_StandsOnIt()
+        {
+            var world = new WorldState { Collision = LoadZone(237)! };
+            var me = new PlayerEntity(1, 1) { Position = new Vector3(0f, -16f, 0f), IsSpawned = true };
+            world.UpsertEntity(me);
+            var player = new LocalPlayerState { ServerId = 1 };
+            var controller = new Gordian.Engine.Input.PlayerLocomotionController(new Gordian.Engine.Input.InputState(),
+                Gordian.Engine.Input.InputProfile.CreateCompact(), world, player);
+            controller.Update(TimeSpan.FromSeconds(1.0 / 60));
+
+            world.Collision = LoadZone(11)!;
+            me.Position = new Vector3(175f, 11.5f, -60f);
+            controller.SettleOnGround(me);
+            Assert.Equal(11.8f, me.Position.Y, 0.02f);
+        }
+
+        /// <summary>
+        /// A Garlaige Citadel plate (#1463) is two boxes: the raised one opens as a player steps on it, and the player comes down
+        /// onto the pressed one (retail, 2026-12-20: -0.506 raised, -0.1625 pressed), not onto the ledge beside it.
+        /// </summary>
+        [Fact]
+        public void GarlaigePlate_LowersThePlayerOntoThePressedPlate()
+        {
+            var zone = LoadZone(200)!;
+            var world = new WorldState { Collision = zone };
+            var me = new PlayerEntity(1, 1) { Position = new Vector3(-207.25f, -0.51f, 226.3f), IsSpawned = true };
+            world.UpsertEntity(me);
+            var raised = new WorldEntity(0x10C8000, 0x100, EntityType.Door) { TransportId = "_5k1", AnimationState = ZoneDoors.StatusClosed, IsSpawned = true };
+            world.UpsertEntity(raised);
+            var controller = new Gordian.Engine.Input.PlayerLocomotionController(new Gordian.Engine.Input.InputState(),
+                Gordian.Engine.Input.InputProfile.CreateCompact(), world, new LocalPlayerState { ServerId = 1 });
+            void Run() { for (int i = 0; i < 30; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60)); }
+
+            Run();
+            Assert.Equal(-0.51f, me.Position.Y, 0.02f);
+            raised.AnimationState = ZoneDoors.StatusOpen;
+            Run();
+            Assert.Equal(-0.16f, me.Position.Y, 0.02f);
+        }
+
+        /// <summary>The floor is turned with its box: retail holds 2.5 from the centre of one at 45 degrees, not beside its corner.</summary>
+        [Fact]
+        public void DoorFloor_IsTurnedWithItsBox()
+        {
+            var floor = new DoorBlocker("_275", new Vector3(-264.5f, -0.35f, -28.3f), MathF.PI / 4, new Vector3(4f, 0.5f, 4f)).Floor;
+            Assert.Equal(-0.6f, floor.AuthoredHeight, 3);
+            Assert.True(floor.Contains(-262f, -28.3f));
+            Assert.False(floor.Contains(-262.7f, -26.5f));
+
+            // The width and depth axes of the wall it belongs to.
+            var along = new Vector2(GuildDoor.Center.X, GuildDoor.Center.Z) + GuildDoor.WidthAxis;
+            var through = new Vector2(GuildDoor.Center.X, GuildDoor.Center.Z) + (GuildDoor.DepthAxis * 0.1f);
+            Assert.True(GuildDoor.Floor.Contains(along.X, along.Y));
+            Assert.False(GuildDoor.Floor.Contains(through.X, through.Y));
+        }
+
+        /// <summary>A door box authored flat blocks as a tall doorway, but its floor is the box itself.</summary>
+        [Fact]
+        public void FlatDoor_HasItsFloorAtTheBox()
+        {
+            var door = Assert.Single(ZoneDoors.CreateBlockers(new[] { new ZoneInteraction("_20t", new Vector3(1f, 2f, 3f), 0f, new Vector3(1.73f, 0f, 1.5f)) }));
+            Assert.Equal(ZoneDoors.FlatDoorHeight, door.Size.Y);
+            Assert.Equal(2f, door.Floor.AuthoredHeight);
+        }
+
+        /// <summary>
+        /// A door is a floor unless the server says it is open; one it has not sent holds, as on retail. The same array comes back
+        /// until a door changes (#724).
+        /// </summary>
+        [Fact]
+        public void Evaluate_ListsTheClosedDoorsFloors()
+        {
+            var world = new WorldState { Collision = new ZoneCollisionMesh(Array.Empty<CollisionTriangle>()) { Doors = new[] { GuildDoor } } };
+            var unsent = MovingPlatforms.Evaluate(world.Collision, world, 0.0);
+            Assert.Same(GuildDoor.Floor, Assert.Single(unsent).Platform);
+
+            var door = new WorldEntity(0x0100F000, 0x100, EntityType.Door) { TransportId = "_6l0", AnimationState = ZoneDoors.StatusClosed, IsSpawned = true };
+            world.UpsertEntity(door);
+            Assert.Same(unsent, MovingPlatforms.Evaluate(world.Collision, world, 1.0));
+            var other = WorldWithDoor(ZoneDoors.StatusOpen); // another session on the same mesh, which sees the door open
+            Assert.Empty(MovingPlatforms.Evaluate(world.Collision, other, 1.0));
+            Assert.Same(unsent, MovingPlatforms.Evaluate(world.Collision, world, 1.0));
+            door.AnimationState = ZoneDoors.StatusOpen;
+            Assert.Empty(MovingPlatforms.Evaluate(world.Collision, world, 2.0));
+            door.EventStatus = ZoneDoors.StatusClosed;
+            Assert.Single(MovingPlatforms.Evaluate(world.Collision, world, 3.0));
         }
 
         /// <summary>

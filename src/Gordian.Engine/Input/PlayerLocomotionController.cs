@@ -236,6 +236,8 @@ namespace Gordian.Engine.Input
         /// </summary>
         internal Func<double>? PlatformClock { get; set; }
 
+        private double PlatformNow() => PlatformClock?.Invoke() ?? _world.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow);
+
         /// <summary>
         /// Downward acceleration of a falling player, in yalms per second squared. Fitted to a Windower capture of three
         /// falls (12 and 20 yalms) in Southern San d'Oria (2026-09-25): the legacy client falls far faster than real
@@ -1500,12 +1502,12 @@ namespace Gordian.Engine.Input
             }
 
             var previousPlatforms = _platforms;
-            double platformClock = PlatformClock?.Invoke() ?? _world.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow);
+            double platformClock = PlatformNow();
             _platforms = MovingPlatforms.Evaluate(_world.Collision, _world, platformClock);
             ZoneDoors.EvaluateClosed(_world.Collision, _world, _closedDoors);
             LogPlatformJumps(previousPlatforms, platformClock);
             RideMovingPlatform(localEnt);
-            DropThroughOpenedTrapDoor(localEnt);
+            DropThroughOpenedDoor(localEnt);
 
             // A fall, once started by stepping off a height, continues whether or not the player keeps moving.
             if (_airborne) FallStep(localEnt, dt);
@@ -1974,12 +1976,15 @@ namespace Gordian.Engine.Input
             if ((EffectiveCollision & CollisionLayers.Ground) == 0) return;
             var collision = _world.Collision;
             if (collision == null) return;
+            // Until the next tick _platforms holds the last zone's, which miss a closed drop floor under the arrival (#1463).
+            _platforms = MovingPlatforms.Evaluate(collision, _world, PlatformNow());
             // Under the floor (#427): rise onto the highest floor within ArrivalRiseLimit above the feet.
             if (!TryFindGround(collision, localEnt.Position, FootRadius, out var ground)
                 && !collision.TryGetGround(localEnt.Position, ArrivalRiseLimit, MaxFallDistance, out ground)) return;
             localEnt.Position = new Vector3(localEnt.Position.X, ground.Height, localEnt.Position.Z);
             _airborne = false;
             _fallSpeed = 0.0f;
+            _doorFloorId = DoorFloorUnder(localEnt); // an open door the server sends during the zone-in hold then drops the player
         }
 
         /// <summary>
@@ -2019,8 +2024,16 @@ namespace Gordian.Engine.Input
         /// </summary>
         private bool TryFindGround(ZoneCollisionMesh collision, Vector3 feet, float footRadius, out GroundHit ground)
         {
+            // On a platform the treads beside it are measured from its floor, not from feet still above it, or the ledge round a
+            // Garlaige Citadel plate holds the feet up as it sinks (retail stands on the pressed plate, #1463).
+            var from = feet;
+            if (footRadius > 0.0f && MovingPlatforms.TryGetPlatformUnder(_platforms, feet, StepUpHeight, MaxFallDistance, out var platform)
+                && (!collision.TryGetGround(feet, StepUpHeight, MaxFallDistance, out var under) || under.Height > platform.Height))
+            {
+                from.Y = MathF.Max(feet.Y, platform.Height); // +Y is down: only ever lower, never up to a platform above the feet
+            }
             bool found = footRadius > 0.0f
-                ? collision.TryGetSteppedGround(feet, StepUpHeight, MaxFallDistance, footRadius, RoundedStepHeight, out ground)
+                ? collision.TryGetSteppedGround(from, StepUpHeight, MaxFallDistance, footRadius, RoundedStepHeight, out ground)
                 : collision.TryGetGround(feet, StepUpHeight, MaxFallDistance, out ground);
             return MovingPlatforms.TryOverride(_platforms, feet, StepUpHeight, MaxFallDistance, found, ref ground) || found;
         }
@@ -2034,7 +2047,7 @@ namespace Gordian.Engine.Input
             if (_platforms.Length == 0 || _airborne || (EffectiveCollision & CollisionLayers.Ground) == 0) return;
             var feet = localEnt.Position;
             string riding = string.Empty;
-            if (MovingPlatforms.TryGetPlatformUnder(_platforms, feet, StepUpHeight, StepUpHeight, out var platform) && !platform.Platform.IsTrapDoor)
+            if (MovingPlatforms.TryGetPlatformUnder(_platforms, feet, StepUpHeight, StepUpHeight, out var platform) && !platform.Platform.IsDoor)
             {
                 localEnt.Position = feet with { Y = platform.Height };
                 riding = platform.Platform.Id;
@@ -2054,24 +2067,23 @@ namespace Gordian.Engine.Input
         }
 
         /// <summary>
-        /// Starts the fall of a player standing on a trap door as it opens (#1448), moving or not: a height is otherwise only
+        /// Starts the fall of a player standing on a closed door as it opens (#1448), moving or not: a height is otherwise only
         /// settled when the player moves.
         /// </summary>
-        private void DropThroughOpenedTrapDoor(WorldEntity localEnt)
+        private void DropThroughOpenedDoor(WorldEntity localEnt)
         {
-            string standingOn = string.Empty;
-            if (!_airborne && (EffectiveCollision & CollisionLayers.Ground) != 0
-                && MovingPlatforms.TryGetPlatformUnder(_platforms, localEnt.Position, MovingPlatforms.LevelTolerance, MovingPlatforms.LevelTolerance, out var floor)
-                && floor.Platform.IsTrapDoor)
-            {
-                standingOn = floor.Platform.Id;
-            }
-            if (_trapDoorId.Length > 0 && standingOn.Length == 0 && !_airborne) SnapToGround(localEnt);
-            _trapDoorId = standingOn;
+            string standingOn = _airborne || (EffectiveCollision & CollisionLayers.Ground) == 0 ? string.Empty : DoorFloorUnder(localEnt);
+            if (_doorFloorId.Length > 0 && standingOn.Length == 0 && !_airborne) SnapToGround(localEnt);
+            _doorFloorId = standingOn;
         }
 
-        /// <summary>The closed trap door the player stood on at the last tick; empty for none.</summary>
-        private string _trapDoorId = string.Empty;
+        /// <summary>The closed door whose top is at the player's feet; empty for none.</summary>
+        private string DoorFloorUnder(WorldEntity localEnt) =>
+            MovingPlatforms.TryGetPlatformUnder(_platforms, localEnt.Position, MovingPlatforms.LevelTolerance, MovingPlatforms.LevelTolerance, out var floor)
+            && floor.Platform.IsDoor ? floor.Platform.Id : string.Empty;
+
+        /// <summary>The closed door the player stood on top of at the last tick; empty for none.</summary>
+        private string _doorFloorId = string.Empty;
 
         private string _ridingPlatformId = string.Empty;
 
@@ -2089,7 +2101,7 @@ namespace Gordian.Engine.Input
             if (previous.Length != _platforms.Length) return;
             for (int i = 0; i < _platforms.Length; i++)
             {
-                if (_platforms[i].Platform.IsTrapDoor) continue;
+                if (_platforms[i].Platform.IsDoor) continue;
                 float moved = MathF.Abs(_platforms[i].Height - previous[i].Height);
                 if (moved <= 0.3f) continue;
                 string detail = "no elevator";
