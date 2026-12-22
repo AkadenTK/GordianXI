@@ -390,7 +390,8 @@ namespace Gordian.Engine.Sessions
             // Battle messages (file 7027) put "the" before a monster's name: "The Wild Rabbit hits Gemini ...". Named monsters (NamedFlag, #334) take none.
             Chat.Attach(ChatModule, Party, Combat, ActionService.Menus, ResolveEntityName,
                 id => World.TryGetByServerId(id, out var e) && e is { TakesArticle: true },
-                id => World.TryGetByServerId(id, out var e) ? Gordian.Engine.Events.MessageEntity.SexOf(e) : null);
+                id => World.TryGetByServerId(id, out var e) ? Gordian.Engine.Events.MessageEntity.SexOf(e) : null,
+                id => World.TryGetByServerId(id, out var e) && e is { IsPlural: true });
             // The action pre-check's refusals print as the server's lines would (#627).
             ActionService.LocalBattleMessage += Chat.AddBattleMessage;
             // Every log line also goes to the character's chat log file (#565), after older builds' files for the

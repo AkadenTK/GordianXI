@@ -627,8 +627,10 @@ namespace Gordian.Engine.Ui
         /// <summary>Subscribes the log to a session's message sources.</summary>
         /// <param name="entityTakesArticle">Whether an entity's name takes "the" in battle messages (a monster's or a player's pet's without NamedFlag), or null.</param>
         /// <param name="entityIsFemale">An entity's sex for the "[his/her]" of battle messages (null when not known: "his"), or null.</param>
+        /// <param name="entityIsPlural">Whether an entity is plural in battle messages ("The Midnight Wings hit", #1538), or null.</param>
         public void Attach(ChatPacketModule chat, PartyState party, CombatState combat, StockUiMenuController menus,
-            Func<uint, string?> resolveEntityName, Func<uint, bool>? entityTakesArticle = null, Func<uint, bool?>? entityIsFemale = null)
+            Func<uint, string?> resolveEntityName, Func<uint, bool>? entityTakesArticle = null, Func<uint, bool?>? entityIsFemale = null,
+            Func<uint, bool>? entityIsPlural = null)
         {
             chat.ChatMessageReceived += OnChatMessage;
             // Each line in the colour retail gives it (StandardMessages.FormatLines).
@@ -654,7 +656,7 @@ namespace Gordian.Engine.Ui
             {
                 // Each line takes its Font Colors row and Log page type from what it reports and whom (StockUiCombatLog).
                 uint me = LocalPlayerId();
-                foreach (var line in CombatLogFormatter.FormatActionLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale))
+                foreach (var line in CombatLogFormatter.FormatActionLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale, entityIsPlural: entityIsPlural))
                 {
                     // A reaction's line is about the target; the filter takes the action's own actor and target.
                     bool reaction = line.Part == CombatLogLinePart.Reaction;
@@ -667,7 +669,7 @@ namespace Gordian.Engine.Ui
                 if (HidesBattleLine(record.MessageId, record.CasterId, record.TargetId)) return;
                 // A message may span lines (a monster check prints its level, then its defense and evasion).
                 uint me = LocalPlayerId();
-                foreach (var line in CombatLogFormatter.FormatBattleMessageLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale))
+                foreach (var line in CombatLogFormatter.FormatBattleMessageLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale, entityIsPlural: entityIsPlural))
                 {
                     if (line.Text.Length > 0) Log.Add(StockUiCombatLog.LineFor(line, record.MessageId, record.CasterId, record.TargetId, me, DateTime.Now, MemberSideOf));
                 }
