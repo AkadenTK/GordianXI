@@ -54,7 +54,12 @@ namespace Gordian.App.Graphics
         private ZoneParticleEmitter? ResolveRoutineEmitter(ZoneEmitterTemplate template, uint doorServerId)
         {
             if (!_emittersByTemplate.TryGetValue(template, out var shared)) return null;
-            if (doorServerId == 0 || !_attachedLayers.ContainsKey(shared)) return shared;
+            if (doorServerId == 0) return shared;
+            if (!_attachedLayers.ContainsKey(shared))
+            {
+                _doorEmitters.AddPlaced(shared);
+                return shared;
+            }
             return _doorEmitters.Get(template, doorServerId);
         }
 
@@ -237,7 +242,8 @@ namespace Gordian.App.Graphics
             {
                 if (!effectMesh.Layer.IsActorAttached || !_emitters.TryGetValue(effectMesh.Layer, out var shared)) continue;
                 AddAttachedEffectDraw(camera, effectMesh, shared);
-                foreach (var emitter in _doorEmitters.Of(shared.Template)) AddAttachedEffectDraw(camera, effectMesh, emitter);
+                var own = _doorEmitters.Of(shared.Template);
+                for (int i = 0; i < own.Count; i++) AddAttachedEffectDraw(camera, effectMesh, own[i]);
             }
         }
 

@@ -15,6 +15,7 @@ namespace Gordian.Engine.Graphics
         private readonly Dictionary<(ZoneEmitterTemplate Template, uint Door), ZoneParticleEmitter> _emitters = new();
         private readonly Dictionary<ZoneEmitterTemplate, List<ZoneParticleEmitter>> _byTemplate = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<(ZoneEmitterTemplate Template, uint Door)> _autoStarted = new();
+        private readonly HashSet<ZoneParticleEmitter> _placed = new(ReferenceEqualityComparer.Instance);
         private readonly Action<ZoneEmitterTemplate, ZoneParticleEmitter>? _created;
 
         /// <summary><paramref name="created"/> hears of every emitter made, children included, before anything starts it.</summary>
@@ -29,9 +30,25 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public bool FirstAutoStart(ZoneEmitterTemplate template, uint doorServerId) => _autoStarted.Add((template, doorServerId));
 
-        /// <summary>Drops every emitter (the zone is shown again).</summary>
+        /// <summary>
+        /// Notes a zone-placed emitter a door's routine names, which the zone has one of: <see cref="Clear"/> kills it. An
+        /// auto-running one is the zone's own and stays.
+        /// </summary>
+        public void AddPlaced(ZoneParticleEmitter emitter)
+        {
+            ArgumentNullException.ThrowIfNull(emitter);
+            if (!emitter.Template.Definition.AutoRun) _placed.Add(emitter);
+        }
+
+        /// <summary>
+        /// Starts the doors over: drops every door's emitters and puts out the placed ones the doors started. A door that
+        /// closed while out of sight plays <c>intc</c>, which need not name what <c>open</c> lit: Newton Movalpolos' door
+        /// lights (<c>09b2</c>-<c>12b2</c>) are killed by <c>clos</c> alone.
+        /// </summary>
         public void Clear()
         {
+            foreach (var emitter in _placed) emitter.Kill();
+            _placed.Clear();
             _emitters.Clear();
             _byTemplate.Clear();
             _autoStarted.Clear();

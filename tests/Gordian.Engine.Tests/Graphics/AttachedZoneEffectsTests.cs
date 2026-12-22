@@ -262,6 +262,55 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.True(emitters.FirstAutoStart(child, 1));
         }
 
+        /// <summary>
+        /// Newton Movalpolos' <c>_0cc</c>, shortened: <c>into</c> lights a placed light only <c>clos</c> puts out. The zone
+        /// shown again with the door closed meanwhile plays <c>intc</c>, and the light is out as on a first arrival.
+        /// </summary>
+        [Fact]
+        public void PlacedDoorLight_IsOut_WhenTheDoorClosedWhileTheZoneWasNotShown()
+        {
+            const string door = "z/door/_0cc";
+            var library = new ZoneRoutineLibrary();
+            library.AddRoutine(door, Routine("into", 1, Cmd(0x02, 0, "09b2")), byName: false);
+            library.AddRoutine(door, Routine("clos", 1, Cmd(0x1E, 0, "09b2")), byName: false);
+            library.AddRoutine(door, Routine("intc", 1, Cmd(0x02, 0, "re09")), byName: false);
+            var templates = new[] { "09b2", "re09" }.ToDictionary(id => id, id => Generator(id, 0));
+            foreach (var (id, template) in templates) library.AddGenerator(door, id, template);
+            var placed = templates.Values.ToDictionary(t => t, t => new ZoneParticleEmitter(t));
+            var player = new ZoneRoutinePlayer(library);
+            var trigger = new DoorEffectTrigger(new Dictionary<string, string> { ["_0cc"] = door });
+            var emitters = new DoorEmitters();
+            void Run()
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    player.Update(1f, (t, _) => { emitters.AddPlaced(placed[t]); return placed[t]; }, null);
+                    foreach (var e in placed.Values) e.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
+                }
+            }
+
+            trigger.Observe("_0cc", 9, open: true, player);
+            Run();
+            Assert.NotEmpty(placed[templates["09b2"]].Particles);
+
+            trigger.Reset();
+            player.EndDoors();
+            emitters.Clear();
+            trigger.Observe("_0cc", 9, open: false, player);
+            Run();
+            Assert.Empty(placed[templates["09b2"]].Particles);
+            Assert.NotEmpty(placed[templates["re09"]].Particles);
+
+            // The zone's own auto-running ones go on.
+            var fire = Generator("fire", 0);
+            fire.Definition.AutoRun = true;
+            var burning = new ZoneParticleEmitter(fire);
+            burning.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
+            emitters.AddPlaced(burning);
+            emitters.Clear();
+            Assert.NotEmpty(burning.Particles);
+        }
+
         [Fact]
         public void DoorSound_IsStartedAndStoppedOnItsDoor()
         {
