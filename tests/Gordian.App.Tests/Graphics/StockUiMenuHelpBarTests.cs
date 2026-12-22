@@ -78,8 +78,18 @@ namespace Gordian.App.Tests.Graphics
             // Round 2 of the 2026-11-03 test: the Options window slid down by the log's line count when + / Y opened it.
             var frame = new Gordian.Core.Resources.Ui.UiMenuDefinition { Name = "mgcsort", Frame = new Gordian.Core.Resources.Ui.UiMenuFrame { Width = 100, Height = 50 } };
             Assert.True(StockUiWindowPlacement.KeepsOwnPlace(new StockUiOpenMenu(frame, null, Array.Empty<string>(), null) { IsActionOptions = true }));
-            Assert.True(StockUiWindowPlacement.KeepsOwnPlace(new StockUiOpenMenu(frame, null, Array.Empty<string>(), null) { IsPlacedPrompt = true }));
             Assert.False(StockUiWindowPlacement.KeepsOwnPlace(new StockUiOpenMenu(frame, null, Array.Empty<string>(), null)));
+        }
+
+        [Theory]
+        [InlineData(false, true)]
+        [InlineData(true, false)] // beside the window that asks, following the root with it (#1525)
+        public void Prompt_StandsOnTheLog_UnlessItHasAPlaceOfItsOwn(bool placed, bool onLog)
+        {
+            var frame = new Gordian.Core.Resources.Ui.UiMenuDefinition { Name = "comyn", Frame = new Gordian.Core.Resources.Ui.UiMenuFrame { Width = 100, Height = 50 } };
+            var prompt = new StockUiOpenMenu(frame, null, Array.Empty<string>(), null) { Prompt = new System.Threading.Tasks.TaskCompletionSource<bool>(), IsPlacedPrompt = placed };
+            Assert.Equal(onLog, StockUiWindowPlacement.PromptStandsOnLog(prompt));
+            Assert.False(StockUiWindowPlacement.KeepsOwnPlace(prompt));
         }
 
         [Fact]

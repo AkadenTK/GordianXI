@@ -240,14 +240,12 @@ namespace Gordian.Engine.Ui
             if (state == null) return (rows, keys);
             foreach (var slot in state.Slots.OrderBy(slot => slot.Slot < ActiveLimit))
             {
-                string name = tables.Objective(slot.ObjectiveId)?.Name ?? string.Create(CultureInfo.InvariantCulture, $"Objective {slot.ObjectiveId}");
-                int required = tables.Objective(slot.ObjectiveId)?.Required ?? 1;
-                bool finished = IsFinished(slot.Progress, required);
-                rows.Add(new StockUiListRow(rows.Count + 1, name, HasBall(state.Completed(slot.ObjectiveId), finished), NameColor(taken: true, finished, done: false, slot.Slot >= ActiveLimit), Value: string.Create(CultureInfo.InvariantCulture, $"{slot.Progress}/{required}")));
+                var objective = tables.Objective(slot.ObjectiveId) ?? new RoeObjective(slot.ObjectiveId,
+                    string.Create(CultureInfo.InvariantCulture, $"Objective {slot.ObjectiveId}"), string.Empty, 1, false, 0, 0, 0);
+                rows.Add(ObjectiveRow(rows.Count + 1, objective, state));
                 keys.Add(RecordsOfEminenceTables.FirstObjectiveRecord + slot.ObjectiveId);
             }
             return (rows, keys);
         }
-
     }
 }

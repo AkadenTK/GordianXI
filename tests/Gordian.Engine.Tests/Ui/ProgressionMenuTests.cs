@@ -291,32 +291,57 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(1, StockUiRecordsOfEminence.ActiveCount(state));
         }
 
-        /// <summary>Retail client on local LandSandBoat, 2026-12-22, #1525.</summary>
+        /// <summary>The time-limited record, one part done and one finished (retail client on local LandSandBoat, 2026-12-22, #1525).</summary>
+        private static StockUiRoeState TakenRoeState() =>
+            new(new[] { new StockUiRoeSlot(0, 12, 199), new StockUiRoeSlot(1, 1, 1), new StockUiRoeSlot(63, 4, 0) }, _ => false);
+
         [Fact]
-        public void RoeCurrentRows_TimeLimitedFirst_FinishedYellow()
+        public void RoeCurrentRows_TimeLimitedFirst_FinishedYellowWithBullet()
         {
-            var tables = RoeTables();
-            var state = new StockUiRoeState(new[] { new StockUiRoeSlot(0, 12, 199), new StockUiRoeSlot(1, 1, 1), new StockUiRoeSlot(63, 4, 0) }, _ => false);
-            var (rows, keys) = StockUiRecordsOfEminence.CurrentRows(tables, state);
+            var (rows, keys) = StockUiRecordsOfEminence.CurrentRows(RoeTables(), TakenRoeState());
             Assert.Equal(new[] { 0xE004, 0xE00C, 0xE001 }, keys);
             Assert.Equal(new[] { 1, 2, 3 }, rows.Select(r => r.ButtonId));
             Assert.Equal(new UiColor?[] { StockUiRecordsOfEminence.LimitedTimeColor, StockUiRecordsOfEminence.TakenColor, StockUiRecordsOfEminence.FinishedColor },
                 rows.Select(r => r.Color));
-            Assert.Equal(new[] { true, true, false }, rows.Select(r => r.Marked)); // the ball, the finished one's bullet
-            Assert.Equal("3/30", StockUiRecordsOfEminence.CountText(state));
+            Assert.Equal(new[] { true, true, false }, rows.Select(r => r.Marked));
+        }
+
+        [Fact]
+        public void RoeCurrentRows_CompletedBefore_KeepsTheBullet()
+        {
+            var rows = StockUiRecordsOfEminence.CurrentRows(RoeTables(), TakenRoeState() with { Completed = id => id == 12 }).Rows;
+            Assert.Equal(new[] { true, false, false }, rows.Select(r => r.Marked));
+            Assert.Equal(StockUiRecordsOfEminence.TakenColor, rows[1].Color);
+        }
+
+        [Fact]
+        public void RoeCurrentRows_ObjectiveNotInTheTables_ShowsItsId()
+        {
+            var state = new StockUiRoeState(new[] { new StockUiRoeSlot(0, 999, 0) }, _ => false);
+            var row = Assert.Single(StockUiRecordsOfEminence.CurrentRows(RoeTables(), state).Rows);
+            Assert.Equal(("Objective 999", "0/1"), (row.Text, row.Value));
+        }
+
+        [Fact]
+        public void RoeCategoryRows_FinishedObjective_IsYellow() =>
+            Assert.Equal(StockUiRecordsOfEminence.FinishedColor, StockUiRecordsOfEminence.CategoryRows(RoeTables(), 0xF210, TakenRoeState()).Rows[0].Color);
+
+        [Theory]
+        [InlineData(0, true, false, false, true)]
+        [InlineData(1, true, false, true, false)]
+        [InlineData(0, true, true, false, false)] // completed before and taken again
+        [InlineData(1, false, true, false, false)] // completed for good
+        public void RoeDetail_FinishedAndBall(int progress, bool taken, bool completed, bool finished, bool ball)
+        {
+            var detail = new StockUiRoeDetail(RoeTables().Objective(1)!, progress, taken, Done: completed && !taken, LimitedTime: false, EverCompleted: completed);
+            Assert.Equal((finished, ball), (detail.Finished, detail.Marked));
+        }
+
+        [Fact]
+        public void RoeCountText_CountsEveryObjectiveTaken()
+        {
+            Assert.Equal("3/30", StockUiRecordsOfEminence.CountText(TakenRoeState()));
             Assert.Equal("0/30", StockUiRecordsOfEminence.CountText(null));
-
-            // Completed once before, a taken one keeps the bullet whatever its progress.
-            var again = StockUiRecordsOfEminence.CurrentRows(tables, state with { Completed = id => id == 12 }).Rows;
-            Assert.Equal(new[] { true, false, false }, again.Select(r => r.Marked));
-            Assert.Equal(StockUiRecordsOfEminence.TakenColor, again[1].Color);
-            Assert.False(new StockUiRoeDetail(tables.Objective(12)!, 5, Taken: true, Done: false, LimitedTime: false, EverCompleted: true).Marked);
-
-            // The category's list and the detail page show the same; at 0 of a number the tables lack nothing is finished.
-            Assert.Equal(StockUiRecordsOfEminence.FinishedColor, StockUiRecordsOfEminence.CategoryRows(tables, 0xF210, state).Rows[0].Color);
-            Assert.True(new StockUiRoeDetail(tables.Objective(1)!, 1, Taken: true, Done: false, LimitedTime: false).Finished);
-            Assert.False(new StockUiRoeDetail(tables.Objective(1)!, 1, Taken: false, Done: true, LimitedTime: false).Finished);
-            Assert.False(StockUiRecordsOfEminence.IsFinished(0, 0));
         }
 
         [Fact]
