@@ -37,7 +37,7 @@ namespace Gordian.Engine.Actions
         /// <summary>The entity last picked with the sub-target cursor (<c>&lt;lastst&gt;</c>).</summary>
         public WorldEntity? LastSubTarget { get; private set; }
 
-        /// <summary>The entity the target cursor marks: the sub-target while one is being picked, else the current target.</summary>
+        /// <summary>The entity the target cursor marks: the sub-target while one is being picked, else the current target (also one kept through a KO, which no cursor marks, <see cref="IsTargetUnseen"/>).</summary>
         public WorldEntity? DisplayedTarget => _subTarget?.Current ?? CurrentTarget;
 
         /// <summary>Raised when the sub-target cursor starts, moves or ends.</summary>

@@ -146,7 +146,11 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public void ToggleLockOn()
         {
-            if (_localPlayer.IsDead) return;
+            if (_localPlayer.IsDead)
+            {
+                GordianLog.Info(LogCategories.LockOn, "Lock-on ignored while KO'd.");
+                return;
+            }
             if (CurrentTarget == null && Combat is { IsEngaged: true, TargetServerId: not 0 } engaged
                 && _world.TryGetByServerId(engaged.TargetServerId, out var engagedTarget) && engagedTarget != null)
             {
