@@ -93,9 +93,9 @@ namespace Gordian.Engine.Ui
         };
 
         /// <summary>
-        /// A monster check (0x029 message 170-178) without the client's table: "The X seems tough." then, unless both are even, its defense and
-        /// evasion. LandSandBoat sends message 174 offset by -1/+1 for high/low defense and -3/+3 for high/low evasion,
-        /// with the level (or -1) as the parameter and 64 + difficulty as the value
+        /// A monster check (0x029 message 170-178) without the client's table: "The X seems tough." then, unless both are
+        /// even, its defense and evasion. LandSandBoat sends message 174 offset by -1/+1 for high/low defense and -3/+3
+        /// for high/low evasion, with the level (or -1) as the parameter and 64 + difficulty as the value
         /// (<c>packets/c2s/0x0dd_equip_inspect.cpp</c>). The retail client never prints the level, real or -1: it prints
         /// the rating alone (<see cref="CheckRating"/>; retail on LandSandBoat, levels 1 to 106 and -1, 2026-12-15,
         /// #1348). The second lines are retail's wording. Lines are joined with '\n'.
@@ -118,9 +118,10 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// A skill id (LandSandBoat's <c>SkillType</c>: 1 hand-to-hand ... 12 staff, 25-45 ranged, defense and magic skills,
-        /// 48 fishing, 49-56 the eight crafts, 57 synergy; 64-71 a check's rating, <see cref="CheckRating"/>) as retail words it in "Gemini's bonecraft skill rises 0.1 points."
-        /// (lower case, a retail capture 2026-10-07). An unknown id prints as "#N".
+        /// A skill id (LandSandBoat's <c>SkillType</c>: 1 hand-to-hand ... 12 staff, 25-45 ranged, defense and magic
+        /// skills, 48 fishing, 49-56 the eight crafts, 57 synergy; 64-71 a check's rating, <see cref="CheckRating"/>) as
+        /// retail words it in "Gemini's bonecraft skill rises 0.1 points." (lower case, a retail capture 2026-10-07). An
+        /// unknown id prints as "#N".
         /// </summary>
         public static string SkillName(uint skillId) => skillId switch
         {

@@ -295,8 +295,8 @@ namespace Gordian.Engine.Events
 
         /// <summary>
         /// A message entity: the name (ours for our own id), the sex from a race look (null for fixed models), the
-        /// article (<see cref="WorldEntity.TakesArticle"/>: monsters and pets without the NamedFlag) and the plural flag. PROVISIONAL: NPCs take
-        /// none (retail's rule for them is not checked).
+        /// article (<see cref="WorldEntity.TakesArticle"/>: monsters and pets without the NamedFlag) and the plural flag.
+        /// PROVISIONAL: NPCs take none (retail's rule for them is not checked).
         /// </summary>
         private MessageEntity Describe(uint serverId, WorldEntity? entity)
         {
