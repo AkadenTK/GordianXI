@@ -1,6 +1,7 @@
 // src/Gordian.App/Graphics/StockUiMacroWindow.cs
 using System;
 using System.Diagnostics;
+using System.Linq;
 using Gordian.Engine.Macros;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Ui;
@@ -156,7 +157,7 @@ namespace Gordian.App.Graphics
                             placement.Y + lineBox.Y * s, placement.X + (lineBox.X + lineBox.Width) * s, s, placement.Y + (lineBox.Y + lineBox.Height) * s);
                     }
                 }
-                else DrawPhraseLine(renderer, library, font, logFont, macro.RichLines[line], x, y, s);
+                else DrawPhraseLine(renderer, library, font, logFont, PhraseText(macro.RichLines[line]), x, y, s);
                 renderer.ClearClip();
             }
             completion?.Invoke();
@@ -169,21 +170,22 @@ namespace Gordian.App.Graphics
         /// (<see cref="StockUiChatWindow.GaijiGroup"/>, coloured braces without it).
         /// </summary>
         internal static void DrawPhraseLine(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
-            Gordian.Core.Network.ChatText line, float x, float y, float s, UiBlendMode blend = UiBlendMode.Alpha)
+            ChatLogText line, float x, float y, float s, UiBlendMode blend = UiBlendMode.Alpha)
         {
-            if (line.Phrases.Count == 0 || logFont == null)
+            if (line.Runs.Count == 0 || logFont == null)
             {
-                DrawLine(renderer, font, logFont, line.Phrases.Count == 0 ? line.Text : line.Display, x, y, s, blend);
+                DrawLine(renderer, font, logFont, line.Text, x, y, s, blend);
                 return;
             }
             int pos = 0;
-            foreach (var phrase in line.Phrases)
+            foreach (var run in line.Runs)
             {
-                x = logFont.Draw(renderer, line.Text.AsSpan(pos, phrase.Start - pos), x, y, s, White, blend: blend);
-                x = DrawMarker(StockUiChatWindow.AutoTranslateOpenImage, "{", StockUiChatWindow.FallbackOpenColor, x);
-                x = logFont.Draw(renderer, line.Text.AsSpan(phrase.Start, phrase.Length), x, y, s, White, blend: blend);
-                x = DrawMarker(StockUiChatWindow.AutoTranslateCloseImage, "}", StockUiChatWindow.FallbackCloseColor, x);
-                pos = phrase.Start + phrase.Length;
+                if (run.Kind == ChatLogRunKind.Text) continue;
+                x = logFont.Draw(renderer, line.Text.AsSpan(pos, run.Start - pos), x, y, s, White, blend: blend);
+                x = run.Kind == ChatLogRunKind.AutoTranslateOpen
+                    ? DrawMarker(StockUiChatWindow.AutoTranslateOpenImage, "{", StockUiChatWindow.FallbackOpenColor, x)
+                    : DrawMarker(StockUiChatWindow.AutoTranslateCloseImage, "}", StockUiChatWindow.FallbackCloseColor, x);
+                pos = run.End;
             }
             logFont.Draw(renderer, line.Text.AsSpan(pos), x, y, s, White, blend: blend);
 
@@ -197,6 +199,10 @@ namespace Gordian.App.Graphics
                 return logFont.Draw(renderer, brace, at, y, s, fallback, blend: blend);
             }
         }
+
+        /// <summary>A line's text with its phrases between markers, for <see cref="DrawPhraseLine"/>.</summary>
+        internal static ChatLogText PhraseText(Gordian.Core.Network.ChatText line) =>
+            ChatLogText.WithPhrases(line.Display, line.DisplayPhrases.Select(p => (p.Start, p.Length)));
 
         /// <summary>
         /// The macro editor's field with the cursor (the title or a line, typed in or not) shows blue in its black box: retail

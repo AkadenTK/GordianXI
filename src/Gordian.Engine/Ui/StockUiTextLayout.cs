@@ -76,16 +76,15 @@ namespace Gordian.Engine.Ui
         public static Func<string, float> FixedAdvance(float advance) => text => text.Length * advance;
 
         /// <summary>
-        /// How many characters of a line retail keeps in <paramref name="width"/> before the "..." that marks the cut: all of
-        /// them when it fits, else the longest start that fits, the dots running past it (the search comment, #1494).
+        /// The longest start of a text, at most <paramref name="length"/> characters, that fits <paramref name="width"/>
+        /// (0: none does); <paramref name="widthOf"/> measures the start of a given length. The cut before retail's dots, which
+        /// run past the width (the target window's names, a search comment's lines).
         /// </summary>
-        public static int CutLength(string text, float width, Func<string, float> measure)
+        public static int LongestStart(int length, float width, Func<int, float> widthOf)
         {
-            ArgumentNullException.ThrowIfNull(text);
-            ArgumentNullException.ThrowIfNull(measure);
-            int length = text.Length;
-            while (length > 0 && measure(text[..length]) > width) length--;
-            return length;
+            ArgumentNullException.ThrowIfNull(widthOf);
+            while (length > 0 && widthOf(length) > width) length--;
+            return Math.Max(0, length);
         }
 
         /// <summary>The lines a box of <paramref name="height"/> holds at <paramref name="lineHeight"/> per line (at least 0).</summary>

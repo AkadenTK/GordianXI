@@ -533,7 +533,8 @@ namespace Gordian.Engine.Ui
                 box.SocialField = MacroField;
                 box.CommentLine = line;
             }
-            MacroField.OpenRich(comment.Lines[line], SearchComment.LineLength, SearchComment.PhraseLength, AutoTranslate?.Invoke(), Committed, enterStep: 1);
+            MacroField.OpenRich(comment.Lines[line], SearchComment.LineLength, SearchComment.PhraseLength, AutoTranslate?.Invoke(), Committed, enterStep: 1,
+                maxShownLength: SearchComment.LineLength);
             Changed?.Invoke();
             void Committed(ChatText typed, int step)
             {

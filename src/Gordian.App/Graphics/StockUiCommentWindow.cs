@@ -20,7 +20,7 @@ namespace Gordian.App.Graphics
         /// <summary>The line being typed scrolls past this: retail shows 37 digits (333 px) and not 38 (342 px).</summary>
         private const float TypedWidth = 335;
 
-        /// <summary>A line not being typed is cut with "..." past this: retail cut 35 digits and an "i" (320 px) back to the digits (315 px).</summary>
+        /// <summary>A line not being typed is cut with "..." past this: retail cut 35 digits and an "i" (320 px) back to the digits (315 px), a phrase's markers counted.</summary>
         private const float IdleWidth = 318;
 
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
@@ -36,7 +36,7 @@ namespace Gordian.App.Graphics
                 float y = placement.Y + (TextY + i * StockUiLogFont.CellHeight) * s;
                 if (i != menu.CommentLine || menu.SocialField is not { IsOpen: true } field)
                 {
-                    StockUiMacroWindow.DrawPhraseLine(renderer, library, font, logFont, Cut(comment.Lines[i], font, logFont), x, y, s, UiBlendMode.Add);
+                    StockUiMacroWindow.DrawPhraseLine(renderer, library, font, logFont, CutLine(comment.Lines[i], font, logFont), x, y, s, UiBlendMode.Add);
                     continue;
                 }
                 renderer.SetClip(x, y, (menu.Menu.Frame.Width - TextX) * s, StockUiLogFont.CellHeight * s); // a scrolled line starts left of its room
@@ -51,13 +51,7 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>A line as it shows while another is typed: cut with "..." when it is wider than <see cref="IdleWidth"/>.</summary>
-        private static ChatText Cut(ChatText line, UiFont font, StockUiLogFont? logFont)
-        {
-            Func<string, float> measure = logFont != null ? t => logFont.MeasureWidth(t) : t => font.MeasureWidth(t);
-            int kept = StockUiTextLayout.CutLength(line.Text, IdleWidth, measure);
-            if (kept == line.Text.Length) return line;
-            var start = line.Slice(0, kept);
-            return new ChatText(start.Text + "...", start.Phrases);
-        }
+        private static ChatLogText CutLine(ChatText line, UiFont font, StockUiLogFont? logFont) =>
+            StockUiMacroWindow.PhraseText(line).CutTo(IdleWidth, logFont != null ? t => logFont.MeasureWidth(t) : t => font.MeasureWidth(t));
     }
 }

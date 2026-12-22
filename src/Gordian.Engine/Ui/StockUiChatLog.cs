@@ -200,6 +200,33 @@ namespace Gordian.Engine.Ui
             return new ChatLogText(text, runs);
         }
 
+        /// <summary>
+        /// This text cut with "..." when it is wider than <paramref name="width"/>, a marker counting
+        /// <see cref="StockUiChatLog.MarkerAdvance"/>. A phrase the cut falls in keeps its opening marker and loses its closing one
+        /// (retail's search comment on local LSB, 2026-12-21, #1494).
+        /// </summary>
+        public ChatLogText CutTo(float width, Func<string, float> measure)
+        {
+            ArgumentNullException.ThrowIfNull(measure);
+            int kept = StockUiTextLayout.LongestStart(Text.Length, width, WidthOf);
+            if (kept == Text.Length) return this;
+            var runs = Runs.Where(r => r.Start < kept).Select(r => r with { Length = Math.Min(r.Length, kept - r.Start) });
+            return new ChatLogText(Text[..kept] + "...", runs.ToArray());
+
+            float WidthOf(int length)
+            {
+                float total = 0;
+                int pos = 0;
+                foreach (var marker in Runs)
+                {
+                    if (marker.Kind == ChatLogRunKind.Text || marker.Start >= length) continue;
+                    total += measure(Text[pos..marker.Start]) + StockUiChatLog.MarkerAdvance;
+                    pos = marker.End;
+                }
+                return total + measure(Text[pos..length]);
+            }
+        }
+
         /// <summary>This text after <paramref name="prefix"/>: the runs move with it.</summary>
         public ChatLogText Prefixed(string prefix)
         {

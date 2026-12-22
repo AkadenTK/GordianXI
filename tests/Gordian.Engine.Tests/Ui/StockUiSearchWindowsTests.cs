@@ -470,6 +470,17 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(notices); // retail prints nothing
         }
 
+        /// <summary>The balls <c>comgenre</c>'s own rows carry in <c>colorbal</c>: green, white, red, blue, pink, brown, yellow (#1494).</summary>
+        [Theory]
+        [InlineData(1, 16, 1)]
+        [InlineData(2, 0, 16)]
+        [InlineData(3, 32, 1)]
+        [InlineData(4, 0, 1)]
+        [InlineData(5, 48, 16)]
+        [InlineData(6, 32, 16)]
+        [InlineData(7, 16, 16)]
+        public void CommentDotOf_IsTheTypeListsBall(int genre, int x, int y) => Assert.Equal((x, y), StockUiSearch.CommentDotOf(genre));
+
         [Fact]
         public async Task EditComment_OpensWithTheLastCommentUnderAnyType()
         {

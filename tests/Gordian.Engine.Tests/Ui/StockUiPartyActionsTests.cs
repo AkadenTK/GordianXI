@@ -379,9 +379,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiPeople.OptionsMenu, menus.Top!.Name);
             // Retail's header and a row for each line, all in the same green; a line too wide is cut with "..." (#1494).
             await Until(() => { lock (tinted) return tinted.Count == 3; });
-            var measure = StockUiItemDescription.FontMeasure ?? StockUiItemDescription.DefaultMeasure;
-            string cut = new('8', StockUiTextLayout.CutLength(new string('8', 60), StockUiSearch.CommentLogWidth, measure));
-            Assert.InRange(cut.Length, 1, 59);
+            string cut = new('8', 45); // 336 px at the 7.45 px a character measures without a font
             Assert.Equal(new[] { "Ayame (Lv75 Samurai):", "  {Hello!} LFP", "  " + cut + "..." }, tinted.Select(t => t.Text.Text));
             Assert.Equal(new[] { ChatLogRunKind.AutoTranslateOpen, ChatLogRunKind.Text, ChatLogRunKind.AutoTranslateClose }, tinted[1].Text.Runs.Select(r => r.Kind));
             Assert.All(tinted, t => Assert.Equal(StockUiSearch.CommentLogColor, t.Tint));

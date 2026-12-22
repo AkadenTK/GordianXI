@@ -113,19 +113,20 @@ namespace Gordian.Engine.Ui
         /// Starts editing a line that holds auto-translate phrases (a macro line, #388), with the caret at its end: Tab completes
         /// from <paramref name="catalog"/> as the chat input line does, and a phrase counts <paramref name="phraseLength"/>
         /// towards <paramref name="maxLength"/>. <paramref name="commit"/> gets the kept line and a step (as <see cref="Open"/>).
+        /// <paramref name="maxShownLength"/> also limits the characters shown (<see cref="StockUiPhraseLine.MaxShownLength"/>).
         /// </summary>
         public void OpenRich(ChatText line, int maxLength, int phraseLength, AutoTranslateCatalog? catalog, Action<ChatText, int> commit,
-            bool escapeKeepsText = true, bool verticalMoves = true, int enterStep = 0)
+            bool escapeKeepsText = true, bool verticalMoves = true, int enterStep = 0, int maxShownLength = int.MaxValue)
         {
             ArgumentNullException.ThrowIfNull(line);
             ArgumentNullException.ThrowIfNull(commit);
             OpenCore(line, null, maxLength, phraseLength, catalog ?? AutoTranslateCatalog.Empty, true, commit, escapeKeepsText, verticalMoves,
-                false, enterStep);
+                false, enterStep, maxShownLength: maxShownLength);
         }
 
         private void OpenCore(ChatText line, string? plain, int maxLength, int phraseLength, AutoTranslateCatalog catalog, bool rich,
             Action<ChatText, int> commit, bool escapeKeepsText, bool verticalMoves, bool passGameKeys, int enterStep,
-            Func<char, bool>? accepts = null)
+            Func<char, bool>? accepts = null, int maxShownLength = int.MaxValue)
         {
             lock (_sync)
             {
@@ -138,6 +139,7 @@ namespace Gordian.Engine.Ui
                 _accepts = accepts;
                 _line.MaxLength = MaxLength;
                 _line.PhraseLength = phraseLength;
+                _line.MaxShownLength = maxShownLength;
                 _line.Catalog = catalog;
                 _line.Reset(line);
                 if (plain != null) foreach (char c in plain) _line.Insert(c);
