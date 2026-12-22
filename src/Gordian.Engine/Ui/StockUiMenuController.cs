@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Threading.Tasks;
 using Gordian.Engine.Actions;
 using Gordian.Core.Diagnostics;
+using Gordian.Core.Network.Packets;
 using Gordian.Engine.Input;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Ui;
@@ -305,8 +306,11 @@ namespace Gordian.Engine.Ui
         /// <summary>An event query's options in row order (their numbers are the choice numbers reported to the script).</summary>
         public IReadOnlyList<StockUiQueryOption> QueryOptions { get; internal set; } = Array.Empty<StockUiQueryOption>();
 
-        /// <summary>Receives an event query's answer: an option number, or 255 when cancelled.</summary>
+        /// <summary>Receives an event query's answer: an option number, or 255 when cancelled or closed.</summary>
         internal Action<int>? QueryCompleted { get; init; }
+
+        /// <summary>Runs after <see cref="QueryCompleted"/> when the player cancelled the query, not when something else closed it.</summary>
+        internal Action? QueryCancelled { get; init; }
 
         public bool IsQuery => QueryCompleted != null;
 
@@ -1005,6 +1009,7 @@ namespace Gordian.Engine.Ui
             closed.Cancelled = true;
             closed.Prompt?.TrySetResult(false);
             closed.QueryCompleted?.Invoke(255);
+            closed.QueryCancelled?.Invoke();
             if (IsFontColorEditor(closed)) _fontColorEditing = null;
             if (closed.IsQuantity && closed.Parent is { } list) list.ShowsQuantity = false;
             if (closed.IsShopConfirm && closed.Parent is { } shopList) shopList.ShowsShopConfirm = false;
@@ -1012,7 +1017,7 @@ namespace Gordian.Engine.Ui
             if (closed.IsShopList) lock (_sync) _confirmPending = null;
             // Cancel on Price History / Bid / Sort scrolls the chosen row to the list's top (#946).
             if (closed.Name.Equals(StockUiAuction.ItemMenu, StringComparison.OrdinalIgnoreCase) && closed.Parent is { IsAuctionList: true } auctionList
-                && ReferenceEquals(Top, auctionList)) lock (_sync) ScrollChosenRowToTop(auctionList);
+                && ReferenceEquals(Top, auctionList)) lock (_sync) ScrollRowToTop(auctionList, auctionList.EntryIndex(auctionList.SelectedButtonId));
             if (closed.IsShopMenu) EndShopSession();
             Changed?.Invoke();
         }
@@ -1184,15 +1189,17 @@ namespace Gordian.Engine.Ui
         /// retail's two-option "Are you sure?" in the Mog House tutorial (event 30000) is 88 px tall, its third row empty
         /// (retail on local LSB, UI 1:1, 2026-12-13, #1175). Confirm answers with
         /// the option's number, Cancel with 255, through <paramref name="completed"/>; with <paramref name="refusesCancel"/>
-        /// Cancel only buzzes (<see cref="StockUiOpenMenu.RefusesCancel"/>). Returns the open menu, or null when the UI is
-        /// not loaded (the caller then treats the query as cancelled).
+        /// Cancel only buzzes (<see cref="StockUiOpenMenu.RefusesCancel"/>). A query something else closes (an event, a zone
+        /// change) answers 255 too; <paramref name="cancelled"/> runs only for the player's own Cancel, so a step back to
+        /// another menu belongs there. Returns the open menu, or null when the UI is not loaded (the caller then treats the
+        /// query as cancelled).
         /// </summary>
         public StockUiOpenMenu? OpenQuery(IReadOnlyList<string> comments, IReadOnlyList<StockUiQueryOption> options, int cursorIndex, Action<int> completed,
-            int maxRows = QueryMaxRows, bool refusesCancel = false)
+            int maxRows = QueryMaxRows, bool refusesCancel = false, Action? cancelled = null)
         {
             var library = _library;
             if (library == null || options.Count == 0 || !library.TryGetMenu(QueryMenu, out var template)) return null;
-            return PushQuery(QueryDefinition(template, comments.Count, Math.Min(options.Count, Math.Max(1, maxRows))), comments, options, cursorIndex, completed, refusesCancel);
+            return PushQuery(QueryDefinition(template, comments.Count, Math.Min(options.Count, Math.Max(1, maxRows))), comments, options, cursorIndex, completed, refusesCancel, cancelled);
         }
 
         /// <summary>
@@ -1254,13 +1261,13 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Opens <paramref name="definition"/> as a query over the top window, one option per row.</summary>
         private StockUiOpenMenu PushQuery(UiMenuDefinition definition, IReadOnlyList<string> comments, IReadOnlyList<StockUiQueryOption> options,
-            int cursorIndex, Action<int> completed, bool refusesCancel)
+            int cursorIndex, Action<int> completed, bool refusesCancel, Action? cancelled = null)
         {
             int visible = Math.Min(options.Count, definition.Buttons.Count);
             var rows = new List<StockUiListRow>(options.Count);
             foreach (var option in options) rows.Add(new StockUiListRow(rows.Count + 1, option.Text, false));
 
-            var menu = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), null, visible) { QueryCompleted = completed, ItemLookup = ItemLookup, RefusesCancel = refusesCancel };
+            var menu = new StockUiOpenMenu(definition, Top, Array.Empty<string>(), null, visible) { QueryCompleted = completed, QueryCancelled = cancelled, ItemLookup = ItemLookup, RefusesCancel = refusesCancel };
             menu.Comments = comments;
             menu.QueryOptions = options;
             menu.Rows = rows;
@@ -1954,9 +1961,10 @@ namespace Gordian.Engine.Ui
                     {
                         // The shop list's end rows link to themselves: up from the first row and down from the last
                         // (or from the last row with an item) scroll the list, wrapping at the ends. The item list
-                        // (inventor) is authored the same way. The synthesis material list stops at its ends (retail on
-                        // local LSB, 2026-12-14, #1255).
-                        changed = ScrollList(top, direction == InputAction.MenuDown, wrap: top.ItemListKind != StockUiItemListKind.SynthesisMaterials);
+                        // (inventor) is authored the same way. The synthesis material list and a trade's stop at their ends
+                        // (retail on local LSB, 2026-12-14, #1255, and 2026-12-21, #1488).
+                        changed = ScrollList(top, direction == InputAction.MenuDown,
+                            wrap: top.ItemListKind != StockUiItemListKind.SynthesisMaterials && top.Parent is not { IsTradeWindow: true });
                     }
                     else if (top.IsActionList || top.PagesAsList)
                     {
@@ -3097,7 +3105,8 @@ namespace Gordian.Engine.Ui
         /// Whether Confirm on the menu taking input would be refused: a shop row you cannot take (greyed: too dear, out of the
         /// guild's stock, or one the shop will not buy), for which retail plays se4 and nothing else (#1012); or an action list's
         /// row the list refuses (<see cref="RowRefusal"/>), for which retail plays se4 before its line (#1072); or a greyed item
-        /// row or the synthesis grid's OK with nothing it can make (#1411).
+        /// row or the synthesis grid's OK with nothing it can make (#1411); or a treasure row you passed on or a greyed Cast Lot
+        /// or Pass (#1541).
         /// </summary>
         private bool RefusesConfirm()
         {
@@ -3110,6 +3119,9 @@ namespace Gordian.Engine.Ui
             // Support Job before the character has one (retail, maintainer's check 2026-12-16, #1284).
             if (top is { IsJobChangeMenu: true }) return top.IsGreyed(top.SelectedButtonId);
             if (top is { IsDeliveryWindow: true }) return RefusesDelivery(top);
+            // A treasure row you passed on, and a greyed Cast Lot (retail se4 on local LSB, 2026-12-22, #1541).
+            if (top is { IsTreasureList: true }) return top.SelectedTreasureRow is { Entry: TreasureEntryKind.Pass };
+            if (top is { TreasureActionSlot: not null }) return top.IsGreyed(top.SelectedButtonId);
             // A greyed row of the synthesis lists or an Items list, and the grid's OK when it is greyed or refuses what the grid
             // holds (retail on local LSB, 2026-12-19, #1411).
             if (top is { ItemListKind: StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.Items, IsManualSort: false })

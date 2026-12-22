@@ -29,5 +29,23 @@ namespace Gordian.Core.Tests.Resources
             // Mount key items carry a leading note glyph in the table ("♪Chocobo companion").
             Assert.EndsWith(expected, name);
         }
+
+        /// <summary>The articles the retail client prints (local LSB, 2026-12-22, #1531): the table's own, "a Ivory Key" included.</summary>
+        [Theory]
+        [InlineData(1u, "the")]     // Zeruhn report
+        [InlineData(3u, "a")]       // blue acidity tester
+        [InlineData(56u, "an")]     // archducal audience permit
+        [InlineData(1109u, "a")]    // Ivory Key
+        [InlineData(19u, "some")]   // clock tower oil
+        public void KeyItemArticle_ComesFromTheTable(uint keyItemId, string expected)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+
+            Assert.True(rm.TryGetKeyItemArticle(keyItemId, out var article));
+            Assert.Equal(expected, article);
+            Assert.False(rm.TryGetKeyItemArticle(0xFFFFF, out _));
+        }
     }
 }

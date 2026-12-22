@@ -647,8 +647,9 @@ namespace Gordian.Engine.Ui
             {
                 foreach (string line in SplitServerMessage(message)) Log.Add(ChatLogChannel.ServerMessage, line);
             };
+            // Basic system messages: retail's line moved with that row (local LSB, 2026-12-21, #1459).
             party.InviteReceived += invite =>
-                Log.Add(ChatLogChannel.System, InviteLine(invite));
+                Log.Add(new ChatLogLine(ChatLogChannel.System, InviteLine(invite), DateTime.Now, StockUiFontColorId.BasicSystem));
             combat.ActionExecuted += record =>
             {
                 // Each line takes its Font Colors row and Log page type from what it reports and whom (StockUiCombatLog).
@@ -668,7 +669,7 @@ namespace Gordian.Engine.Ui
                 uint me = LocalPlayerId();
                 foreach (var line in CombatLogFormatter.FormatBattleMessageLines(record, resolveEntityName, entityTakesArticle: entityTakesArticle, entityIsFemale: entityIsFemale))
                 {
-                    if (line.Text.Length > 0) Log.Add(StockUiCombatLog.LineFor(line, record.MessageId, record.CasterId, record.TargetId, me, DateTime.Now));
+                    if (line.Text.Length > 0) Log.Add(StockUiCombatLog.LineFor(line, record.MessageId, record.CasterId, record.TargetId, me, DateTime.Now, MemberSideOf));
                 }
             };
             combat.BattleMessageReceived += AddBattleMessage;
@@ -721,6 +722,12 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Who an entity is to the player, for the Chat Filters' battle rows (<see cref="StockUiBattleFilter"/>).</summary>
         public Func<uint, BattleFilterSide>? BattleSideOf { get; set; }
+
+        /// <summary>
+        /// You, your party's or your alliance's member, or null for anyone else, pets included: the defeat lines' colours
+        /// (<see cref="StockUiCombatLog.DefeatTint"/>).
+        /// </summary>
+        public Func<uint, BattleFilterSide?>? MemberSideOf { get; set; }
 
         /// <summary>
         /// Whether the Chat Filters hide a battle message between these two. Only the log line goes: the action still plays,

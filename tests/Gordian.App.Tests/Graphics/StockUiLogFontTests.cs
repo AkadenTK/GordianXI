@@ -16,11 +16,14 @@ namespace Gordian.App.Tests.Graphics
         private const char Glyph = 'l';
 
         /// <summary>A sheet of 64 cells to a row with <see cref="Glyph"/>'s cell filled by <paramref name="paint"/>.</summary>
-        private static DecodedTexture Sheet(int cell, System.Action<System.Action<int, int, byte, byte>> paint)
+        private static DecodedTexture Sheet(int cell, System.Action<System.Action<int, int, byte, byte>> paint) => Sheet(cell, Glyph - 0x20, paint);
+
+        /// <summary>A sheet of 64 cells to a row, up to the row of the accented letters, with cell <paramref name="index"/> filled.</summary>
+        private static DecodedTexture Sheet(int cell, int index, System.Action<System.Action<int, int, byte, byte>> paint)
         {
-            int width = 64 * cell, height = 4 * cell;
+            int width = 64 * cell, height = 11 * cell;
             var rgba = new byte[width * height * 4];
-            int sx = (Glyph - 0x20) % 64 * cell, sy = (Glyph - 0x20) / 64 * cell;
+            int sx = index % 64 * cell, sy = index / 64 * cell;
             paint((x, y, value, alpha) =>
             {
                 int i = ((sy + y) * width + sx + x) * 4;
@@ -147,11 +150,27 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(7.5f, font.GetAdvance(Glyph));       // rightmost ink 11 / 2 + 2
         }
 
+        /// <summary>The accented letters' cells run in Latin-1 order from À (cell 622), so é is cell 663 (#1532).</summary>
+        [Fact]
+        public void AccentedLetters_ComeFromTheirOwnCells()
+        {
+            var sheet = Sheet(16, 663, set =>
+            {
+                for (int y = 2; y < 14; y++) for (int x = 1; x < 8; x++) set(x, y, 0xF0, 0xFF);
+            });
+            var font = StockUiLogFont.Build(sheet, "accents")!;
+            Assert.Equal(9, font.GetAdvance('é'));            // rightmost ink 7 + 2
+            Assert.Equal(7, font.GetAdvance('è'));            // its neighbour's cell is empty: a space's advance
+            var (x, y) = font.CellOrigin('é');
+            Assert.Equal(0xFF, font.Atlas.RgbaPixels[((y + 6) * font.Atlas.Width + x + 6) * 4 + 3]);
+            Assert.Equal((-1, -1), font.CellOrigin('ā'));     // U+0101 is past the run
+        }
+
         [Fact]
         public void SheetOutsideTheLayout_BuildsNoFont()
         {
             Assert.Null(StockUiLogFont.Build(new DecodedTexture("moji", 1000, 2048, new byte[1000 * 2048 * 4]), "bad"));
-            Assert.Null(StockUiLogFont.Build(new DecodedTexture("moji", 1024, 32, new byte[1024 * 32 * 4]), "short"));
+            Assert.Null(StockUiLogFont.Build(new DecodedTexture("moji", 1024, 160, new byte[1024 * 160 * 4]), "short"));
         }
     }
 }

@@ -139,7 +139,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Confirm on a list row: opens Cast Lot / Pass over the list's right part, <see cref="StockUiTreasurePool.ActionWindowGap"/>
-        /// past the row's right edge and level with the row (the row's place in layout space; #1080).
+        /// past the row's right edge and level with the row (the row's place in layout space; #1080). The cursor is on Cast Lot
+        /// even when it is greyed after a lot, and a row you passed on opens nothing (retail on local LSB, 2026-12-22, #1541).
         /// </summary>
         private void ActivateTreasureRow(StockUiOpenMenu list)
         {
@@ -147,6 +148,11 @@ namespace Gordian.Engine.Ui
             if (list.SelectedTreasureRow is not { } row || library == null || !library.TryGetMenu(StockUiTreasurePool.ActionMenu, out var template)) return;
             var slot = TreasurePool?.GetSlot(row.Slot);
             if (slot == null) return;
+            if (slot.Entry == TreasureEntryKind.Pass)
+            {
+                GordianLog.Info(LogCategories.Treasure, $"Cast Lot / Pass not opened: slot={row.Slot} item={slot.ItemId} reason=already passed");
+                return;
+            }
             var button = list.SelectedButton;
             var listFrame = list.Menu.Frame;
             var frame = new UiMenuFrame
@@ -172,9 +178,8 @@ namespace Gordian.Engine.Ui
                 Buttons = template.Buttons,
             };
             var menu = new StockUiOpenMenu(definition, list, Array.Empty<string>(), null) { TreasureActionSlot = row.Slot };
-            var greyed = ActionGreyed(slot);
-            menu.SetGreyed(greyed);
-            menu.SelectedButtonId = greyed?.Contains(StockUiTreasurePool.LotButton) == true ? StockUiTreasurePool.PassButton : StockUiTreasurePool.LotButton;
+            menu.SetGreyed(ActionGreyed(slot));
+            menu.SelectedButtonId = StockUiTreasurePool.LotButton;
             lock (_sync)
             {
                 var open = new StockUiOpenMenu[_open.Length + 1];
@@ -231,7 +236,11 @@ namespace Gordian.Engine.Ui
             }
         }
 
-        /// <summary>Confirm on Cast Lot or Pass: sends 0x041 / 0x042 and returns to the list (the 0x0D3 answer updates it).</summary>
+        /// <summary>
+        /// Confirm on Cast Lot or Pass: sends 0x041 / 0x042 and returns to the list (the 0x0D3 answer updates it). A greyed
+        /// button does nothing (<see cref="RefusesConfirm"/> buzzes), and a lot refused by <see cref="TreasureLotRefusal"/>
+        /// returns to the list with the reason in the error colour (retail on local LSB, 2026-12-22, #1541).
+        /// </summary>
         private void ActivateTreasureAction(StockUiOpenMenu menu, UiMenuButton button)
         {
             byte slot = menu.TreasureActionSlot!.Value;
@@ -242,7 +251,6 @@ namespace Gordian.Engine.Ui
             if (menu.IsGreyed(button.ButtonId))
             {
                 GordianLog.Info(LogCategories.Treasure, $"{what} refused in the window: slot={slot} item={itemId} reason=already {(poolSlot?.Entry == TreasureEntryKind.Pass ? "passed" : "lotted")}");
-                NoticePosted?.Invoke(lot ? "You have already cast lots on or passed this item." : "You have already passed on this item.");
                 return;
             }
             if (poolSlot == null)
@@ -255,7 +263,8 @@ namespace Gordian.Engine.Ui
             {
                 // Retail checks before sending, and LandSandBoat would ignore the lot without a word (treasure_pool.cpp).
                 GordianLog.Info(LogCategories.Treasure, $"Cast Lot refused in the window: slot={slot} item={itemId} reason={refusal.Reason}");
-                NoticePosted?.Invoke(refusal.Message);
+                CloseMenu(menu);
+                ErrorPosted?.Invoke(refusal.Message);
                 return;
             }
             CloseMenu(menu);
@@ -271,9 +280,10 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Why a lot on a pool item would be refused, as retail checks it before sending (null when it may go): a full
-        /// inventory ("You cannot cast lots. Your inventory is full.", ROM/165/70 #125) or a Rare item the character already
-        /// holds in any container but the recycle bin ("You can only hold one item of this type.", ROM/165/70 #126).
+        /// Why a lot on a pool item would be refused, as retail checks it before sending (null when it may go): a Rare item the
+        /// character already holds in any container but the recycle bin ("You can only hold one item of this type.", ROM/165/70
+        /// #126), or a full inventory ("You cannot cast lots. Your inventory is full.", ROM/165/70 #125). With both, retail
+        /// names the Rare item (local LSB, 2026-12-22, #1541).
         /// LandSandBoat refuses both silently (<c>CTreasurePool::lotItem</c>, <c>charutils::HasItem</c>). The inventory
         /// counts as full only once its size is known (S2C 0x01C).
         /// </summary>
@@ -282,16 +292,6 @@ namespace Gordian.Engine.Ui
             ArgumentNullException.ThrowIfNull(slot);
             var inventory = Inventory;
             if (inventory == null) return null;
-            var bag = inventory.GetContainer(ContainerId.Inventory);
-            if (bag.MaxSize > 0)
-            {
-                int used = 0;
-                foreach (var item in inventory.SnapshotItems(ContainerId.Inventory))
-                {
-                    if (item.Slot >= 1 && item.ItemId != 0) used++;
-                }
-                if (used >= bag.MaxSize) return ("inventory full", StockUiTreasurePool.InventoryFullMessage);
-            }
             var record = ItemLookup?.Invoke(slot.ItemId);
             if (record != null && (record.Flags & StockUiTreasurePool.RareFlag) != 0)
             {
@@ -303,6 +303,16 @@ namespace Gordian.Engine.Ui
                         if (item.ItemId == slot.ItemId) return ("rare item already held", StockUiTreasurePool.RareHeldMessage);
                     }
                 }
+            }
+            var bag = inventory.GetContainer(ContainerId.Inventory);
+            if (bag.MaxSize > 0)
+            {
+                int used = 0;
+                foreach (var item in inventory.SnapshotItems(ContainerId.Inventory))
+                {
+                    if (item.Slot >= 1 && item.ItemId != 0) used++;
+                }
+                if (used >= bag.MaxSize) return ("inventory full", StockUiTreasurePool.InventoryFullMessage);
             }
             return null;
         }

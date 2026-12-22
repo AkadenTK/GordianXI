@@ -67,7 +67,7 @@ namespace Gordian.Engine.Ui
             return options;
         }
 
-        /// <summary>The exit mode for an area list answer: a city area's Option mode or the Mog Garden, null for Cancel (255) or anything else.</summary>
+        /// <summary>The exit mode for an area list answer: a city area's Option mode or the Mog Garden, null for Cancel or a closed list (255) or anything else.</summary>
         public static MogHouseExitMode? AreaModeOf(int answer, int areaCount) =>
             answer == (int)MogHouseExitMode.MogGarden ? MogHouseExitMode.MogGarden
             : answer >= 1 && answer <= areaCount && answer <= (int)MogHouseExitMode.Option4 ? (MogHouseExitMode)answer : null;

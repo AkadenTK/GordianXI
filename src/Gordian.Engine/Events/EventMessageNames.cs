@@ -7,7 +7,7 @@ namespace Gordian.Engine.Events
 {
     /// <summary>
     /// Resolves the names a dialog line's 0x01 tags ask for (<see cref="IEventMessageContext.ResolveName"/>) from the
-    /// game's own tables: items (the item DATs' name, log name and plural log name), key items (name and plural), zone
+    /// game's own tables: items (the item DATs' name, log name and plural log name), key items (name, plural and article), zone
     /// names (d_msg ROM/165/84), weather nouns and adjectives (d_msg ROM/165/79), status names and adjectives (d_msg
     /// ROM/180/102, the basic-message table's 0x01 kinds 0x13 / 0x14), Records of Eminence objective names (ROM/307/16), Unity leader names (d_msg ROM/165/61 rows 419-429) and Trust lines (d_msg ROM/311/74, kind 0x88). The kinds come from <see cref="EventMessageFormatter"/>, which maps the other tag kinds
     /// onto these.
@@ -32,8 +32,14 @@ namespace Gordian.Engine.Events
                     return resources.TryGetItem((uint)id, out var logItem) && logItem != null ? StockUiShop.LongName(logItem) : null;
                 case EventMessageFormatter.ItemPluralKind:
                     return resources.TryGetItem((uint)id, out var pluralItem) && pluralItem != null ? StockUiShop.PluralName(pluralItem) : null;
+                // Key item 0 is none: retail prints nothing ("Here's .", local LSB, 2026-12-22), and the table's id-0 rows are its
+                // category separators.
+                case EventMessageFormatter.KeyItemKind or EventMessageFormatter.KeyItemArticleKind or EventMessageFormatter.KeyItemPluralKind when id == 0:
+                    return string.Empty;
                 case EventMessageFormatter.KeyItemKind:
                     return resources.TryGetKeyItemName((uint)id, out var keyItem) ? keyItem : null;
+                case EventMessageFormatter.KeyItemArticleKind:
+                    return resources.TryGetKeyItemArticle((uint)id, out var article) ? article : null;
                 case EventMessageFormatter.KeyItemPluralKind:
                     return resources.TryGetKeyItemPlural((uint)id, out var keyItems) ? keyItems : null;
                 case EventMessageFormatter.ZoneKind:

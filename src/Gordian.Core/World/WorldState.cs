@@ -669,6 +669,18 @@ namespace Gordian.Core.World
             return true;
         }
 
+        /// <summary>The doors that were open when their entity was removed (<see cref="IsDoorLeftOpen"/>); under <c>_syncRoot</c>.</summary>
+        private readonly HashSet<string> _doorsLeftOpen = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Whether the zone door of an id was open when its entity was last removed: with no entity it stays open until the next
+        /// zone change, as on retail (#1504).
+        /// </summary>
+        internal bool IsDoorLeftOpen(string doorId)
+        {
+            lock (_syncRoot) return _doorsLeftOpen.Contains(doorId);
+        }
+
         /// <summary>
         /// Removes an entity by Server ID (e.g. on despawn or zone transition).
         /// </summary>
@@ -681,6 +693,11 @@ namespace Gordian.Core.World
                 {
                     _byTargetIndex.Remove(removed.TargetIndex);
                     _grid.Remove(removed);
+                    if (removed.Type == EntityType.Door && removed.TransportId.Length > 0)
+                    {
+                        if (Gordian.Core.World.Collision.ZoneDoors.StatusOf(removed) == Gordian.Core.World.Collision.ZoneDoors.StatusOpen) _doorsLeftOpen.Add(removed.TransportId);
+                        else _doorsLeftOpen.Remove(removed.TransportId);
+                    }
                 }
             }
 
@@ -844,6 +861,7 @@ namespace Gordian.Core.World
                 _byServerId.Clear();
                 _byTargetIndex.Clear();
                 _shownToPlayer.Clear();
+                _doorsLeftOpen.Clear();
                 _grid.Clear();
             }
             WorldCleared?.Invoke();
