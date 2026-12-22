@@ -117,7 +117,7 @@ The `Mode` of S2C 0x032 / 0x033 / 0x034 and the zone-in `EventMode` of S2C 0x00A
 | Value | LandSandBoat name | Meaning | In `CutsceneFlags` | Read by GordianXI |
 |---|---|---|---|---|
 | 0x0001 | RESET_CAMERA | at the end, the player back at the server's position and the camera behind | `ResetCamera` | no |
-| 0x0002 | NO_PCS | other players not in the event are not drawn | `NoPcs` | yes: `EventDialogController` hides them, late arrivals too; from the server's flags and from 0x38's mask ([#704](https://github.com/GordianXI/GordianXI/issues/704)) |
+| 0x0002 | NO_PCS | other players not in the event are not drawn | `NoPcs` | yes: `EventDialogController` hides them, late arrivals too; from the server's flags and from 0x38's mask ([#704](https://github.com/GordianXI/GordianXI/issues/704)); from the mask alone it also hides the status icons until the event ends ([#1490](https://github.com/GordianXI/GordianXI/issues/1490)) |
 | 0x0004 | SEND_POSITION | keep sending the player's position while the event moves it | `SendPosition` | no |
 | 0x0008 | UNKNOWN_0008 | often set, unused by the client | absent | |
 | 0x0010 | NO_NPCS | NPCs and monsters not in the event are not drawn | `NoNpcs` | yes, as NO_PCS (both sources) |
@@ -132,7 +132,7 @@ The `Mode` of S2C 0x032 / 0x033 / 0x034 and the zone-in `EventMode` of S2C 0x00A
 | 0x2000 | IGNORE_UNLOCK | ignore the server's event-unlock message | absent | |
 | 0x4000 | UNUSED_4000 | never read by the client | absent | |
 | 0x8000 | GROUND_SNAP_ON_END | put actors back on the terrain when the event ends | absent | |
-| 0x10000 | HIDE_TARGET_WINDOW | no target window during the event | `HideTargetWindow` | no |
+| 0x10000 | HIDE_TARGET_WINDOW | no target window during the event | `HideTargetWindow` | no: the target window is hidden in every event, with the flag or not ([#1490](https://github.com/GordianXI/GordianXI/issues/1490)) |
 
 **Differs from LandSandBoat:** `CutsceneFlags` declares 10 of LandSandBoat's 17 bits. The new-character intros use RESET_CAMERA | NO_PCS | OPENING_MODE, the Windurst Waters and Woods intros add NO_NPCS (`CutsceneFlags` doc comment). The event's own mode mask set by opcode 0x38 (`EventScene.EventModeLocal`, retail `CliEventModeLocal`) is a separate word ([ui/stock-ui.md](../ui/stock-ui.md#dialog-text-chunk-6)). GordianXI reads its NO_PCS (0x02) and NO_NPCS (0x10) bits at these positions, OR'ed with the server's flags ([#704](https://github.com/GordianXI/GordianXI/issues/704), [events/opcodes.md](../events/opcodes.md#0x38)); its other bits are not read.
 
@@ -221,7 +221,8 @@ Values not listed (the fishing family 38-62, numbered unknowns) are not read.
 | Imp (`imp`) | 4 or 0 horn intact → 0, 5 or 1 horn broken → 1 | `mixins/families/imp.lua` |
 | Hpemde (`hebi`, or `2dl0` / `2tl0` with `sp20` / `sp30`) | 0 or 6 surfaced → 0, 3 open mouth → 1, 5 diving → 2 | `mixins/families/hpemde.lua` |
 | Omega (`omeg`, or `1dl0` / `1lk0` / `1un0`) | 0 quadruped → 0, 1 biped → 1 | LandSandBoat Apollyon / Proto-Omega skill lists |
-| Any model with mode-1 / mode-2 clips | 1 → 1, 2 → 2 | GordianXI convention, not from a reference |
+| A model whose `ini1`-`ini3` set (op 0x8C) another stance than the state's number: 1148, 1149, 1154, 261, 263, 322-325 ([#1475](https://github.com/GordianXI/GordianXI/issues/1475)); read before every family above | low two bits n → the stance `ini<n>` sets (`init` for 0). Jailer of Hope (1154): 5 under water → 0, 6 surfaced → 1 | model DATs; LandSandBoat `Jailer_of_Hope.lua`; 1154 checked against retail, the rest *inference* |
+| Any other model with mode-1 / mode-2 clips | 1 → 1, 2 → 2 | GordianXI convention, not from a reference |
 | State-driven models (the routine `ids0`: treasure caskets 965 / 966, the furnaces, gates, crates) | low two bits: 1 → `1dl`, 2 → `2dl`, else `idl`; bit 2 (4-7), the spawn bit, sets the state without its transition only when the entity is first seen; a change on an entity in view plays the `sp??` routine `mse<state>` links first, with or without the bit. Casket on the wire: 4 at spawn, 5 opened, 6 after the event (retail and local LandSandBoat, [#582](https://github.com/GordianXI/GordianXI/issues/582), [#707](https://github.com/GordianXI/GordianXI/issues/707); see [entities-and-animation.md](../world/entities-and-animation.md)) | LandSandBoat `caskets.lua`, `nyzul/armoury_crate.lua`, `entity_update.cpp`; *inference* |
 | Any fixed model with the routine `@scd` | 3 (7 in LandSandBoat's spawn packet, which sets bit 2 under any non-zero value) while idle → loops `@scd`, the NPC at work ([#455](https://github.com/GordianXI/GordianXI/issues/455)); the stance is unchanged | LandSandBoat `npcs.yaml` (85 of its 86 sub-animation-3 fixed-model NPCs); *inference* |
 

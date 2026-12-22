@@ -2,6 +2,9 @@
 using System.IO;
 using Gordian.Core.Animation;
 using Gordian.Core.Resources;
+using Gordian.Core.Resources.Graphics;
+using Gordian.Core.Resources.Models;
+using Gordian.Tests.Shared;
 using Xunit;
 
 namespace Gordian.Core.Tests.Animation
@@ -151,6 +154,77 @@ namespace Gordian.Core.Tests.Animation
             var routine = NpcStanceResolver.ResolveStateTransitionRoutine(furnace, 0, 1)!;
             Assert.Equal("sp01", routine.Name);
             Assert.StartsWith("pop", routine.Segments[0].ClipName);
+        }
+
+        /// <summary>
+        /// #1475: the Jailer of Hope spawns under the water on sub-animation 5 and surfaces on 6, where its <c>ini2</c> sets
+        /// stance 1. In view it comes up with <c>ini2</c>'s <c>up0</c>; first seen on 6 it is already up.
+        /// </summary>
+        [Fact]
+        public void JailerOfHope_SurfacesOnSix()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var jailer = EntityModelLoader.LoadMonsterModel(1154, rm.LoadDatBytesByFileId)!;
+            Assert.Equal(0, NpcStanceResolver.ResolveEffectiveStance(jailer, 5));
+            Assert.Equal(1, NpcStanceResolver.ResolveEffectiveStance(jailer, 6));
+            Assert.Equal(0, NpcStanceResolver.ResolveEffectiveStance(jailer, 7));
+
+            var firstSeenUp = new EntityAnimationState();
+            firstSeenUp.Advance(1f / 60f, AnimationCategory.Idle, 6, jailer);
+            Assert.Null(firstSeenUp.ActiveRoutine);
+            Assert.Same(jailer.Animations["1dl0"], firstSeenUp.CurrentClip);
+
+            var state = new EntityAnimationState();
+            for (int i = 0; i < 60; i++) state.Advance(1f / 60f, AnimationCategory.Idle, 5, jailer);
+            Assert.Same(jailer.Animations["idl0"], state.CurrentClip);
+            state.Advance(1f / 60f, AnimationCategory.Idle, 6, jailer);
+            Assert.Equal("ini2", state.ActiveRoutine?.Name);
+            for (int i = 0; i < 600; i++) state.Advance(1f / 60f, AnimationCategory.Idle, 6, jailer);
+            Assert.Null(state.ActiveRoutine);
+            Assert.Same(jailer.Animations["1dl0"], state.CurrentClip);
+        }
+
+        /// <summary>
+        /// #1475: the stance <c>ini&lt;state&gt;</c> sets wins where a routine sets another than its state's number (the Jailer of
+        /// Hope's 0, 1, 0), over the Uragnite rule its <c>1tl0</c> would match on 5; with each state its own, that rule stands.
+        /// </summary>
+        [Theory]
+        [InlineData(0, 1, 0, true, 0, 1, 0)]
+        [InlineData(1, 2, 3, false, 1, 0, 0)]
+        public void StanceSetByTheEntryRoutines_WinsWhenItIsNotTheStatesNumber(byte ini1, byte ini2, byte ini3, bool remaps, int on5, int on6, int on7)
+        {
+            var model = new EntityModel { Name = "Synthetic" };
+            foreach (string name in new[] { "idl0", "1dl0", "1tl0" }) model.Animations[name] = StateModelBuilder.Clip(name, 1f);
+            byte[] stances = { ini1, ini2, ini3 };
+            for (int i = 0; i < stances.Length; i++)
+            {
+                byte[] set = MotionRoutineBuilder.Command(0x8C, 3, 0, 0);
+                set[8] = stances[i];
+                string name = $"ini{i + 1}";
+                model.RawMotionRoutines[name] = MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(2, set), name)!;
+            }
+
+            Assert.Equal(remaps, NpcStanceResolver.RemapsItsStates(model));
+            Assert.Equal(on5, NpcStanceResolver.ResolveEffectiveStance(model, 5));
+            Assert.Equal(on6, NpcStanceResolver.ResolveEffectiveStance(model, 6));
+            Assert.Equal(on7, NpcStanceResolver.ResolveEffectiveStance(model, 7));
+        }
+
+        /// <summary>#1475: a model whose routines set no stance but the state's own number keeps the family patterns.</summary>
+        [Theory]
+        [InlineData(1154u, true)]
+        [InlineData(261u, true)]
+        [InlineData(322u, true)]
+        [InlineData(450u, false)]
+        [InlineData(1102u, false)]
+        public void RemapsItsStates_OnlyWhenARoutineSetsAnotherStance(uint modelId, bool expected)
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            Assert.Equal(expected, NpcStanceResolver.RemapsItsStates(EntityModelLoader.LoadMonsterModel(modelId, rm.LoadDatBytesByFileId)!));
         }
     }
 }

@@ -3684,11 +3684,12 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Whether a key that stands for a command (Log Out, Heal, Attack, Check) is refused because the character is
+        /// Whether a key that stands for a command (Log Out, Heal, Attack, Check, Ranged Attack, Call For Help) is refused because the character is
         /// unconscious and the command is one <see cref="UsableWhileUnconscious"/> refuses (#843). With
         /// <paramref name="say"/> the refusal prints in the error colour, as retail does for its Heal keys (H, and keypad
         /// <c>*</c> with nothing targeted); retail's Pause (Log Out), Ctrl+A and Ctrl+C print nothing while KO'd (retail
-        /// under Ashita on LandSandBoat after <c>!hp 0</c>, 2026-12-07).
+        /// under Ashita on LandSandBoat after <c>!hp 0</c>, 2026-12-07), nor do its Ranged Attack and Call For Help keys
+        /// (2026-12-20, #1484).
         /// </summary>
         public bool RefuseKeyWhileUnconscious(ChatCommandResultKind kind, bool say)
         {
@@ -4114,12 +4115,11 @@ namespace Gordian.Engine.Actions
                     return PlayerActionResult.Ok(string.Empty, cmd.Kind);
 
                 case ChatCommandResultKind.PartyKick:
-                    if (cmd.TargetServerId != 0)
-                    {
-                        await _partyModule.KickMemberAsync(cmd.TargetServerId, cmd.TargetIndex, cmd.TargetName).ConfigureAwait(false);
-                        return PlayerActionResult.Ok(string.Empty, cmd.Kind); // retail prints nothing (#1425)
-                    }
-                    return PlayerActionResult.Warn($"Member '{cmd.TargetName}' not found in party.", cmd.Kind);
+                    // By name, so a member in another zone goes too; retail prints nothing (#1425).
+                    string kicked = NameOrTokenName(cmd.TargetName);
+                    if (kicked.Length == 0 || ChatCommandRouter.IsTargetToken(kicked)) return PlayerActionResult.Warn(string.Empty, cmd.Kind);
+                    await _partyModule.KickMemberAsync(kicked).ConfigureAwait(false);
+                    return PlayerActionResult.Ok(string.Empty, cmd.Kind);
 
                 // Server Command Passthrough (!pos, !zone, etc.)
                 case ChatCommandResultKind.ServerCommand:

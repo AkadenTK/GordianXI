@@ -5,6 +5,19 @@ using System.Linq;
 
 namespace Gordian.Engine.Input
 {
+    /// <summary>Which of an action's key chords a key-assignment row shows and changes (#1484).</summary>
+    public enum KeyboardKeyUse
+    {
+        /// <summary>Every keyboard chord, as pressed with its Ctrl / Alt / Shift.</summary>
+        Any,
+
+        /// <summary>The key without Ctrl or Alt: a Movement row whose function the Commands window lists too.</summary>
+        Plain,
+
+        /// <summary>The key with Ctrl and with Alt, two chords: retail's Commands rows, which show the key alone ("A").</summary>
+        CtrlAlt,
+    }
+
     /// <summary>
     /// One assignable keyboard function of the key-assignment windows (#337): its label and the actions one key drives. As
     /// with <see cref="GamepadFunction"/>, a function can drive actions of both contexts ("Menu Cursor &amp; Camera Up" moves
@@ -15,6 +28,21 @@ namespace Gordian.Engine.Input
     /// <param name="Actions">The actions the assigned key drives.</param>
     public sealed record KeyboardFunction(string Label, int TextIndex, params InputAction[] Actions)
     {
+        /// <summary>Which chords of the actions are this row's.</summary>
+        public KeyboardKeyUse Use { get; init; }
+
+        /// <summary>Whether a keyboard chord of the function's actions is this row's.</summary>
+        public bool Owns(InputChord chord) =>
+            Use == KeyboardKeyUse.Any || (Use == KeyboardKeyUse.CtrlAlt) == KeyboardLayout.IsCtrlAlt(chord);
+
+        /// <summary>The chords the row gets when <paramref name="pressed"/> is the key pressed for it.</summary>
+        public IReadOnlyList<InputChord> ChordsFor(InputChord pressed) => Use switch
+        {
+            KeyboardKeyUse.CtrlAlt => new[] { new InputChord(pressed.Key, InputModifiers.Control), new InputChord(pressed.Key, InputModifiers.Alt) },
+            KeyboardKeyUse.Plain => new[] { new InputChord(pressed.Key, pressed.Modifiers & ~(InputModifiers.Control | InputModifiers.Alt)) },
+            _ => new[] { pressed },
+        };
+
         /// <summary>Whether the function is used while a stock menu is open (menu navigation).</summary>
         public bool HasMenuContext => Actions.Any(InputProfile.IsMenuNavigationAction);
 
@@ -41,31 +69,28 @@ namespace Gordian.Engine.Input
     /// Abilities, Weapon Skills, Pet Commands, Confirm, Cancel, Open Main Menu, Select Window, Hide/Show Window, Take
     /// Screenshot, Toggle Walk/Run, Zoom In, Zoom Out, Ranged Attack, Call For Help, Equipment, Change View, Heal, Check,
     /// then the Chat: rows /Say, /Party, /Tell, /Linkshell, /Reply to tell, /Unity, /Linkshell2, /AssistE or /AssistJ).
-    /// A function in both windows showed the same key in both, so it is one function listed in both here. Only the rows
-    /// GordianXI has an action for are listed. Retail's Move Left / Right (A / D) move as the left stick pushed sideways
-    /// does and its Turn Left / Right (Q / E) pan the camera as the right stick does (the maintainer on retail, round 5 of
-    /// the 2026-11-03 test); GordianXI's compact defaults and these rows do the same. GordianXI's own keyboard
-    /// functions (camera reset, lock-on, target cycling, the chat line) follow the Commands window's retail rows, with
-    /// GordianXI wording.
+    /// The two windows are separate key maps (retail client on local LSB, 2026-12-20, #1484): a Commands key works with Ctrl
+    /// or Alt held, a Movement key on its own. A function in both windows is a row in each with its own key: with Heal moved
+    /// to K in Commands, Ctrl+K and Alt+K healed and Movement still listed H. Movement lists the rows GordianXI has an
+    /// action for. Retail's Move Left / Right (A / D) move as the left stick pushed sideways does and its Turn Left / Right
+    /// (Q / E) pan the camera as the right stick does (the maintainer on retail, round 5 of the 2026-11-03 test);
+    /// GordianXI's compact defaults and these rows do the same. GordianXI's own keyboard functions (camera reset, lock-on,
+    /// target cycling, the chat line) follow the Commands window's retail rows, with GordianXI wording.
     /// </para>
     /// <para>
     /// Assigning works as the gamepad list's does (<see cref="GamepadAssignments.Assign"/>): a function gets one key, and
-    /// another function of the same context that had the key gets the function's previous key (a swap; what retail does
-    /// is not known, and the maintainer chose the swap, round 3). Gamepad and mouse bindings are never touched.
+    /// another function of the same context that had the key gets the function's previous key (a swap, the maintainer's
+    /// choice, round 3). <b>Differs from retail</b>, which leaves the other row blank: Attack on I empties Items (#1484).
+    /// Gamepad and mouse bindings are never touched.
     /// </para>
     /// </summary>
     public static class KeyboardAssignments
     {
-        // The functions both windows list: one function each, so one key (retail's two lists show the same key for them).
-        private static readonly KeyboardFunction ZoomIn = new("Zoom In", 137, InputAction.CameraZoomIn);
-        private static readonly KeyboardFunction ZoomOut = new("Zoom Out", 136, InputAction.CameraZoomOut);
-        private static readonly KeyboardFunction Confirm = new("Confirm", 105, InputAction.Confirm);
-        private static readonly KeyboardFunction Cancel = new("Cancel", 106, InputAction.Cancel);
-        private static readonly KeyboardFunction ChangeView = new("Change View", 107, InputAction.ToggleCameraMode);
-        private static readonly KeyboardFunction SelectWindow = new("Select Window", 110, InputAction.CycleLogWindow);
-        private static readonly KeyboardFunction OpenMainMenu = new("Open Main Menu", 111, InputAction.OpenMenu);
-        private static readonly KeyboardFunction ToggleWalkRun = new("Toggle Walk/Run", 138, InputAction.ToggleWalkRun);
-        private static readonly KeyboardFunction Heal = new("Heal", 109, InputAction.Heal);
+        /// <summary>A Movement row whose function Commands lists too.</summary>
+        private static KeyboardFunction Plain(string label, int textIndex, InputAction action) => new(label, textIndex, action) { Use = KeyboardKeyUse.Plain };
+
+        /// <summary>A retail row of the Commands window.</summary>
+        private static KeyboardFunction Shortcut(string label, int textIndex, InputAction action) => new(label, textIndex, action) { Use = KeyboardKeyUse.CtrlAlt };
 
         /// <summary>The Movement window's functions (<c>k1assign</c>), in retail's list order.</summary>
         public static IReadOnlyList<KeyboardFunction> Movement { get; } = new[]
@@ -80,35 +105,57 @@ namespace Gordian.Engine.Input
             new KeyboardFunction("Move Camera Down", 94, InputAction.CameraPitchDown),
             new KeyboardFunction("Move Camera Left", 96, InputAction.CameraYawLeft),
             new KeyboardFunction("Move Camera Right", 95, InputAction.CameraYawRight),
-            ZoomIn,
-            ZoomOut,
+            Plain("Zoom In", 137, InputAction.CameraZoomIn),
+            Plain("Zoom Out", 136, InputAction.CameraZoomOut),
             new KeyboardFunction("Menu/Target Cursor Left", 100, InputAction.MenuLeft, InputAction.TargetCursorLeft),
             new KeyboardFunction("Menu/Target Cursor Right", 99, InputAction.MenuRight, InputAction.TargetCursorRight),
-            Confirm,
-            Cancel,
-            ChangeView,
+            Plain("Confirm", 105, InputAction.Confirm),
+            Plain("Cancel", 106, InputAction.Cancel),
+            Plain("Change View", 107, InputAction.ToggleCameraMode),
             new KeyboardFunction("Autorun", 108, InputAction.ToggleAutorun),
-            Heal,
-            SelectWindow,
-            OpenMainMenu,
-            ToggleWalkRun,
+            Plain("Heal", 109, InputAction.Heal),
+            Plain("Select Window", 110, InputAction.CycleLogWindow),
+            Plain("Open Main Menu", 111, InputAction.OpenMenu),
+            Plain("Toggle Walk/Run", 138, InputAction.ToggleWalkRun),
+            Plain("Hide/Show Window", 142, InputAction.ToggleWindows),
+            Plain("Take Screenshot", 141, InputAction.Screenshot),
             // Retail's last two rows (the config row table has no text for them): they pan the camera as the right stick does.
             new KeyboardFunction("Turn Right", -1, InputAction.CameraPanRight),
             new KeyboardFunction("Turn Left", -1, InputAction.CameraPanLeft),
         };
 
-        /// <summary>The Commands window's functions (<c>k2assign</c>), in retail's list order, then GordianXI's own.</summary>
+        /// <summary>The Commands window's functions (<c>k2assign</c>): retail's 29 in its list order, then GordianXI's own.</summary>
         public static IReadOnlyList<KeyboardFunction> Commands { get; } = new[]
         {
-            Confirm,
-            Cancel,
-            OpenMainMenu,
-            SelectWindow,
-            ToggleWalkRun,
-            ZoomIn,
-            ZoomOut,
-            ChangeView,
-            Heal,
+            Shortcut("Attack", 112, InputAction.ToggleAttack),
+            Shortcut("Items", 113, InputAction.OpenItems),
+            Shortcut("Magic", 114, InputAction.OpenMagic),
+            Shortcut("Abilities", 115, InputAction.OpenJobAbilities),
+            Shortcut("Weapon Skills", 116, InputAction.OpenWeaponSkills),
+            Shortcut("Pet Commands", 133, InputAction.OpenPetCommands),
+            Shortcut("Confirm", 134, InputAction.Confirm),
+            Shortcut("Cancel", 135, InputAction.Cancel),
+            Shortcut("Open Main Menu", 140, InputAction.OpenMenu),
+            Shortcut("Select Window", 139, InputAction.CycleLogWindow),
+            Shortcut("Hide/Show Window", 142, InputAction.ToggleWindows),
+            Shortcut("Take Screenshot", 141, InputAction.Screenshot),
+            Shortcut("Toggle Walk/Run", 138, InputAction.ToggleWalkRun),
+            Shortcut("Zoom In", 137, InputAction.CameraZoomIn),
+            Shortcut("Zoom Out", 136, InputAction.CameraZoomOut),
+            Shortcut("Ranged Attack", 117, InputAction.RangedAttack),
+            Shortcut("Call For Help", 118, InputAction.CallForHelp),
+            Shortcut("Equipment", 119, InputAction.OpenEquipment),
+            Shortcut("Change View", 120, InputAction.ToggleCameraMode),
+            Shortcut("Heal", 121, InputAction.Heal),
+            Shortcut("Check", 122, InputAction.CheckTarget),
+            Shortcut("Chat: /Say", 123, InputAction.OpenSayChat),
+            Shortcut("Chat: /Party", 124, InputAction.OpenPartyChat),
+            Shortcut("Chat: /Tell", 125, InputAction.OpenTellChat),
+            Shortcut("Chat: /Linkshell", 126, InputAction.OpenLinkshellChat),
+            Shortcut("Chat: /Reply to tell", 130, InputAction.ReplyToTell),
+            Shortcut("Chat: /Unity", 129, InputAction.OpenUnityChat),
+            Shortcut("Chat: /Linkshell2", 127, InputAction.OpenLinkshell2Chat),
+            Shortcut("Chat: /AssistE or /AssistJ", 128, InputAction.OpenAssistChat),
             // GordianXI's own keyboard functions.
             new KeyboardFunction("Reset Camera", -1, InputAction.ResetCamera),
             new KeyboardFunction("Lock On", -1, InputAction.ToggleLockOn),
@@ -116,19 +163,15 @@ namespace Gordian.Engine.Input
             new KeyboardFunction("Cycle Target Left", -1, InputAction.TargetPrevious),
             new KeyboardFunction("Target Self", -1, InputAction.TargetSelf),
             new KeyboardFunction("Open Chat", -1, InputAction.OpenChat),
-            new KeyboardFunction("Chat: Party", -1, InputAction.OpenPartyChat),
-            new KeyboardFunction("Chat: Say", -1, InputAction.OpenSayChat),
-            new KeyboardFunction("Chat: Linkshell", -1, InputAction.OpenLinkshellChat),
-            new KeyboardFunction("Chat: Tell", -1, InputAction.OpenTellChat),
-            new KeyboardFunction("Chat: Reply to tell", -1, InputAction.ReplyToTell),
         };
 
         /// <summary>Both windows' functions: a key is taken from any of them when assigned.</summary>
-        public static IEnumerable<KeyboardFunction> All => Movement.Concat(Commands).Distinct();
+        public static IEnumerable<KeyboardFunction> All => Movement.Concat(Commands);
 
         /// <summary>
         /// The keys a function has in <paramref name="profile"/>: the keyboard chords every one of its actions has (a
-        /// two-context function shows only the keys that drive both), in the order the first action lists them.
+        /// two-context function shows only the keys that drive both) and the row owns (<see cref="KeyboardFunction.Owns"/>),
+        /// in the order the first action lists them.
         /// </summary>
         public static IReadOnlyList<InputChord> KeysOf(InputProfile profile, KeyboardFunction function)
         {
@@ -137,24 +180,33 @@ namespace Gordian.Engine.Input
             var keys = new List<InputChord>();
             foreach (var chord in profile.GetChords(function.Actions[0]))
             {
-                if (!IsKeyboard(chord) || keys.Contains(chord) || IsFixedKeypadMove(profile, function.Actions[0], chord)) continue;
+                if (!IsKeyboard(chord) || !function.Owns(chord) || keys.Contains(chord) || IsFixedKeypadMove(profile, function.Actions[0], chord)) continue;
                 if (function.Actions.Skip(1).All(a => profile.GetChords(a).Contains(chord))) keys.Add(chord);
             }
             return keys;
         }
 
-        /// <summary>The function's keys as the list shows them ("W, Up"), or "-" when it has none.</summary>
+        /// <summary>
+        /// The function's keys as the list shows them ("W, Up"), empty when it has none (as retail: "-" is a key). A Commands row shows a key bound with
+        /// both Ctrl and Alt once, alone, as retail does ("A").
+        /// </summary>
         public static string Describe(InputProfile profile, KeyboardFunction function)
         {
             var keys = KeysOf(profile, function);
-            return keys.Count == 0 ? "-" : string.Join(", ", keys.Select(KeyName));
+            if (keys.Count == 0) return string.Empty;
+            return string.Join(", ", keys.Select(chord => function.Use == KeyboardKeyUse.CtrlAlt && function.ChordsFor(chord).All(keys.Contains)
+                ? KeyName(new InputChord(chord.Key))
+                : KeyName(chord)).Distinct());
         }
 
         /// <summary>
-        /// Assigns <paramref name="key"/> to <paramref name="function"/>: the function's actions lose their other keyboard
-        /// keys and get this one. Any other function of the same context that had the key gets the function's previous key
-        /// instead (a swap; nothing when it had none), and actions outside both windows let it go, so the key drives one
-        /// function per context.
+        /// Assigns <paramref name="key"/> to <paramref name="function"/>: the function loses its other keys
+        /// and gets this one (<see cref="KeyboardFunction.ChordsFor"/>: with Ctrl and with Alt in the Commands window). Any other
+        /// function of the same context that had the key gets the function's previous key instead (a swap; nothing when it had
+        /// none), and actions outside both windows let it go, so the key drives one function per context. A row that takes
+        /// its key as pressed empties a Commands row it takes Ctrl or Alt with a key from: that row needs both.
+        /// <para>With a keyboard layout, a change to an action's Ctrl / Alt keys alone is saved apart
+        /// (<see cref="KeyboardLayout.CtrlAltOverrides"/>), so its plain key stays each Keyboard Size's own.</para>
         /// </summary>
         public static void Assign(InputProfile profile, KeyboardFunction function, InputChord key)
         {
@@ -168,10 +220,17 @@ namespace Gordian.Engine.Input
                 {
                     var after = effective.GetChords(action).Where(IsKeyboard).ToArray();
                     if (!function.Actions.Contains(action) && before.TryGetValue(action, out var old) && old.SequenceEqual(after)) continue;
-                    var names = after.Select(c => c.ToString()).ToList();
-                    if (layout.Overrides.TryGetValue(action.ToString(), out var saved))
-                        names.AddRange(saved.Where(n => !InputChord.TryParse(n, out var c) || !IsKeyboard(c)));
-                    layout.Overrides[action.ToString()] = names;
+                    string name = action.ToString();
+                    var plainBefore = (before.TryGetValue(action, out var had) ? had : Array.Empty<InputChord>()).Where(c => !KeyboardLayout.IsCtrlAlt(c));
+                    bool ctrlAltOnly = !layout.Overrides.ContainsKey(name)
+                        && (function.Use == KeyboardKeyUse.CtrlAlt || !function.Actions.Contains(action))
+                        && plainBefore.SequenceEqual(after.Where(c => !KeyboardLayout.IsCtrlAlt(c)));
+                    var names = after.Where(c => !ctrlAltOnly || KeyboardLayout.IsCtrlAlt(c)).Select(c => c.ToString()).ToList();
+                    foreach (var saved in new[] { layout.Overrides, layout.CtrlAltOverrides })
+                    {
+                        if (saved.Remove(name, out var kept)) names.AddRange(kept.Where(n => !InputChord.TryParse(n, out var c) || !IsKeyboard(c)));
+                    }
+                    (ctrlAltOnly ? layout.CtrlAltOverrides : layout.Overrides)[name] = names;
                 }
                 return;
             }
@@ -184,36 +243,52 @@ namespace Gordian.Engine.Input
             ArgumentNullException.ThrowIfNull(function);
             if (!IsKeyboard(key)) throw new ArgumentException("Assign one keyboard key.", nameof(key));
 
+            var keys = function.ChordsFor(key);
             var previous = KeysOf(profile, function);
-            InputChord? swapIn = previous.Count > 0 && previous[0] != key ? previous[0] : null;
+            var swapIn = previous.Where(c => c.Key == previous[0].Key && !keys.Contains(c)).ToList();
 
             foreach (var other in All)
             {
                 if (ReferenceEquals(other, function) || !other.SharesContextWith(function)) continue;
-                if (!other.Actions.Any(a => profile.GetChords(a).Contains(key))) continue;
                 foreach (var action in other.Actions)
                 {
-                    if (!profile.GetChords(action).Contains(key)) continue;
-                    profile.Unbind(action, key);
-                    if (swapIn is { } swap && !profile.GetChords(action).Contains(swap)) profile.Bind(action, swap);
+                    var lost = keys.Where(k => other.Owns(k) && profile.GetChords(action).Contains(k)).ToList();
+                    if (lost.Count == 0) continue;
+                    if (other.Use == KeyboardKeyUse.CtrlAlt && function.Use != KeyboardKeyUse.CtrlAlt)
+                    {
+                        // Half a Commands key is no key: let both chords go, and leave the row visibly blank.
+                        foreach (var chord in other.ChordsFor(key)) profile.Unbind(action, chord);
+                        continue;
+                    }
+                    foreach (var chord in lost) profile.Unbind(action, chord);
+                    // A row that had the key with Ctrl alone gets the previous key with Ctrl alone.
+                    foreach (var chord in swapIn.Where(c => other.Owns(c)
+                        && (function.Use != KeyboardKeyUse.CtrlAlt || lost.Any(l => l.Modifiers == c.Modifiers)))) profile.Bind(action, chord);
                 }
             }
 
-            // Actions neither window lists (macros, the party targets) let the key go too.
-            var listed = All.SelectMany(f => f.Actions).ToHashSet();
+            // Chords neither window lists (macros, the party targets, a chat action's plain key) let the key go too.
             foreach (var action in profile.Bindings.Keys.ToList())
             {
-                if (listed.Contains(action)) continue;
                 bool menu = InputProfile.IsMenuNavigationAction(action);
-                if ((menu && function.HasMenuContext) || (!menu && function.HasGameContext)) profile.Unbind(action, key);
+                if ((menu && function.HasMenuContext) || (!menu && function.HasGameContext))
+                {
+                    foreach (var chord in keys.Where(k => !IsListed(action, k))) profile.Unbind(action, chord);
+                }
             }
 
             foreach (var action in function.Actions)
             {
-                if (profile.Bindings.TryGetValue(action, out var chords)) chords.RemoveAll(c => previous.Contains(c));
-                profile.Bind(action, key);
+                if (profile.Bindings.TryGetValue(action, out var chords)) chords.RemoveAll(c => previous.Contains(c) || (IsKeyboard(c) && !IsListed(action, c)));
+                foreach (var chord in keys) profile.Bind(action, chord);
             }
         }
+
+        /// <summary>
+        /// Whether a row of either window shows the chord when the action has it. Builds before #1484 could put a chat action on
+        /// a plain key, which no row shows now: assigning the action or the key again lets it go.
+        /// </summary>
+        private static bool IsListed(InputAction action, InputChord chord) => All.Any(f => f.Actions.Contains(action) && f.Owns(chord));
 
         /// <summary>
         /// Releases known layered keyboard overrides to the selected catalog. Unknown entries and all non-keyboard
@@ -225,10 +300,11 @@ namespace Gordian.Engine.Input
             if (profile.KeyboardLayout is { } layout)
             {
                 if (!layout.Supported) throw new InvalidOperationException("Unsupported keyboard catalog; use a compatible build.");
-                foreach (var name in layout.Overrides.Keys.ToArray())
-                    if (Enum.TryParse<InputAction>(name, out var action) && Enum.IsDefined(action)
-                        && layout.Overrides[name].All(n => InputChord.TryParse(n, out var c) && IsKeyboard(c)))
-                        layout.Overrides.Remove(name);
+                foreach (var saved in new[] { layout.Overrides, layout.CtrlAltOverrides })
+                    foreach (var name in saved.Keys.ToArray())
+                        if (Enum.TryParse<InputAction>(name, out var action) && Enum.IsDefined(action)
+                            && saved[name].All(n => InputChord.TryParse(n, out var c) && IsKeyboard(c)))
+                            saved.Remove(name);
                 return;
             }
             // Compatibility for direct factory callers. Persisted profiles migrate before reaching the UI.
@@ -247,6 +323,13 @@ namespace Gordian.Engine.Input
         public static bool IsAssignable(GordianKey key) => key is not (GordianKey.None or GordianKey.Escape
             or GordianKey.LeftShift or GordianKey.RightShift or GordianKey.LeftCtrl or GordianKey.RightCtrl
             or GordianKey.LeftAlt or GordianKey.RightAlt or GordianKey.LeftSuper or GordianKey.RightSuper);
+
+        /// <summary>
+        /// Whether the function can take the key: a Commands row can't have the macro palette's keys (Ctrl / Alt with a digit,
+        /// an arrow or Enter). Retail ignores a digit pressed for Attack and goes on waiting (local LSB, 2026-12-20, #1484).
+        /// </summary>
+        public static bool IsAssignable(KeyboardFunction function, GordianKey key) => IsAssignable(key)
+            && (function.Use != KeyboardKeyUse.CtrlAlt || !InputState.IsMacroPaletteKey(key, InputModifiers.Control));
 
         /// <summary>A key's short name for the list ("Ctrl+1", "Num 8", "Page Up").</summary>
         public static string KeyName(InputChord chord)

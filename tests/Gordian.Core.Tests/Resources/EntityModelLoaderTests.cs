@@ -670,6 +670,42 @@ namespace Gordian.Core.Tests.Resources
         }
 
         /// <summary>
+        /// #1475: a slot init hides and the appearance shows again later (the Jailer of Hope's psel -> pps1) is not left out; one
+        /// only an action's routine shows (long) is.
+        /// </summary>
+        [Fact]
+        public void HiddenWeaponSlotsOnceShown_LeavesOutWhatTheAppearanceShows()
+        {
+            static MotionRoutineCommand ShowHide(int slot, bool hide, int tick) => new(0x75, tick, 1, string.Empty, 0, 0, 1, 1f, -1, 0, slot, hide);
+            static MotionRoutineCommand Link(byte op, string name) => new(op, 0, 0, name, 0, 0, 1, 1f, -1, 0);
+            var routines = new Dictionary<string, RawMotionRoutine>
+            {
+                ["init"] = new() { Name = "init", Commands = new[] { ShowHide(3, true, 0), ShowHide(2, true, 0), Link(0x03, "psel") } },
+                ["psel"] = new() { Name = "psel", Commands = new[] { Link(0x57, "pps1"), Link(0x57, "psel") } },
+                ["pps1"] = new() { Name = "pps1", Commands = new[] { ShowHide(3, true, 0), ShowHide(3, false, 30) } },
+                ["long"] = new() { Name = "long", Commands = new[] { ShowHide(2, false, 8) } },
+            };
+
+            Assert.Equal(new[] { 2 }, EntityModelLoader.HiddenWeaponSlotsOnceShown(routines).ToArray());
+        }
+
+        /// <summary>#1475: the fixed models whose whole body is in a slot init hides keep it. Skipped without the game install.</summary>
+        [Theory]
+        [InlineData(1148u)]
+        [InlineData(1149u)]
+        [InlineData(1154u)] // Jailer of Hope
+        public void ModelsTheirAppearanceShows_HaveABody(uint modelId)
+        {
+            string dir = RetailData.SkipIfMissing();
+            var rm = new ResourceManager(dir);
+            rm.InitializeFileTable();
+            var model = EntityModelLoader.LoadMonsterModel(modelId, rm.LoadDatBytesByFileId)!;
+
+            Assert.False(model.HasNoBody);
+            Assert.Equal(0, model.DefaultHiddenWeaponSlots);
+        }
+
+        /// <summary>
         /// Every decoded texture carries where it came from (#163): two fixed NPC models with a texture of the same name
         /// keep different sources (cached apart), and the same gear section loaded for two characters keeps one (shared).
         /// Skipped without the game install.

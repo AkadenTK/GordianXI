@@ -123,8 +123,8 @@ namespace Gordian.App.Tests.Graphics
 
         /// <summary>
         /// Character creation offscreen: the race window with the Mithra under the cursor (caption and model follow it),
-        /// the nation step with its flag and description, the name field with typed text, the world list and the
-        /// register prompt. Writes lobby_create_*.png when GORDIAN_UI_DUMP is set.
+        /// the name field with typed text, the world list, the nation step with its flag and description, and the register
+        /// prompt. Writes lobby_create_*.png when GORDIAN_UI_DUMP is set.
         /// </summary>
         [Fact]
         public void RendersCreationSteps()
@@ -175,7 +175,7 @@ namespace Gordian.App.Tests.Graphics
                 Assert.Equal((ushort)(7 << 8), preview.Entity!.Appearance.GrapIdTable[0]);
 
                 for (int i = 0; i < 3; i++) lobby.HandleInput(LobbyInput.Confirm); // race, face, hair
-                lobby.HandleInput(LobbyInput.Down); // Large
+                for (int i = 0; i < 2; i++) lobby.HandleInput(LobbyInput.Down); // Large, from Small
                 Frame("lobby_create_size_large.png");
                 Assert.Equal(2, preview.Entity!.GraphSize);
                 lobby.HandleInput(LobbyInput.Up);
@@ -183,9 +183,6 @@ namespace Gordian.App.Tests.Graphics
                 Frame("lobby_create_size_small.png");
                 Assert.Equal(0, preview.Entity!.GraphSize);
                 for (int i = 0; i < 2; i++) lobby.HandleInput(LobbyInput.Confirm); // size, job
-                lobby.HandleInput(LobbyInput.Down);
-                Frame("lobby_create_nation.png");
-                lobby.HandleInput(LobbyInput.Confirm);
                 lobby.HandleText("Gordian");
                 Frame("lobby_create_name.png");
                 lobby.HandleInput(LobbyInput.Confirm);
@@ -194,6 +191,10 @@ namespace Gordian.App.Tests.Graphics
                 Frame("lobby_create_world.png");
                 lobby.HandleInput(LobbyInput.Confirm);
                 WaitIdle();
+                Assert.True(lobby.CreationStep == LobbyCreationStep.Nation && lobby.Prompt == null, "the nation step is up: " + State());
+                lobby.HandleInput(LobbyInput.Down);
+                Frame("lobby_create_nation.png");
+                lobby.HandleInput(LobbyInput.Confirm);
                 Assert.True(lobby.Prompt is { HasButtons: true }, "the register question is up: " + State());
                 Frame("lobby_create_confirm.png");
 
@@ -353,21 +354,27 @@ namespace Gordian.App.Tests.Graphics
 
                 lobby.HandleInput(LobbyInput.Down);
                 Assert.Equal("Gemini", lobby.PreviewCharacter?.Name);
-                lobby.HandleInput(LobbyInput.Down); // slot 3 is free: the cursor wraps to slot 1
-                Assert.Equal("Knot", lobby.PreviewCharacter?.Name);
+                lobby.HandleInput(LobbyInput.Down); // slot 3 is free: the cursor stops there, the last model stays (#1470)
+                Assert.Equal(3, lobby.CharacterList!.SelectedButtonId);
+                Assert.Equal("Gemini", lobby.PreviewCharacter?.Name);
                 lobby.HandleInput(LobbyInput.Up);
                 Frame("lobby_list_second.png");
 
-                // Delete Character: the same list, then the Delete / Cancel window with the warning sign.
+                // Delete Character: the same list, then the Yes / No window and the Delete / Cancel one, with the warning sign (#1472).
                 lobby.HandleInput(LobbyInput.Cancel);
                 lobby.HandleInput(LobbyInput.Down);
                 lobby.HandleInput(LobbyInput.Down);
                 lobby.HandleInput(LobbyInput.Confirm);
                 Assert.True(lobby.IsDeleteList);
                 lobby.HandleInput(LobbyInput.Confirm);
+                Assert.Equal(LobbyController.YesNoPromptMenu, lobby.Prompt?.Menu.Name);
+                Frame("lobby_delete_question.png");
+                lobby.HandleInput(LobbyInput.Left);
+                lobby.HandleInput(LobbyInput.Confirm); // Yes
                 Assert.Equal(LobbyController.DeletePromptMenu, lobby.Prompt?.Menu.Name);
                 Frame("lobby_delete_confirm.png");
-                lobby.HandleInput(LobbyInput.Cancel);
+                lobby.HandleInput(LobbyInput.Confirm); // Cancel, where the cursor starts
+                Assert.Null(lobby.Prompt);
                 lobby.HandleInput(LobbyInput.Cancel);
                 lobby.HandleInput(LobbyInput.Up);
                 lobby.HandleInput(LobbyInput.Up);

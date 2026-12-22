@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Gordian.Core.Diagnostics;
 
 namespace Gordian.Core.Resources.Tables
 {
@@ -13,9 +14,13 @@ namespace Gordian.Core.Resources.Tables
     /// Japanese set is ROM/165/55; ROM/97/36 is an older English snapshot of the same table (XiPackets lobby/Protocol.md
     /// names ROM/97/36 as the lobby status messages).</item>
     /// <item>ROM/165/70 (<c>d_msg</c>, English): the lobby error messages, shown for S2C 0x04 codes plus 3000.</item>
-    /// <item>ROM/97/36 (<c>XISTRING</c>, English): the same table with rows ROM/165/71 lacks, among them the lobby Config
-    /// window's help lines (244-257, 270; read 2026-12-07, #554). Only those rows are read from it: its other rows sit at
-    /// other indices (the deletion hint is 231 there, 229 in ROM/165/71).</item>
+    /// <item>ROM/97/36 (<c>XISTRING</c>, English): the same table with rows ROM/165/71 lacks. Two sets are read from it: the
+    /// lobby Config window's help lines (244-257, 270; read 2026-12-07, #554) and the world step's (112), which retail shows
+    /// in place of ROM/165/71's older line about a World Pass (2026-12-20, #1470). Its other rows sit at other indices (the
+    /// deletion hint is 231 there, 229 in ROM/165/71).</item>
+    /// <item>ROM/159/61 (<c>XISTRING</c>, English, 14 rows): the name step's help line and the "hold down the L3 button or
+    /// the "D" key" lines of the deletion (#1470, #1472).</item>
+    /// <item>ROM/165/73 (<see cref="MenuNoticeTable"/>): "Delete character: %s?" and the deletion countdown (#1472).</item>
     /// </list>
     /// Indices were read from the retail files (2026-10-04); see docs/design/character-lobby.md.
     /// </summary>
@@ -24,8 +29,14 @@ namespace Gordian.Core.Resources.Tables
         public static readonly string StatusTablePath = Path.Combine("ROM", "165", "71.DAT");
         public static readonly string ErrorTablePath = Path.Combine("ROM", "165", "70.DAT");
         public static readonly string ConfigTablePath = Path.Combine("ROM", "97", "36.DAT");
+        public static readonly string NoticeTablePath = Path.Combine("ROM", "159", "61.DAT");
 
-        // ROM/97/36 rows: the lobby Config window's help lines (#554).
+        // ROM/159/61 rows.
+        public const int HelpEnterName = 4;
+        public const int DeleteHoldLine1 = 11, DeleteHoldLine2 = 12, DeleteHoldLine3 = 13;
+
+        // ROM/97/36 rows: the world step's help line, and the lobby Config window's (#554).
+        public const int HelpChooseWorld = 112;
         public const int HelpConfigMenu = 244;
         public const int HelpVolume = 245;
         public const int HelpLogoutTitleScreen = 246, HelpLogoutSelectCharacter = 247;
@@ -54,17 +65,18 @@ namespace Gordian.Core.Resources.Tables
         public const int HelpChooseHair = 108;
         public const int HelpChooseSize = 109;
         public const int HelpChooseJob = 110;
-        public const int HelpWorldPass = 111;
         public const int HelpChooseNation = 112;
         public const int NeedRenameLine1 = 139, NeedRenameLine2 = 140;
+        public const int PlayerDataRegistered = 128;
         /// <summary>The licence page's text (six lines; shown in ptc8lice before the title menu).</summary>
         public const int LicenceNotice = 158;
         public const int DeleteConfirm = 172;
         public const int RegisterAndBeginLine1 = 173, RegisterAndBeginLine2 = 174;
+        public const int DeleteEraseQuestion = 186;
         public const int NotifyingLobbyOfSelections = 194;
         public const int CannotCreateMoreCharacters = 196;
         public const int NeedRename = 216;
-        public const int DeleteCancelHint = 229;
+        public const int DeleteCountdownCancel = 229;
 
         // ROM/165/70 rows.
         public const int ErrorCodeLine = 1;
@@ -87,25 +99,36 @@ namespace Gordian.Core.Resources.Tables
         private readonly XiStringTable? _status;
         private readonly DMsgStringTable? _errors;
         private readonly XiStringTable? _config;
+        private readonly XiStringTable? _notices;
+        private readonly XiStringTable? _menuNotices;
 
-        public LobbyTextTables(XiStringTable? status, DMsgStringTable? errors, XiStringTable? config = null)
+        public LobbyTextTables(XiStringTable? status, DMsgStringTable? errors, XiStringTable? config = null, XiStringTable? notices = null,
+            XiStringTable? menuNotices = null)
         {
             _status = status;
             _errors = errors;
             _config = config;
+            _notices = notices;
+            _menuNotices = menuNotices;
         }
 
-        /// <summary>Reads both tables through <paramref name="loadDat"/> (a game-relative path to bytes).</summary>
+        /// <summary>Reads the tables through <paramref name="loadDat"/> (a game-relative path to bytes).</summary>
         public static LobbyTextTables Load(Func<string, byte[]?> loadDat)
         {
             ArgumentNullException.ThrowIfNull(loadDat);
-            XiStringTable? status = null;
             DMsgStringTable? errors = null;
-            XiStringTable? config = null;
-            try { if (loadDat(StatusTablePath) is { } s) status = XiStringTable.Parse(s); } catch { }
-            try { if (loadDat(ErrorTablePath) is { } e) errors = DMsgStringTable.Parse(e); } catch { }
-            try { if (loadDat(ConfigTablePath) is { } c) config = XiStringTable.Parse(c); } catch { }
-            return new LobbyTextTables(status, errors, config);
+            try
+            {
+                if (loadDat(ErrorTablePath) is { } e) errors = DMsgStringTable.Parse(e);
+                if (errors == null) GordianLog.Warn(LogCategories.Res, $"Lobby errors ({ErrorTablePath}) not found or not a d_msg table; errors show their code only.");
+            }
+            catch (Exception ex)
+            {
+                GordianLog.Warn(LogCategories.Res, $"Lobby errors ({ErrorTablePath}) could not be read: {ex.Message}");
+            }
+            return new LobbyTextTables(Strings(StatusTablePath), errors, Strings(ConfigTablePath), Strings(NoticeTablePath), MenuNoticeTable.Load(loadDat));
+
+            XiStringTable? Strings(string path) => XiStringTable.Load(loadDat, path, "Lobby text");
         }
 
         public bool HasStatusText => _status != null;
@@ -113,8 +136,14 @@ namespace Gordian.Core.Resources.Tables
         /// <summary>A ROM/165/71 line, or an empty string when the table is missing.</summary>
         public string Status(int index) => _status?[index] ?? string.Empty;
 
-        /// <summary>A ROM/97/36 line (the Config window's help), or an empty string when the table is missing.</summary>
+        /// <summary>A ROM/97/36 line (the Config window's and the world step's help), or an empty string when the table is missing.</summary>
         public string Config(int index) => _config?[index] ?? string.Empty;
+
+        /// <summary>A ROM/159/61 line, or an empty string when the table is missing.</summary>
+        public string Notice(int index) => _notices?[index] ?? string.Empty;
+
+        /// <summary>A <see cref="MenuNoticeTable"/> line (ROM/165/73), or an empty string when the table is missing.</summary>
+        public string MenuNotice(int index) => _menuNotices?[index] ?? string.Empty;
 
         /// <summary>A ROM/165/70 row, or an empty string when the table is missing.</summary>
         public string ErrorRow(int row) =>

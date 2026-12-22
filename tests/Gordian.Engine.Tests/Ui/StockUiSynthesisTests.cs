@@ -10,6 +10,7 @@ using Gordian.Core.Resources;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Animation;
+using Gordian.Engine.Input;
 using Gordian.Engine.Ui;
 using Gordian.Core.World;
 using Xunit;
@@ -121,6 +122,7 @@ namespace Gordian.Engine.Tests.Ui
             public readonly SynthesisHistory History = new();
             public readonly List<string> Notices = new();
             public readonly List<string> Errors = new();
+            public readonly List<string> Replies = new();
             public readonly List<(ushort Crystal, byte Slot, (ushort ItemId, byte Slot)[] Items)> Synths = new();
             public readonly List<string> GuildSent = new();
             public bool Synthesizing;
@@ -132,6 +134,7 @@ namespace Gordian.Engine.Tests.Ui
                 Menus.MenuHelpText = id => id == StockUiSynthesis.HelpSelectMaterials ? "Select materials for synthesis." : null;
                 Menus.NoticePosted += Notices.Add;
                 Menus.ErrorPosted += Errors.Add;
+                Menus.ReplyPosted += Replies.Add;
                 Menus.SynthesisHistory = () => History;
                 Menus.IsSynthesizing = () => Synthesizing;
                 Menus.SynthesisRequested = (crystal, slot, items) =>
@@ -194,14 +197,27 @@ namespace Gordian.Engine.Tests.Ui
                 list.SelectedButtonId = index + 1;
             }
 
+            public static void SelectStack(StockUiOpenMenu list, byte inventorySlot)
+            {
+                int index = list.ItemRows.ToList().FindIndex(r => r.Slot == inventorySlot);
+                Assert.True(index >= 0, $"slot {inventorySlot} not listed");
+                list.FirstRow = 0;
+                list.SelectedButtonId = index + 1;
+            }
+
             /// <summary>Confirm on a grid slot, then on a material, then (for a stack) the count.</summary>
-            public void Place(StockUiOpenMenu grid, int slot, ushort itemId, uint? count = null)
+            public void Place(StockUiOpenMenu grid, int slot, ushort itemId, uint? count = null) => Place(grid, slot, list => Select(list, itemId), count);
+
+            /// <summary><see cref="Place(StockUiOpenMenu, int, ushort, uint?)"/> for the stack in an inventory slot.</summary>
+            public void PlaceStack(StockUiOpenMenu grid, int slot, byte inventorySlot, uint? count = null) => Place(grid, slot, list => SelectStack(list, inventorySlot), count);
+
+            private void Place(StockUiOpenMenu grid, int slot, Action<StockUiOpenMenu> select, uint? count)
             {
                 grid.SelectedButtonId = slot;
                 Menus.Activate();
                 var list = Menus.Top!;
                 Assert.Equal(StockUiItemListKind.SynthesisMaterials, list.ItemListKind);
-                Select(list, itemId);
+                select(list);
                 Menus.Activate();
                 if (count is { } n)
                 {
@@ -304,7 +320,7 @@ namespace Gordian.Engine.Tests.Ui
             var prompt = h.Menus.Top!;
             Assert.True(prompt.IsQuantity);
             Assert.Equal(1u, prompt.Quantity);
-            Assert.Equal(8u, prompt.QuantityMax); // 14 held, eight items at most
+            Assert.Equal(12u, prompt.QuantityMax); // the whole stack, not the item's other stacks (#1412)
             Assert.Equal(12u, prompt.QuantityTotal); // "1 /12" in the video
             Assert.Equal("No. of Items", prompt.Parent!.ItemHelpBar!.Value.Title);
             prompt.Quantity = 3;
@@ -340,32 +356,118 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiItemMarks.None, grid.DescribedItemMarks);
         }
 
+        /// <summary>
+        /// #1411: a stack priced in the bazaar is greyed in the crystal and material lists and Confirm on it does nothing,
+        /// the item's other stacks staying white (retail on local LSB, 2026-12-19).
+        /// </summary>
         [Fact]
-        public void PlacedItems_LimitTheNextCount_ToEightItemsAndWhatIsHeld()
+        public void BazaarPricedStacks_AreGreyedInBothLists_AndCannotBePicked()
         {
             var h = new Harness();
-            var grid = h.OpenGrid(FireCrystal);
-            h.Place(grid, 1, ZincOre, 6);
-            h.Place(grid, 2, Seashell, 2);
-            Assert.Equal(new StockUiSynthesisSlot(Seashell, 2, 5), grid.SynthesisSlots[1]);
-            // Eight placed: nothing more fits.
-            grid.SelectedButtonId = 3;
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 8, FireCrystal, 7, 10000, ItemLockFlag.Normal, default);
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 7, Seashell, 2, 500, ItemLockFlag.Normal, default);
+            var menu = h.OpenSynthesisMenu();
+            menu.SelectedButtonId = StockUiSynthesis.CrystalSynthesisButton;
             h.Menus.Activate();
-            Harness.Select(h.Menus.Top!, LightningCrystal);
+            var crystals = h.Menus.Top!;
+            Assert.Equal(new[] { (byte)8 }, crystals.ItemRows.Where(r => r.Greyed).Select(r => r.Slot));
+            Harness.SelectStack(crystals, 8);
             h.Menus.Activate();
-            Assert.Contains("No more materials can be added.", h.Notices);
-            // An item already in the grid moves: its own count does not count against the eight (retail's "1 /12", #1255).
-            Harness.Select(h.Menus.Top!, Seashell);
+            Assert.Same(crystals, h.Menus.Top);
+
+            Harness.SelectStack(crystals, 1);
             h.Menus.Activate();
-            Assert.Equal(2u, h.Menus.Top!.QuantityMax);
+            var grid = h.Menus.Top!;
+            Assert.True(grid.IsSynthesisGrid);
+            Assert.Equal(new byte[] { 1, 6, 7, 8 }, grid.CompanionRows.Where(r => r.Greyed).Select(r => r.Slot).Order());
+            grid.SelectedButtonId = 1;
+            h.Menus.Activate();
+            var list = h.Menus.Top!;
+            Harness.SelectStack(list, 7);
+            h.Menus.Activate();
+            Assert.Same(list, h.Menus.Top);
+            Assert.Null(grid.SynthesisSlots[0]);
+            Assert.Empty(h.Notices);
         }
 
         /// <summary>
-        /// #1255: Confirm on a filled slot opens the list on its item's row and keeps the item; the same item picked again
-        /// empties the slot, and an item in another slot moves (retail on local LSB, 2026-12-14).
+        /// #1411: a priced stack is greyed in the main menu's and the command menu's Items lists too, and Confirm on it opens
+        /// neither Use / Drop nor the grid (retail on local LSB, 2026-12-19).
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void BazaarPricedStack_IsGreyedInTheItemsLists_AndConfirmDoesNothing(bool commandMenu)
+        {
+            var h = new Harness();
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 8, FireCrystal, 7, 10000, ItemLockFlag.Normal, default);
+            var list = h.Menus.OpenItems(null, commandMenu ? new StockUiTargetContext(StockUiTargetKind.Self, 0x01020304, "Knot") : null)!;
+            Assert.Equal(new[] { (byte)8 }, list.ItemRows.Where(r => r.Greyed).Select(r => r.Slot));
+            Harness.SelectStack(list, 8);
+            h.Menus.Activate();
+            Assert.Same(list, h.Menus.Top);
+
+            Harness.SelectStack(list, 1);
+            h.Menus.Activate();
+            Assert.NotSame(list, h.Menus.Top);
+        }
+
+        /// <summary>
+        /// #1412: each stack holds a slot of its own, only the stacks picked are marked, and the count is the stack's whatever
+        /// the grid holds already; OK refuses more than eight items (retail on local LSB, 2026-12-19).
         /// </summary>
         [Fact]
-        public void ConfirmOnAFilledSlot_ReopensTheListOnItsItem_AndAnItemHoldsOneSlot()
+        public async Task TwoStacksOfOneItem_FillTwoSlots_AndOkSendsEachFromItsOwnStack()
+        {
+            var h = new Harness();
+            var grid = h.OpenGrid(WindCrystal);
+            h.PlaceStack(grid, 1, 7, 2);
+            Assert.Equal(new[] { (byte)7 }, Marked(grid));
+            h.PlaceStack(grid, 2, 5, 12);
+            Assert.Equal(new[] { (byte)5, (byte)7 }, Marked(grid));
+            Assert.Equal(new StockUiSynthesisSlot(Seashell, 2, 7), grid.SynthesisSlots[0]);
+            Assert.Equal(new StockUiSynthesisSlot(Seashell, 12, 5), grid.SynthesisSlots[1]);
+
+            grid.SelectedButtonId = StockUiSynthesis.OkButton;
+            h.Menus.Activate();
+            Assert.Equal(StockUiSynthesis.TooManyMaterialsMessage, Assert.Single(h.Replies));
+            Assert.Same(grid, h.Menus.Top);
+            Assert.Empty(h.Synths);
+
+            // The x12 picked for slot 1 moves there and replaces the x2.
+            h.PlaceStack(grid, 1, 5, 1);
+            Assert.Equal(new StockUiSynthesisSlot(Seashell, 1, 5), grid.SynthesisSlots[0]);
+            Assert.Null(grid.SynthesisSlots[1]);
+            Assert.Equal(new[] { (byte)5 }, Marked(grid));
+
+            h.PlaceStack(grid, 3, 7, 2);
+            grid.SelectedButtonId = StockUiSynthesis.OkButton;
+            h.Menus.Activate();
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+            Assert.Equal(new[] { (Seashell, (byte)5), (Seashell, (byte)7), (Seashell, (byte)7) }, Assert.Single(h.Synths).Items);
+
+            static byte[] Marked(StockUiOpenMenu grid) =>
+                grid.CompanionRows.Where(r => r.PlacedIn == StockUiRowPlacedIn.SynthesisGrid).Select(r => r.Slot).Order().ToArray();
+        }
+
+        /// <summary>OK on an empty grid says so and keeps the grid open (retail on local LSB, 2026-12-19, #1412).</summary>
+        [Fact]
+        public void Ok_OnAnEmptyGrid_AsksForMaterials()
+        {
+            var h = new Harness();
+            var grid = h.OpenGrid(FireCrystal);
+            grid.SelectedButtonId = StockUiSynthesis.OkButton;
+            h.Menus.Activate();
+            Assert.Equal(StockUiSynthesis.NoMaterialsMessage, Assert.Single(h.Errors));
+            Assert.Same(grid, h.Menus.Top);
+        }
+
+        /// <summary>
+        /// #1255, #1412: Confirm on a filled slot keeps the item and opens the list where it was left; the same stack picked
+        /// again empties the slot, and a stack in another slot moves (retail on local LSB, 2026-12-14 and 2026-12-19).
+        /// </summary>
+        [Fact]
+        public void ConfirmOnAFilledSlot_ReopensTheListWhereItWasLeft_AndAStackHoldsOneSlot()
         {
             var h = new Harness();
             var grid = h.OpenGrid(FireCrystal);
@@ -375,20 +477,21 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             var list = h.Menus.Top!;
             Assert.Equal(StockUiItemListKind.SynthesisMaterials, list.ItemListKind);
-            Assert.Equal(ZincOre, list.SelectedItemRow!.Value.ItemId);
+            Assert.Equal(Seashell, list.SelectedItemRow!.Value.ItemId);
             Assert.Equal(new StockUiSynthesisSlot(ZincOre, 3, 4), grid.SynthesisSlots[0]);
 
-            // The slot's own item again: the slot empties.
+            // The slot's own stack again: the slot empties.
+            Harness.Select(list, ZincOre);
             h.Menus.Activate();
             var prompt = h.Menus.Top!;
             Assert.True(prompt.IsQuantity);
-            Assert.Equal(6u, prompt.QuantityMax); // 9 held, the 2 seashells in slot 2 left out of the eight
+            Assert.Equal(9u, prompt.QuantityMax);
             h.Menus.Activate();
             Assert.Same(grid, h.Menus.Top);
             Assert.Null(grid.SynthesisSlots[0]);
             Assert.Equal(1, grid.SelectedButtonId);
 
-            // An item in another slot moves to this one with the count chosen.
+            // A stack in another slot moves to this one with the count chosen.
             h.Place(grid, 1, Seashell, 4);
             Assert.Equal(new StockUiSynthesisSlot(Seashell, 4, 5), grid.SynthesisSlots[0]);
             Assert.Null(grid.SynthesisSlots[1]);
@@ -430,21 +533,50 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void Expand_TakesFromTheSlotsOwnStackFirst_ThenTheOthers_AndLeavesTheCrystal()
+        public void Expand_TakesEachSlotFromItsOwnStack_OrNamesTheShortItem()
         {
             var inventory = new InventoryState();
-            inventory.SetItem(ContainerId.Inventory, 1, FireCrystal, 2, ItemLockFlag.Normal);
             inventory.SetItem(ContainerId.Inventory, 2, Seashell, 2, ItemLockFlag.Normal);
             inventory.SetItem(ContainerId.Inventory, 3, Seashell, 5, ItemLockFlag.Normal);
             var slots = new StockUiSynthesisSlot?[8];
-            slots[0] = new StockUiSynthesisSlot(Seashell, 4, 2);
-            slots[1] = new StockUiSynthesisSlot(FireCrystal, 1, 1); // a crystal as an ingredient: the crystal's own stack gives one less
-            var items = StockUiSynthesis.Expand(inventory, new StockUiSynthesisCrystal(FireCrystal, 1), slots, out _)!;
-            Assert.Equal(new[] { (Seashell, (byte)2), (Seashell, (byte)2), (Seashell, (byte)3), (Seashell, (byte)3), (FireCrystal, (byte)1) }, items);
+            slots[0] = new StockUiSynthesisSlot(Seashell, 2, 3);
+            slots[1] = new StockUiSynthesisSlot(Seashell, 1, 2);
+            Assert.Equal(new[] { (Seashell, (byte)3), (Seashell, (byte)3), (Seashell, (byte)2) }, StockUiSynthesis.Expand(inventory, slots, out _));
 
-            slots[1] = new StockUiSynthesisSlot(FireCrystal, 2, 1);
-            Assert.Null(StockUiSynthesis.Expand(inventory, new StockUiSynthesisCrystal(FireCrystal, 1), slots, out ushort shortItem));
-            Assert.Equal(FireCrystal, shortItem);
+            slots[1] = new StockUiSynthesisSlot(Seashell, 3, 2);
+            Assert.Null(StockUiSynthesis.Expand(inventory, slots, out ushort shortItem));
+            Assert.Equal(Seashell, shortItem);
+        }
+
+        /// <summary>
+        /// #1412: a History recipe takes its ingredients stack by stack in list order, passes over a priced stack and gives
+        /// each item it lacks a slot of its own with OK greyed; new items fill it again (retail on local LSB, 2026-12-19).
+        /// </summary>
+        [Fact]
+        public void History_FillsASlotPerStack_AndMarksWhatIsMissing()
+        {
+            var h = new Harness();
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 4, ZincOre, 5, 500, ItemLockFlag.Normal, default);
+            h.Inventory.SetItem(ContainerId.Inventory, 8, ZincOre, 1, ItemLockFlag.Normal);
+            h.History.Record(new SynthesisRequest(FireCrystal, new[] { ZincOre, ZincOre, ZincOre }), ZincOxide);
+            var menu = h.OpenSynthesisMenu();
+            menu.SelectedButtonId = StockUiSynthesis.HistoryButton;
+            h.Menus.Activate();
+            var grid = h.Menus.Top!.Parent!;
+            var missing = new StockUiSynthesisSlot(ZincOre, 1, 0);
+            Assert.True(missing.IsMissing);
+            Assert.Equal(new StockUiSynthesisSlot?[] { new(ZincOre, 1, 8), missing, missing, null }, grid.SynthesisSlots.Take(4));
+            Assert.True(grid.IsGreyed(StockUiSynthesis.OkButton));
+
+            h.Menus.Activate(); // the cursor goes to the greyed OK, which does nothing
+            h.Menus.Activate();
+            Assert.Same(grid, h.Menus.Top);
+            Assert.Empty(h.Notices);
+
+            h.Inventory.SetItem(ContainerId.Inventory, 9, ZincOre, 4, ItemLockFlag.Normal);
+            h.Menus.OnItemsChanged();
+            Assert.Equal(new StockUiSynthesisSlot?[] { new(ZincOre, 1, 8), new(ZincOre, 2, 9), null }, grid.SynthesisSlots.Take(3));
+            Assert.False(grid.IsGreyed(StockUiSynthesis.OkButton));
         }
 
         [Fact]
@@ -621,6 +753,102 @@ namespace Gordian.Engine.Tests.Ui
 
             h.Menus.OnSynthesisCompleted(Outcome(SynthesisAnswer.Cancel, 0), request);
             Assert.Equal(MangledMess, h.History.Entries.Single().ResultItemId);
+        }
+
+        /// <summary>#1412: with no recipe, Confirm still moves to the grid's OK, which is greyed and buzzes (retail on local LSB, 2026-12-19).</summary>
+        [Fact]
+        public void EmptyHistory_ConfirmGoesToTheGreyedOk()
+        {
+            var h = new Harness();
+            h.OpenSynthesisMenu().SelectedButtonId = StockUiSynthesis.HistoryButton;
+            h.Menus.Activate();
+            h.Menus.Activate();
+            var grid = h.Menus.Top!;
+            Assert.True(grid.IsSynthesisGrid);
+            Assert.Equal(StockUiSynthesis.OkButton, grid.SelectedButtonId);
+            Assert.True(grid.IsGreyed(StockUiSynthesis.OkButton));
+            Assert.Equal(StockUiSoundCue.Unavailable, ConfirmCue(h));
+            Assert.Same(grid, h.Menus.Top);
+            Assert.Empty(h.Notices);
+        }
+
+        /// <summary>#1411: Confirm buzzes on a greyed row and on an OK that refuses, and clicks otherwise (retail on local LSB, 2026-12-19).</summary>
+        [Fact]
+        public void RefusedConfirms_Buzz()
+        {
+            var h = new Harness();
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 8, FireCrystal, 7, 10000, ItemLockFlag.Normal, default);
+            h.OpenSynthesisMenu().SelectedButtonId = StockUiSynthesis.CrystalSynthesisButton;
+            h.Menus.Activate();
+            Harness.SelectStack(h.Menus.Top!, 8);
+            Assert.Equal(StockUiSoundCue.Unavailable, ConfirmCue(h));
+            Harness.SelectStack(h.Menus.Top!, 1);
+            Assert.Equal(StockUiSoundCue.Select, ConfirmCue(h));
+
+            var grid = h.Menus.Top!;
+            grid.SelectedButtonId = StockUiSynthesis.OkButton;
+            Assert.Equal(StockUiSoundCue.Unavailable, ConfirmCue(h)); // nothing placed
+            grid.SelectedButtonId = 1;
+            Assert.Equal(StockUiSoundCue.Select, ConfirmCue(h));
+            Harness.SelectStack(h.Menus.Top!, 8);
+            Assert.Equal(StockUiSoundCue.Unavailable, ConfirmCue(h)); // a greyed material
+            h.Menus.CloseTop();
+            h.PlaceStack(grid, 1, 5, 9);
+            grid.SelectedButtonId = StockUiSynthesis.OkButton;
+            Assert.Equal(StockUiSoundCue.Unavailable, ConfirmCue(h)); // nine items
+            h.PlaceStack(grid, 1, 7, 2);
+            grid.SelectedButtonId = StockUiSynthesis.OkButton;
+            Assert.Equal(StockUiSoundCue.Select, ConfirmCue(h));
+
+            var items = h.Menus.OpenItems(null)!;
+            Harness.SelectStack(items, 8);
+            Assert.Equal(StockUiSoundCue.Unavailable, ConfirmCue(h));
+        }
+
+        /// <summary>The cue of one press of the confirm key.</summary>
+        private static StockUiSoundCue ConfirmCue(Harness h)
+        {
+            var cues = new List<StockUiSoundCue>();
+            h.Menus.SoundCue += cues.Add;
+            new MenuKeyboard(h.Menus).Press(GordianKey.Enter);
+            h.Menus.SoundCue -= cues.Add;
+            return Assert.Single(cues);
+        }
+
+        /// <summary>
+        /// The crystal a History recipe uses: its own, then the element's plain one, then any of the element, never a priced
+        /// stack; with none, slot 0.
+        /// </summary>
+        [Theory]
+        [InlineData(0, 4238, 3)]      // the recipe's own (an HQ one) before the plain one
+        [InlineData(3, 4238, 2)]      // the own stack priced: the plain one
+        [InlineData(0, FireCrystal, 2)]
+        [InlineData(2, FireCrystal, 3)] // the plain stack priced: the element's other
+        [InlineData(0, WindCrystal, 0)]
+        public void Resolve_PicksTheCrystal(byte pricedSlot, ushort recipeCrystal, byte expectedSlot)
+        {
+            const ushort InfernoCrystal = 4238;
+            var inventory = new InventoryState();
+            inventory.SetContainerSizes(ContainerId.Inventory, 30, 30);
+            inventory.SetItemAttributes(ContainerId.Inventory, 2, FireCrystal, 5, pricedSlot == 2 ? 500u : 0u, ItemLockFlag.Normal, default);
+            inventory.SetItemAttributes(ContainerId.Inventory, 3, InfernoCrystal, 5, pricedSlot == 3 ? 500u : 0u, ItemLockFlag.Normal, default);
+            var rows = StockUiItems.Rows(inventory, ContainerId.Inventory, null);
+            var recipe = new SynthesisHistoryEntry(recipeCrystal, new[] { new SynthesisIngredient(ZincOre, 1) }, ZincOxide);
+            var (crystal, _) = StockUiSynthesis.Resolve(rows, inventory, recipe);
+            Assert.Equal(expectedSlot, crystal.InventorySlot);
+        }
+
+        [Fact]
+        public void History_WithNoCrystalHeld_GreysOk()
+        {
+            var h = new Harness();
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 1, FireCrystal, 9, 500, ItemLockFlag.Normal, default);
+            h.History.Record(new SynthesisRequest(FireCrystal, new[] { ZincOre }), ZincOxide);
+            h.OpenSynthesisMenu().SelectedButtonId = StockUiSynthesis.HistoryButton;
+            h.Menus.Activate();
+            var grid = h.Menus.Top!.Parent!;
+            Assert.DoesNotContain(grid.SynthesisSlots, s => s is { IsMissing: true });
+            Assert.True(grid.IsGreyed(StockUiSynthesis.OkButton));
         }
 
         [Fact]

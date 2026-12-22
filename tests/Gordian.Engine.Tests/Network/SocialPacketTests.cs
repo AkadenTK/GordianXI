@@ -542,6 +542,7 @@ namespace Gordian.Engine.Tests.Network
         [Theory]
         [InlineData("/pcmd leader Gemini", 0x077)]
         [InlineData("/pcmd kick Gemini", 0x071)]
+        [InlineData("/pcmd kick Faraway", 0x071)] // not in this zone
         [InlineData("/acmd add Gemini", 0x06E)]
         [InlineData("/acmd kick Gemini", 0x071)]
         [InlineData("/acmd leader Gemini", 0x077)]
@@ -558,6 +559,35 @@ namespace Gordian.Engine.Tests.Network
 
             Assert.Equal((true, string.Empty), (result.Success, result.Message));
             Assert.Equal(packetId, Header(Assert.Single(sent)).Id);
+        }
+
+        /// <summary>
+        /// A kick goes by name (#1461): a placeholder is its target's name, quotes come off, and a placeholder that points at
+        /// nobody sends nothing.
+        /// </summary>
+        [Theory]
+        [InlineData("/pcmd kick <t>", "Gemini")]
+        [InlineData("/kick <t>", "Gemini")]
+        [InlineData("/pcmd kick gemini", "Gemini")]
+        [InlineData("/pcmd kick \"Faraway\"", "Faraway")]
+        [InlineData("/pcmd kick <bt>", null)]
+        [InlineData("/acmd kick <bt>", null)]
+        public async Task PartyKick_SendsTheNameItPointsAt(string line, string? expected)
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out _, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            var gemini = new WorldEntity(0x101, 0x101, EntityType.Player) { Name = "Gemini" };
+            parser.World.UpsertEntity(gemini);
+            actions.SetTarget(gemini);
+            sent.Clear();
+
+            await actions.ExecuteCommandAsync(line);
+
+            if (expected == null) { Assert.Empty(sent); return; }
+            var packet = Assert.Single(sent);
+            Assert.Equal(0x071, Header(packet).Id);
+            Assert.Equal(PartyPacketBuilder.BuildGroupStrike(expected, 0, 0).Skip(4), packet.Skip(4));
         }
 
         [Fact]

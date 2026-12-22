@@ -207,14 +207,24 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
+        /// The character a party command names: a placeholder's entity (<c>&lt;t&gt;</c>), or the name without its quotes, spelt
+        /// as the entity in this zone spells it. A placeholder that points at nobody comes back as typed.
+        /// </summary>
+        private string NameOrTokenName(string name)
+        {
+            name = name.Trim().Trim('"');
+            if (ChatCommandRouter.IsTargetToken(name)) return ResolveTargetToken(name[1..^1].ToLowerInvariant(), out _)?.Name ?? name;
+            return _world.TryGetByName(name, out var found) && found != null ? found.Name : name;
+        }
+
+        /// <summary>
         /// <c>/pcmd leader name</c>: passes party leadership (C2S 0x077 kind 0 Party, change kind 0 SetPartyLeader; LandSandBoat
         /// <c>packets/c2s/0x077_group_change2.h</c>, https://github.com/LandSandBoat/server). A placeholder (<c>&lt;t&gt;</c>) names its entity.
         /// </summary>
         public async Task<PlayerActionResult> PartyLeaderAsync(string name)
         {
             const ChatCommandResultKind kind = ChatCommandResultKind.PartyLeader;
-            if (ChatCommandRouter.IsTargetToken(name) && ResolveTargetToken(name[1..^1].ToLowerInvariant(), out _) is { } entity) name = entity.Name;
-            else if (_world.TryGetByName(name, out var found) && found != null) name = found.Name;
+            name = NameOrTokenName(name);
             if (name.Length == 0) return PlayerActionResult.CommandError(kind, PlayerActionResult.NameMisspeltText);
             await _partyModule.SendGroupChange2Async(name, 0, 0).ConfigureAwait(false);
             return PlayerActionResult.Ok(string.Empty, kind); // retail prints nothing (#1425)
@@ -290,8 +300,8 @@ namespace Gordian.Engine.Actions
                     await _partyModule.DisbandPartyAsync(PartyKind.Alliance).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, kind);
                 case "kick":
-                    if (name.Length == 0) return PlayerActionResult.Warn(string.Empty, kind);
-                    await _partyModule.KickMemberAsync(named?.ServerId ?? 0, named?.TargetIndex ?? 0, name, AllianceKind).ConfigureAwait(false);
+                    if (name.Length == 0 || ChatCommandRouter.IsTargetToken(name)) return PlayerActionResult.Warn(string.Empty, kind);
+                    await _partyModule.KickMemberAsync(name, AllianceKind).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, kind);
                 case "leader":
                     if (name.Length == 0) return PlayerActionResult.CommandError(kind, PlayerActionResult.NameMisspeltText);

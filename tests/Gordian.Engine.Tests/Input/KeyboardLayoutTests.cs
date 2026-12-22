@@ -99,19 +99,6 @@ public class KeyboardLayoutTests
         Assert.True(chat.TryOpenForTyping(GordianKey.C, InputModifiers.None, KeyboardLayout.Resolve(shared, KeyboardMode.Full)));
     }
 
-    [Theory]
-    [InlineData(KeyboardMode.Full)]
-    [InlineData(KeyboardMode.Compact1)]
-    [InlineData(KeyboardMode.Compact2)]
-    public void ChatShortcut_OpensPartyDraftWithoutSending(KeyboardMode mode)
-    {
-        var chat = new Gordian.Engine.Ui.StockUiChat();
-        var profile = KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode);
-        Assert.True(chat.TryOpen(GordianKey.P, InputModifiers.Control, profile));
-        Assert.Equal(Gordian.Engine.Ui.ChatInputMode.Party, chat.Input.Mode);
-        Assert.True(chat.Input.IsOpen);
-    }
-
     [Fact]
     public void UnknownEmptyAndFutureChords_SurviveAutomaticMigrationRestoreReload()
     {
@@ -144,18 +131,30 @@ public class KeyboardLayoutTests
         Assert.Empty(hub.Profile.GetChords(InputAction.MoveForward));
     }
 
+    /// <summary>
+    /// Retail types the channel's command and keeps the default chat mode; the line's tab follows the command (local LSB,
+    /// 2026-12-20, #1484).
+    /// </summary>
     [Theory]
-    [InlineData(GordianKey.S, Gordian.Engine.Ui.ChatInputMode.Say)]
-    [InlineData(GordianKey.L, Gordian.Engine.Ui.ChatInputMode.Linkshell)]
-    [InlineData(GordianKey.T, Gordian.Engine.Ui.ChatInputMode.Tell)]
-    public void OtherChatShortcuts_OpenOnlyDraft(GordianKey key, Gordian.Engine.Ui.ChatInputMode mode)
+    [InlineData(GordianKey.S, "/say ", Gordian.Engine.Ui.ChatInputMode.Say)]
+    [InlineData(GordianKey.P, "/party ", Gordian.Engine.Ui.ChatInputMode.Party)]
+    [InlineData(GordianKey.L, "/linkshell ", Gordian.Engine.Ui.ChatInputMode.Linkshell)]
+    [InlineData(GordianKey.T, "/tell ", Gordian.Engine.Ui.ChatInputMode.Tell)]
+    [InlineData(GordianKey.U, "/unity ", Gordian.Engine.Ui.ChatInputMode.Unity)]
+    [InlineData(GordianKey.X, "/linkshell2 ", Gordian.Engine.Ui.ChatInputMode.Linkshell2)]
+    [InlineData(GordianKey.Q, "/assiste ", Gordian.Engine.Ui.ChatInputMode.AssistE)]
+    public void ChatShortcuts_TypeTheChannelsCommand(GordianKey key, string text, Gordian.Engine.Ui.ChatInputMode tab)
     {
+        foreach (var mode in Enum.GetValues<KeyboardMode>())
         foreach (var modifier in new[] { InputModifiers.Control, InputModifiers.Alt })
         {
             var chat = new Gordian.Engine.Ui.StockUiChat();
-            Assert.True(chat.TryOpen(key, modifier, KeyboardLayout.Resolve(InputProfile.CreateDefault(), KeyboardMode.Full)));
-            Assert.Equal(mode, chat.Input.Mode);
-            Assert.Equal(key == GordianKey.T ? "/tell " : "", chat.Input.Text);
+            chat.Input.SetMode(Gordian.Engine.Ui.ChatInputMode.Shout);
+            Assert.True(chat.TryOpen(key, modifier, KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode)));
+            Assert.True(chat.Input.IsOpen);
+            Assert.Equal(text, chat.Input.Text);
+            Assert.Equal(tab, chat.Input.TabMode);
+            Assert.Equal(Gordian.Engine.Ui.ChatInputMode.Shout, chat.Input.Mode);
         }
     }
 
@@ -207,6 +206,84 @@ public class KeyboardLayoutTests
         Assert.False(chat.Input.IsOpen);
         // The legacy chat key still opens the line.
         Assert.True(chat.TryOpen(GordianKey.OemSlash, InputModifiers.None, profile, "/"));
+    }
+
+    /// <summary>A Commands key changed at one Keyboard Size leaves every size its own plain key (#1484).</summary>
+    [Theory]
+    [InlineData(KeyboardMode.Full)]
+    [InlineData(KeyboardMode.Compact1)]
+    [InlineData(KeyboardMode.Compact2)]
+    public void CommandsKey_ChangedAtOneSize_LeavesThePlainKeysOfEverySize(KeyboardMode assignedAt)
+    {
+        var p = InputProfile.CreateDefault();
+        p.KeyboardLayout!.Mode = assignedAt;
+        KeyboardAssignments.Assign(p, KeyboardAssignments.Commands.Single(f => f.Label == "Heal"), new InputChord(GordianKey.K));
+        p = InputProfile.FromJson(p.SaveToJson());
+
+        foreach (var mode in Enum.GetValues<KeyboardMode>())
+        {
+            var resolved = KeyboardLayout.Resolve(p, mode);
+            var plain = KeyboardLayout.Catalog(mode).GetChords(InputAction.Heal).Where(c => c.Modifiers == InputModifiers.None);
+            Assert.Equal(plain, resolved.GetChords(InputAction.Heal).Where(c => c.Modifiers == InputModifiers.None));
+            foreach (var modifier in new[] { InputModifiers.Control, InputModifiers.Alt })
+            {
+                Assert.True(resolved.TryGetAction(new InputChord(GordianKey.K, modifier), out var action));
+                Assert.Equal(InputAction.Heal, action);
+                Assert.DoesNotContain(new InputChord(GordianKey.H, modifier), resolved.GetChords(InputAction.Heal));
+            }
+        }
+
+        p.KeyboardLayout!.Mode = KeyboardMode.Full;
+        Assert.True(new Gordian.Engine.Ui.StockUiChat().TryOpenForTyping(GordianKey.H, InputModifiers.None, KeyboardLayout.Resolve(p, KeyboardMode.Full)));
+
+        KeyboardAssignments.ResetDefaults(p);
+        Assert.Empty(p.KeyboardLayout.CtrlAltOverrides);
+        Assert.Contains(new InputChord(GordianKey.H, InputModifiers.Control), KeyboardLayout.Resolve(p, KeyboardMode.Full).GetChords(InputAction.Heal));
+    }
+
+    /// <summary>A Movement key changed after the Commands key saves the whole action once, with both keys.</summary>
+    [Fact]
+    public void MovementKey_ChangedAfterTheCommandsKey_KeepsBoth()
+    {
+        var p = InputProfile.CreateDefault();
+        p.KeyboardLayout!.Mode = KeyboardMode.Compact2;
+        KeyboardAssignments.Assign(p, KeyboardAssignments.Commands.Single(f => f.Label == "Heal"), new InputChord(GordianKey.K));
+        KeyboardAssignments.Assign(p, KeyboardAssignments.Movement.Single(f => f.Label == "Heal"), new InputChord(GordianKey.G));
+        Assert.False(p.KeyboardLayout.CtrlAltOverrides.ContainsKey(nameof(InputAction.Heal)));
+        Assert.Equal(new[] { "Alt+K", "Ctrl+K", "G" }, KeyboardLayout.Resolve(p, KeyboardMode.Compact2).GetChords(InputAction.Heal)
+            .Where(Keyboard).Select(KeyboardAssignments.KeyName).Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>A chat action's plain key from an earlier build goes when its row or that key is assigned again (#1484).</summary>
+    [Theory]
+    [InlineData("Chat: /Say", GordianKey.G)]
+    [InlineData("Hide/Show Window", GordianKey.K)]
+    public void PlainChatKeyOfAnEarlierBuild_IsLetGo(string label, GordianKey key)
+    {
+        var p = InputProfile.CreateDefault();
+        p.KeyboardLayout!.Overrides[nameof(InputAction.OpenSayChat)] = new() { "K" };
+        KeyboardAssignments.Assign(p, KeyboardAssignments.All.First(f => f.Label == label), new InputChord(key));
+        Assert.DoesNotContain(new InputChord(GordianKey.K), KeyboardLayout.Resolve(p, p.KeyboardLayout.Mode).GetChords(InputAction.OpenSayChat));
+    }
+
+    /// <summary>A row that takes Ctrl with a Commands key empties that row instead of leaving it half a key.</summary>
+    [Fact]
+    public void CtrlKeyGivenToAnotherRow_EmptiesTheCommandsRow()
+    {
+        var p = InputProfile.CreateDefault();
+        var items = KeyboardAssignments.Commands.Single(f => f.Label == "Items");
+        var reset = KeyboardAssignments.Commands.Single(f => f.Label == "Reset Camera");
+        KeyboardAssignments.Assign(p, reset, new InputChord(GordianKey.I, InputModifiers.Control));
+        var resolved = KeyboardLayout.Resolve(p, p.KeyboardLayout!.Mode);
+        Assert.Equal("Ctrl+I", KeyboardAssignments.Describe(resolved, reset));
+        Assert.Equal(string.Empty, KeyboardAssignments.Describe(resolved, items));
+
+        // The other way round, the row gets the Commands row's previous key as it had its own: with Ctrl alone.
+        var magic = KeyboardAssignments.Commands.Single(f => f.Label == "Magic");
+        KeyboardAssignments.Assign(p, magic, new InputChord(GordianKey.I));
+        resolved = KeyboardLayout.Resolve(p, p.KeyboardLayout.Mode);
+        Assert.Equal("I", KeyboardAssignments.Describe(resolved, magic));
+        Assert.Equal("Ctrl+M", KeyboardAssignments.Describe(resolved, reset));
     }
 
     [Fact]

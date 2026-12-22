@@ -15,6 +15,11 @@ public sealed class KeyboardLayout
     [JsonPropertyName("revision")] public int Revision { get; set; } = 1;
     [JsonPropertyName("mode")] public KeyboardMode Mode { get; set; }
     [JsonPropertyName("overrides")] public Dictionary<string, List<string>> Overrides { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>The Ctrl and Alt chords of an action whose other keys still come from the catalog: a Commands key changed at
+    /// one Keyboard Size leaves the action's plain key alone at every size (#1484). An <see cref="Overrides"/> entry for the
+    /// same action wins; <see cref="KeyboardAssignments.Assign"/> never writes both.</summary>
+    [JsonPropertyName("ctrlAltOverrides")] public Dictionary<string, List<string>> CtrlAltOverrides { get; set; } = new(StringComparer.Ordinal);
     [JsonPropertyName("legacySnapshot")] public string? LegacySnapshot { get; set; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 
@@ -39,6 +44,9 @@ public sealed class KeyboardLayout
 
     public static bool IsKeyboard(InputChord c) => c.Key != GordianKey.None && !c.IsGamepadChord && !c.IsMouseChord;
 
+    /// <summary>Whether a chord is a key with Ctrl alone or Alt alone, as retail's Commands keys are.</summary>
+    public static bool IsCtrlAlt(InputChord c) => IsKeyboard(c) && (c.Modifiers is InputModifiers.Control or InputModifiers.Alt);
+
     /// <summary>Materializes only a deep session/view copy. The shared definition is never flattened.</summary>
     public static InputProfile Resolve(InputProfile source, KeyboardMode mode)
     {
@@ -47,21 +55,17 @@ public sealed class KeyboardLayout
         foreach (var chords in result.Bindings.Values) chords.RemoveAll(IsKeyboard);
         foreach (var (action, chords) in Catalog(mode).Bindings)
             foreach (var chord in chords.Where(IsKeyboard)) result.Bind(action, chord);
-        var explicitKeys = new Dictionary<InputAction, List<InputChord>>();
-        foreach (var (name, names) in layout.Overrides)
-        {
-            if (!Enum.TryParse<InputAction>(name, out var action) || !Enum.IsDefined(action)) continue;
-            // Unknown chord names still replace the action; never silently refill a future binding.
-            explicitKeys[action] = names.Where(n => InputChord.TryParse(n, out var c) && IsKeyboard(c))
-                .Select(n => { InputChord.TryParse(n, out var c); return c; }).Distinct().ToList();
-        }
+        // Unknown chord names still replace the action's keys; never silently refill a future binding.
+        var explicitKeys = Known(layout.Overrides, IsKeyboard);
+        var whole = explicitKeys.Keys.ToHashSet();
+        foreach (var (action, chords) in Known(layout.CtrlAltOverrides, IsCtrlAlt)) explicitKeys.TryAdd(action, chords);
         foreach (var action in explicitKeys.Keys)
         {
-            if (result.Bindings.TryGetValue(action, out var chords)) chords.RemoveAll(IsKeyboard);
+            if (result.Bindings.TryGetValue(action, out var chords)) chords.RemoveAll(whole.Contains(action) ? IsKeyboard : IsCtrlAlt);
         }
         foreach (var (action, chords) in result.Bindings)
         {
-            if (explicitKeys.ContainsKey(action)) continue;
+            if (whole.Contains(action)) continue;
             chords.RemoveAll(c => IsKeyboard(c) && explicitKeys.Any(p =>
                 InputProfile.IsMenuNavigationAction(p.Key) == InputProfile.IsMenuNavigationAction(action) && p.Value.Contains(c)));
         }
@@ -69,6 +73,20 @@ public sealed class KeyboardLayout
         foreach (var (action, chords) in explicitKeys.OrderBy(p => p.Key))
             foreach (var chord in chords) result.Bind(action, chord);
         return result;
+
+        static Dictionary<InputAction, List<InputChord>> Known(Dictionary<string, List<string>> saved, Predicate<InputChord> wanted)
+        {
+            var known = new Dictionary<InputAction, List<InputChord>>();
+            foreach (var (name, names) in saved)
+            {
+                if (!Enum.TryParse<InputAction>(name, out var action) || !Enum.IsDefined(action)) continue;
+                var chords = new List<InputChord>();
+                foreach (var n in names)
+                    if (InputChord.TryParse(n, out var c) && wanted(c) && !chords.Contains(c)) chords.Add(c);
+                known[action] = chords;
+            }
+            return known;
+        }
     }
 
     /// <summary>Independently authored from Square Enix PC manual pp.2-3 and March 27 2012 post 298313.
@@ -93,6 +111,9 @@ public sealed class KeyboardLayout
             p.Bind(InputAction.OpenSayChat, new InputChord(GordianKey.S, modifier));
             p.Bind(InputAction.OpenLinkshellChat, new InputChord(GordianKey.L, modifier));
             p.Bind(InputAction.OpenTellChat, new InputChord(GordianKey.T, modifier));
+            p.Bind(InputAction.OpenUnityChat, new InputChord(GordianKey.U, modifier));
+            p.Bind(InputAction.OpenLinkshell2Chat, new InputChord(GordianKey.X, modifier));
+            p.Bind(InputAction.OpenAssistChat, new InputChord(GordianKey.Q, modifier));
         }
         void Set(InputAction action, params InputChord[] chords)
         {
@@ -148,8 +169,17 @@ public sealed class KeyboardLayout
                 Set(InputAction.CameraYawRight, K(GordianKey.Right));
             }
         }
+        // Retail's Commands keys are the same in every Keyboard Size (local LSB, 2026-12-20, #1484).
         foreach (var modifier in new[] { InputModifiers.Control, InputModifiers.Alt })
         {
+            p.Bind(InputAction.Confirm, new InputChord(GordianKey.Y, modifier));
+            p.Bind(InputAction.Cancel, new InputChord(GordianKey.N, modifier));
+            p.Bind(InputAction.CycleLogWindow, new InputChord(GordianKey.F, modifier));
+            p.Bind(InputAction.ToggleWalkRun, new InputChord(GordianKey.Z, modifier));
+            p.Bind(InputAction.CameraZoomIn, new InputChord(GordianKey.OemPeriod, modifier));
+            p.Bind(InputAction.CameraZoomOut, new InputChord(GordianKey.OemComma, modifier));
+            p.Bind(InputAction.ToggleWindows, new InputChord(GordianKey.OemCloseBracket, modifier));
+            p.Bind(InputAction.Screenshot, new InputChord(GordianKey.OemOpenBracket, modifier));
             p.Bind(InputAction.OpenMenu, new InputChord(GordianKey.OemMinus, modifier));
             p.Bind(InputAction.ToggleCameraMode, new InputChord(GordianKey.V, modifier));
             p.Bind(InputAction.Heal, new InputChord(GordianKey.H, modifier));

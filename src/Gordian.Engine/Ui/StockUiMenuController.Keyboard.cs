@@ -13,7 +13,7 @@ namespace Gordian.Engine.Ui
     /// The keyboard's key-assignment windows (#337): Config -> Misc. 2 -> Key Assignment's Movement opens <c>k1assign</c>,
     /// Commands <c>k2assign</c> (their titles baked into the art), Default asks and puts every key back. Each row is a
     /// <see cref="KeyboardAssignments"/> function with its keys at the right; Confirm on a row waits for the next key (with
-    /// its Ctrl / Alt / Shift) and assigns it, swapping with the function that had it; Escape or five seconds give up. The
+    /// its Ctrl / Alt / Shift; a retail Commands row takes it with Ctrl and with Alt) and assigns it, swapping with the function that had it; Escape or five seconds give up. The
     /// keyboard drives nothing while a row waits and until the assigned key is let go. Changes go to the user's shared input
     /// profile, so every multi-boxed character gets them (#314), and are saved to <c>input_profile.json</c>.
     /// </summary>
@@ -31,12 +31,8 @@ namespace Gordian.Engine.Ui
         /// <summary>Shown in a row while the window waits for its key.</summary>
         public const string KeyCapturePrompt = "Press a key";
 
-        /// <summary>
-        /// The question Default asks. Retail's text is config row 143, "Reset keyboard assignment to default?", longer than
-        /// the gamepad prompt that ran past the <c>comyn</c> window's right edge (#21 round 2); the window retail asks it in
-        /// is not captured, so GordianXI asks the shorter form (PROVISIONAL).
-        /// </summary>
-        public const string KeyResetPrompt = "Reset keyboard to default?";
+        /// <summary>The question Default asks: config row 143, wrapped onto two lines as retail draws it (local LSB, 2026-12-20, #1484).</summary>
+        public const string KeyResetPrompt = "Reset keyboard assignment to default?";
 
         private StockUiOpenMenu? _keyCaptureList;
         private int _keyCaptureEntry = -1;
@@ -108,7 +104,7 @@ namespace Gordian.Engine.Ui
                 string label = function.TextIndex >= 0 ? StockUiFontColors.Text(ConfigRowText, function.TextIndex, function.Label) : function.Label;
                 string value = ReferenceEquals(_keyCaptureList, menu) && _keyCaptureEntry == i
                     ? KeyCapturePrompt
-                    : profile != null ? KeyboardAssignments.Describe(profile, function) : "-";
+                    : profile != null ? KeyboardAssignments.Describe(profile, function) : string.Empty;
                 rows.Add(new StockUiListRow(rows.Count + 1, label, false, Value: value));
             }
             menu.Rows = rows;
@@ -190,8 +186,8 @@ namespace Gordian.Engine.Ui
                     EndKeyCapture(list, release: true);
                     return true;
                 }
-                if (!KeyboardAssignments.IsAssignable(key)) continue;
                 var function = KeyFunctionsOf(list)[_keyCaptureEntry];
+                if (!KeyboardAssignments.IsAssignable(function, key)) continue;
                 var chord = new InputChord(key, input.CurrentModifiers & ~InputModifiers.Super);
                 GamepadProfileEdited?.Invoke(profile =>
                 {
@@ -203,10 +199,11 @@ namespace Gordian.Engine.Ui
                         effective.KeyboardLayout!.Mode = SharedKeyboardMode;
                         KeyboardAssignments.Assign(effective, function, chord);
                         profile.KeyboardLayout.Overrides = effective.KeyboardLayout.Overrides;
+                        profile.KeyboardLayout.CtrlAltOverrides = effective.KeyboardLayout.CtrlAltOverrides;
                     }
                     else NoticePosted?.Invoke("Unsupported keyboard catalog; assignment unchanged.");
                 });
-                GordianLog.Info(LogCategories.Input, $"Keyboard: {KeyboardAssignments.KeyName(chord)} assigned to {function.Label}.");
+                GordianLog.Info(LogCategories.Input, $"Keyboard: {string.Join(", ", System.Linq.Enumerable.Select(function.ChordsFor(chord), KeyboardAssignments.KeyName))} assigned to {function.Label}.");
                 SoundCue?.Invoke(StockUiSoundCue.Select);
                 EndKeyCapture(list, release: true);
                 return true;

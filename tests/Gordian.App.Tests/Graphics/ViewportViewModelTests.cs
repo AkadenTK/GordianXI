@@ -379,6 +379,31 @@ namespace Gordian.App.Tests.Graphics
             }
         }
 
+        /// <summary>#1472: Ctrl+Tab on from a lobby cancels its running deletion countdown, so nothing is deleted out of sight.</summary>
+        [Fact]
+        public void ParkingALobby_CancelsItsDeletionCountdown()
+        {
+            var vm = new ViewportViewModel(enableAutoSave: false);
+            vm.AddSession(NewSession("Gordian", 3));
+            var backend = new LobbyRenderTests.FakeBackend();
+            backend.List.Add(LobbyRenderTests.Character(1, "Knot", 1, 0, 1, 1));
+            var lobby = new Gordian.Engine.Ui.Lobby.LobbyController(backend, null, null, showLicence: false)
+            {
+                DeleteCountdownTick = () => new TaskCompletionSource().Task, // the first second never ends
+            };
+            vm.AddLobby(lobby);
+            lobby.Activate(lobby.ActiveMenu!, Gordian.Engine.Ui.Lobby.LobbyController.DeleteButton);
+            lobby.HandleInput(Gordian.Engine.Ui.Lobby.LobbyInput.Confirm); // the character
+            lobby.Activate(lobby.ActiveMenu!, Gordian.Engine.Ui.Lobby.LobbyController.PromptFirstButton); // Yes
+            lobby.Activate(lobby.ActiveMenu!, Gordian.Engine.Ui.Lobby.LobbyController.PromptFirstButton, deleteHeld: true);
+            Assert.Contains(lobby.Prompt!.Lines, line => line.Contains("30"));
+
+            vm.CycleNextCharacter();
+            Assert.True(vm.IsLobbyParked);
+            Assert.Null(lobby.Prompt);
+            Assert.True(lobby.IsDeleteList); // back on the list, the character kept
+        }
+
         /// <summary>
         /// #553 round 1: from the lobby Ctrl+Tab moves on to the characters, the lobby kept open behind them, and past the last
         /// character (or before the first) it comes back.

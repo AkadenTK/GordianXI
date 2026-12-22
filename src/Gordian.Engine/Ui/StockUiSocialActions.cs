@@ -78,7 +78,8 @@ namespace Gordian.Engine.Ui
             get
             {
                 var config = _actions.ConfigModule?.State;
-                var members = _party.Members;
+                // Your own party's: an alliance's other parties have their own quartermaster and level sync.
+                var members = PartyWindowOrder.OwnParty(_party.Members, _selfId()).ToList();
                 string? quartermaster = members.FirstOrDefault(m => m.IsQuartermaster)?.Name;
                 return new StockUiSocialState(
                     config?.IsSet(PlayerConfigFlags.Invite) == true,
@@ -95,7 +96,7 @@ namespace Gordian.Engine.Ui
             uint self = _selfId();
             var people = new List<StockUiPerson>();
             // Your own party's members only (alliance parties are not yours to lead), in slot order.
-            foreach (var member in _party.Members.Where(m => m.PartyNumber == 0).OrderBy(m => m.MemberNumber))
+            foreach (var member in PartyWindowOrder.OwnParty(_party.Members, self).OrderBy(m => m.MemberNumber))
             {
                 if (!includeSelf && member.ServerId == self) continue;
                 bool elsewhere = member.IsInOtherZone(_zone());
@@ -114,7 +115,7 @@ namespace Gordian.Engine.Ui
         private StockUiPerson Row(SearchEntity entity, uint linkshellId = 0)
         {
             var person = StockUiPeople.FromSearch(entity, JobName, ZoneName, _zone(), linkshellId);
-            var member = _party.Members.FirstOrDefault(m => m.PartyNumber == 0 && string.Equals(m.Name, entity.Name, StringComparison.OrdinalIgnoreCase));
+            var member = PartyWindowOrder.OwnParty(_party.Members, _selfId()).FirstOrDefault(m => string.Equals(m.Name, entity.Name, StringComparison.OrdinalIgnoreCase));
             if (member == null) return person;
             return person with
             {
@@ -314,6 +315,8 @@ namespace Gordian.Engine.Ui
                     return await CommandAsync("/acmd add <t>").ConfigureAwait(false);
                 case StockUiSocialCommand.AllianceDissolve:
                     return await CommandAsync("/acmd breakup").ConfigureAwait(false);
+                case StockUiSocialCommand.AllianceLeave:
+                    return await CommandAsync("/acmd leave").ConfigureAwait(false);
                 case StockUiSocialCommand.LevelSync:
                     await _partyModule.SendGroupChange2Async(person.Name, PartyKindParty, SetLevelSync).ConfigureAwait(false);
                     return null;
@@ -340,7 +343,7 @@ namespace Gordian.Engine.Ui
                         command == StockUiSocialCommand.LinkshellToSack ? PearlToSack : SackToPearl).ConfigureAwait(false);
                     return null;
                 case StockUiSocialCommand.LinkshellKick when argument is 1 or 2:
-                    await _partyModule.KickMemberAsync(0, 0, person.Name, (byte)argument).ConfigureAwait(false);
+                    await _partyModule.KickMemberAsync(person.Name, (byte)argument).ConfigureAwait(false);
                     return null;
                 case StockUiSocialCommand.Emote:
                     return await CommandAsync(person.Name).ConfigureAwait(false);

@@ -81,12 +81,16 @@ namespace Gordian.Engine.Tests.Ui.Lobby
             Assert.Equal(LobbyScreen.Entering, lobby.Screen);
         }
 
+        /// <summary>The pad alone deletes a character: the second question's Delete wants L3 held, as its text says (#1472).</summary>
         [Fact]
-        public void AcceptsTheLicence_AndDeletesThroughThePrompt()
+        public void AcceptsTheLicence_AndDeletesWithL3Held()
         {
             var profile = InputProfile.CreateCompact();
             var backend = Backend(Character(1, "Knot"));
-            var lobby = new LobbyController(backend, null, null);
+            var lobby = new LobbyController(backend, null, null)
+            {
+                DeleteCountdownTick = () => new System.Threading.Tasks.TaskCompletionSource().Task, // the first second never ends
+            };
             var pad = Ready(lobby, profile);
 
             Press(pad, lobby, profile, GamepadButton.A); // Accept
@@ -96,11 +100,17 @@ namespace Gordian.Engine.Tests.Ui.Lobby
             Press(pad, lobby, profile, GamepadButton.A); // Delete Character
             Assert.True(lobby.IsDeleteList);
             Press(pad, lobby, profile, GamepadButton.A); // Knot
-            Assert.Equal(LobbyController.DeletePromptMenu, lobby.Prompt!.Menu.Name);
+            Press(pad, lobby, profile, GamepadButton.DPadLeft);
+            Press(pad, lobby, profile, GamepadButton.A); // Yes
             Press(pad, lobby, profile, GamepadButton.DPadLeft); // to Delete
-            Press(pad, lobby, profile, GamepadButton.A);
-            WaitIdle(lobby);
-            Assert.Contains("delete Knot", backend.Calls);
+            var erase = lobby.Prompt;
+            Assert.Equal(LobbyController.DeletePromptMenu, erase!.Menu.Name);
+            Press(pad, lobby, profile, GamepadButton.A); // without L3
+            Assert.Same(erase, lobby.Prompt);
+            pad.Update(lobby, Pad(GamepadButton.LeftThumb), profile, Tick);
+            pad.Update(lobby, Pad(GamepadButton.LeftThumb | GamepadButton.A), profile, Tick);
+            Assert.NotSame(erase, lobby.Prompt); // the countdown
+            Assert.Contains(lobby.Prompt!.Lines, l => l.Contains("30"));
         }
 
         [Fact]
@@ -116,7 +126,7 @@ namespace Gordian.Engine.Tests.Ui.Lobby
             Press(pad, lobby, profile, GamepadButton.DPadDown);
             Press(pad, lobby, profile, GamepadButton.A); // race 2
             Assert.Equal(LobbyCreationStep.Face, lobby.CreationStep);
-            for (int i = 0; i < 5; i++) Press(pad, lobby, profile, GamepadButton.A); // face, hair, size, job, nation
+            for (int i = 0; i < 4; i++) Press(pad, lobby, profile, GamepadButton.A); // face, hair, size, job
             Assert.Equal(LobbyCreationStep.Name, lobby.CreationStep);
             Assert.Equal(2, lobby.PreviewCreation.Race);
             lobby.HandleText("Gamepad"); // the keyboard types the name

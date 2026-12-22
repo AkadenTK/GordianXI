@@ -150,13 +150,18 @@ namespace Gordian.Engine.Tests.Ui
                 List(StockUiParty.SeekingMenu, 1, 2, 5, 6, 3, 4),
                 List(StockUiParty.MemberMenu, 1, 6, 7, 4, 5, 2, 3),
                 List(StockUiParty.LeaderMenu, 1, 2, 11, 12, 3, 4, 9, 10, 5, 6, 7, 8),
+                List(StockUiParty.AlliedLeaderMenu, 1, 2, 11, 12, 3, 4, 9, 10, 5, 6, 7, 8),
                 List(StockUiParty.AllianceMenu, 1, 2),
                 List(StockUiParty.LanguagesMenu, 1, 2, 3, 4, 5),
                 List(StockUiParty.DistributionMenu, 1, 2),
                 List(StockUiParty.AlarmMenu, 1, 2, 3, 4, 5, 6, 7, 8),
             }));
             var menus = new StockUiMenuController { Library = library, PartyContext = () => party, Social = social };
-            if (notices != null) menus.NoticePosted += notices.Add;
+            if (notices != null)
+            {
+                menus.NoticePosted += notices.Add;
+                menus.ReplyPosted += notices.Add;
+            }
             return menus;
         }
 
@@ -443,9 +448,11 @@ namespace Gordian.Engine.Tests.Ui
         {
             var social = new FakeSocial();
             social.Members.Add(new StockUiPerson("Zeid", 0x200));
-            var menus = Controller(Leader, social);
+            var opened = new List<string>();
+            var menus = Controller(Leader, social, opened);
             OpenParty(menus);
             Choose(menus, StockUiParty.LeaderDistributionButton);
+            Assert.Equal("Current setting: Your treasure is being pooled.", opened.Single()); // the leader's prints it too
             Assert.Equal(StockUiParty.DistributionMenu, menus.Top!.Name);
             Assert.True(menus.Top.IsMarked(StockUiParty.LotteryButton));
             Choose(menus, StockUiParty.QuartermasterButton);
@@ -457,42 +464,63 @@ namespace Gordian.Engine.Tests.Ui
             menus = Controller(new StockUiPartyContext(true, false, 1, false), social, notices);
             OpenParty(menus);
             Choose(menus, StockUiParty.MemberDistributionButton);
-            Assert.Equal("Treasure distribution: Zeid collects all treasure.", notices.Single());
+            Assert.Equal("Current setting: Zeid is the party quartermaster.", notices.Single());
         }
 
         [Fact]
-        public void Alliance_OnlyTheAllianceLeaderFormsOrDissolves()
-        {
-            var menus = Controller(new StockUiPartyContext(true, true, 2, true, IsAllianceLeader: false), new FakeSocial());
-            OpenParty(menus);
-            Choose(menus, StockUiParty.AllianceButton);
-            Assert.True(menus.Top!.IsGreyed(StockUiParty.AllianceFormButton));
-            Assert.True(menus.Top.IsGreyed(StockUiParty.AllianceDissolveButton));
-        }
-
-        [Fact]
-        public async Task Alliance_FormInvitesTheTarget_DissolveAsksFirst()
+        public async Task Alliance_FormInvitesTheTarget()
         {
             var social = new FakeSocial();
-            var menus = Controller(new StockUiPartyContext(true, true, 2, false), social);
+            var menus = Controller(new StockUiPartyContext(true, true, 2, false, PlayerTargeted: true), social);
             OpenParty(menus);
             Choose(menus, StockUiParty.AllianceButton);
             Assert.Equal(StockUiParty.AllianceMenu, menus.Top!.Name);
-            Assert.True(menus.Top.IsGreyed(StockUiParty.AllianceDissolveButton));
-            menus.Activate(); // Form
+            Choose(menus, StockUiParty.AllianceFormButton);
             await Until(() => social.Runs.Count == 1);
             Assert.Equal(StockUiSocialCommand.AllianceInviteTarget, social.Runs[0].Command);
+            Assert.Equal(StockUiParty.LeaderMenu, menus.Top!.Name); // back to the Party list
+        }
 
-            menus = Controller(new StockUiPartyContext(true, true, 2, true, IsAllianceLeader: true), social);
+        /// <summary>#1469: the alliance leader's Dissolve asks nothing and goes back to the Party list, which follows the party.</summary>
+        [Fact]
+        public async Task Alliance_DissolveActsAtOnce_BackToThePartyList()
+        {
+            var social = new FakeSocial();
+            var party = new StockUiPartyContext(true, true, 2, true, IsAllianceLeader: true);
+            var menus = Controller(party, social);
+            menus.PartyContext = () => party;
             OpenParty(menus);
             Choose(menus, StockUiParty.AllianceButton);
-            Assert.False(menus.Top!.IsGreyed(StockUiParty.AllianceDissolveButton));
             Choose(menus, StockUiParty.AllianceDissolveButton);
-            Assert.Equal(StockUiMenuController.DissolveAlliancePrompt, menus.Top!.Message);
-            menus.Move(InputAction.MenuUp);
-            menus.Activate();
-            await Until(() => social.Runs.Count == 2);
-            Assert.Equal(StockUiSocialCommand.AllianceDissolve, social.Runs[1].Command);
+            await Until(() => social.Runs.Count == 1);
+            Assert.Equal(StockUiSocialCommand.AllianceDissolve, social.Runs[0].Command);
+            Assert.Equal(StockUiParty.LeaderMenu, menus.Top!.Name);
+            Assert.True(menus.Top.IsGreyed(StockUiParty.LeaderDisbandButton));
+
+            party = new StockUiPartyContext(true, true, 2, false);
+            menus.RefreshPartyMenus(); // the server's group table
+            Assert.False(menus.Top.IsGreyed(StockUiParty.LeaderDisbandButton));
+        }
+
+        /// <summary>#1469: the other party's leader leaves the alliance in one press and the list stays open.</summary>
+        [Fact]
+        public async Task AlliedLeader_DissolveLeavesTheAlliance_AndTheListStays()
+        {
+            var social = new FakeSocial();
+            var party = new StockUiPartyContext(true, true, 2, true);
+            var menus = Controller(party, social);
+            menus.PartyContext = () => party;
+            OpenParty(menus);
+            Assert.Equal(StockUiParty.AlliedLeaderMenu, menus.Top!.Name);
+            Choose(menus, StockUiParty.AlliedDissolveButton);
+            await Until(() => social.Runs.Count == 1);
+            Assert.Equal(StockUiSocialCommand.AllianceLeave, social.Runs[0].Command);
+
+            party = new StockUiPartyContext(true, true, 2, false);
+            menus.RefreshPartyMenus();
+            Assert.Equal(StockUiParty.AlliedLeaderMenu, menus.Top!.Name);
+            Assert.True(menus.Top.IsGreyed(StockUiParty.AlliedDissolveButton));
+            Assert.False(menus.Top.IsGreyed(StockUiParty.LeaderDisbandButton));
         }
 
         private static string GameDirectory => RetailData.GameDirectory ?? string.Empty;
@@ -509,7 +537,7 @@ namespace Gordian.Engine.Tests.Ui
 
             foreach (string name in new[]
             {
-                StockUiParty.NotInPartyMenu, StockUiParty.SeekingMenu, StockUiParty.MemberMenu, StockUiParty.LeaderMenu,
+                StockUiParty.NotInPartyMenu, StockUiParty.SeekingMenu, StockUiParty.MemberMenu, StockUiParty.LeaderMenu, StockUiParty.AlliedLeaderMenu,
                 StockUiParty.AllianceMenu, StockUiParty.LanguagesMenu, StockUiParty.DistributionMenu, StockUiParty.AlarmMenu,
                 StockUiPeople.OptionsMenu,
             })

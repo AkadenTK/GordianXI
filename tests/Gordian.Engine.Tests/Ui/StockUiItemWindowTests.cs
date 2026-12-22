@@ -917,7 +917,7 @@ namespace Gordian.Engine.Tests.Ui
         [Fact]
         public void EnchantedEquipment_GreyInTheCommandMenu_DoesNothing_UntilItsUseIsReady()
         {
-            // Round 3 (retail): a grey item in the command menu's Items opens no sub-target cursor and sends nothing.
+            // Round 3 (retail): a grey item in the command menu's Items buzzes and opens no sub-target cursor and sends nothing.
             foreach (var (equippedAgo, expectUse) in new[] { (0, false), (60, true) })
             {
                 var h = WithPouch(ContainerId.Inventory, 9, DateTime.UtcNow.AddSeconds(-equippedAgo));
@@ -927,7 +927,10 @@ namespace Gordian.Engine.Tests.Ui
                 h.Menus.ItemSubTarget = (row, targets, help) => { line = help; return cursor = true; };
                 var list = h.Menus.OpenItems(null, new StockUiTargetContext(StockUiTargetKind.Self, 0x01020304, "Knot"))!;
                 h.SelectItem(list, (ushort)BulletPouch.ItemId);
-                h.Menus.Activate();
+                var cues = new List<StockUiSoundCue>();
+                h.Menus.SoundCue += cues.Add;
+                new MenuKeyboard(h.Menus).Press(GordianKey.Enter);
+                Assert.Equal(expectUse ? StockUiSoundCue.Select : StockUiSoundCue.Unavailable, cues[0]); // retail buzzes (#1411)
                 Assert.Equal(expectUse, cursor);
                 // From the command menu's Items, "Items" over an empty help line (retail on local LSB, 2026-12-11, #1090).
                 Assert.Equal(expectUse ? string.Empty : null, line);

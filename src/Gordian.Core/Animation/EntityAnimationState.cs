@@ -2109,11 +2109,13 @@ namespace Gordian.Core.Animation
         /// on 1, under the ground; #710), or null. The state's stance is judged without
         /// <see cref="NpcStanceResolver.StateWithoutTransitionBit"/>: the worms' guard pose <c>gud0</c> makes the Uragnite
         /// rule read 5 as a stance, and a worm first seen on 5 stood in it where retail draws it under (round 3).
+        /// A model whose routines remap its states (<see cref="NpcStanceResolver.RemapsItsStates"/>) has a stance for each.
         /// </summary>
         private static MotionRoutine? RestingStateRoutine(EntityModel model, byte subAnimation)
         {
             byte state = (byte)(subAnimation & 0x03);
-            if (state == 0 || NpcStanceResolver.IsStateDriven(model) || NpcStanceResolver.ResolveEffectiveStance(model, state) != 0) return null;
+            if (state == 0 || NpcStanceResolver.IsStateDriven(model) || NpcStanceResolver.RemapsItsStates(model)
+                || NpcStanceResolver.ResolveEffectiveStance(model, state) != 0) return null;
             return NpcStanceResolver.ResolveStateEntryRoutine(model, state);
         }
 

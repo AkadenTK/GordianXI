@@ -427,6 +427,8 @@ namespace Gordian.Engine.Ui
                 // The crystal list and the synthesis grid leave the right of the screen empty (Crystal_Synthesis.png, the
                 // video 2026-10-16): the Synthesis menu and main menu there are hidden (#330).
                 if (ItemListKind == StockUiItemListKind.Crystals || IsSynthesisGrid) right = Math.Max(right, UiResourceLibrary.LayoutWidth - 16);
+                // The Status list's stats side and level box at the top left (#1394; retail hides the command menu and the compass).
+                if (IsStatusList) return (Math.Min((int)f.X, StockUiCommandMenu.FrameX), f.Y, right, Math.Max(bottom, StockUiCommandMenu.FrameBottom));
                 // A trade window: the inventory beside it and (with a player) the partner's offer under it (#486).
                 if (IsTradeWindow) return (f.X, f.Y, UiResourceLibrary.LayoutWidth - 16, Math.Max(bottom, StockUiTrade.PartnerY + f.Height));
                 // A delivery window: its lower window, the inventory beside both and the gil under them (#1153).
@@ -462,9 +464,29 @@ namespace Gordian.Engine.Ui
             // Auto's Yes / No touches the options' bottom edge, and the options stay drawn over it (retail on local LSB,
             // 2026-12-11, #1090).
             if (IsSortConfirm && other.IsItemOptions) return false;
-            var a = AuthoredBounds;
+            // The Linkshell window leaves the command menu up (CoversCommandMenu).
+            if (other.IsCommandMenu && IsLinkshellItems) return false;
             var b = other.Menu.Frame;
-            return a.X < b.X + b.Width && b.X < a.Right && a.Y < b.Y + b.Height && b.Y < a.Bottom;
+            return Overlaps(b.X, b.Y, b.X + b.Width, b.Y + b.Height);
+        }
+
+        /// <summary>
+        /// Whether this window takes the place of the target command menu, open or not: its bounds overlap the full command
+        /// menu's frame in layout space. Retail shows neither the command menu nor the compass under such a page (retail on local
+        /// LSB, 2026-12-20, #1394): Status, Equipment, Items, Key Items, a mission list, Find Member and the Config pages hide both,
+        /// while the submenus at the top right (Magic, Party, Config, Missions) leave both up. The Linkshell window and the
+        /// KO window leave the compass up too, although their frames overlap.
+        /// </summary>
+        public bool CoversCommandMenu => !IsCommandMenu && !IsLinkshellItems && !Name.Equals(StockUiDeathMenu.MenuName, StringComparison.OrdinalIgnoreCase)
+            && Overlaps(StockUiCommandMenu.FrameX, StockUiCommandMenu.FullFrameTop,
+                StockUiCommandMenu.FrameX + StockUiCommandMenu.FrameWidth, StockUiCommandMenu.FrameBottom);
+
+        private bool IsLinkshellItems => Name.Equals(StockUiSearch.LinkshellItemMenu, StringComparison.OrdinalIgnoreCase);
+
+        private bool Overlaps(int x, int y, int right, int bottom)
+        {
+            var a = AuthoredBounds;
+            return a.X < right && x < a.Right && a.Y < bottom && y < a.Bottom;
         }
 
         /// <summary>The selected button, if any.</summary>
@@ -647,7 +669,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public event Action<string>? SystemPosted;
 
-        /// <summary>A line in the log's system text in the Basic system messages row, as the server's answers to <c>/sea</c> print (the Search menu's result count, #1147, #1358).</summary>
+        /// <summary>A line in the log's system text in the Basic system messages row, as the server's answers to <c>/sea</c> print (the Search menu's result count, #1147, #1358), and the synthesis grid's "Too many materials." (#1412).</summary>
         public event Action<string>? ReplyPosted;
 
         /// <summary>A notice drawn in a colour of its own (a search comment in its type's colour, #490).</summary>
@@ -2321,10 +2343,10 @@ namespace Gordian.Engine.Ui
             if (!TryGetEntry(top, button.ButtonId, out var entry)) return;
             if (top.IsGreyed(button.ButtonId))
             {
-                // Lower at 0 upgrades, the Mog House's greyed rows and the Search menu's (#1147): the retail client does nothing
-                // and says nothing.
+                // Lower at 0 upgrades, the Mog House's greyed rows, the Search menu's (#1147) and the Party lists' (#1469): the
+                // retail client does nothing and says nothing.
                 if (!top.Name.Equals(StockUiProgression.MeritEditMenu, StringComparison.OrdinalIgnoreCase) && !IsSilentMogHouseRow(top, button.ButtonId)
-                    && !top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase))
+                    && !top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase) && StockUiParty.TitleOf(top.Name) == null)
                 {
                     NoticePosted?.Invoke(DescribeGreyed(top, button.ButtonId, entry));
                 }
@@ -3048,7 +3070,8 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Whether Confirm on the menu taking input would be refused: a shop row you cannot take (greyed: too dear, out of the
         /// guild's stock, or one the shop will not buy), for which retail plays se4 and nothing else (#1012); or an action list's
-        /// row the list refuses (<see cref="RowRefusal"/>), for which retail plays se4 before its line (#1072).
+        /// row the list refuses (<see cref="RowRefusal"/>), for which retail plays se4 before its line (#1072); or a greyed item
+        /// row or the synthesis grid's OK with nothing it can make (#1411).
         /// </summary>
         private bool RefusesConfirm()
         {
@@ -3061,6 +3084,14 @@ namespace Gordian.Engine.Ui
             // Support Job before the character has one (retail, maintainer's check 2026-12-16, #1284).
             if (top is { IsJobChangeMenu: true }) return top.IsGreyed(top.SelectedButtonId);
             if (top is { IsDeliveryWindow: true }) return RefusesDelivery(top);
+            // A greyed row of the synthesis lists or an Items list, and the grid's OK when it is greyed or refuses what the grid
+            // holds (retail on local LSB, 2026-12-19, #1411).
+            if (top is { ItemListKind: StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.Items, IsManualSort: false })
+                return top.SelectedItemRow is { Greyed: true };
+            // The command menu's list refuses a worn piece whose Use is not ready too (retail, a Chocobo Shirt, 2026-12-20, #1411).
+            if (top is { ItemListKind: StockUiItemListKind.Usable }) return top.SelectedItemRow is { } item && item.IsGreyedAt(DateTime.UtcNow);
+            if (top is { IsSynthesisGrid: true, SelectedButtonId: StockUiSynthesis.OkButton })
+                return top.IsGreyed(StockUiSynthesis.OkButton) || StockUiSynthesis.TotalPlaced(top.SynthesisSlots) is 0 or > StockUiSynthesis.MaxIngredients;
             return top is { IsActionList: true, IsManualSort: false } && top.SelectedActionRow is { } action
                 && RowRefusal(action, Stopwatch.GetTimestamp()) != null;
         }

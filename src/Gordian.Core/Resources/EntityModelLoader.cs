@@ -149,6 +149,17 @@ namespace Gordian.Core.Resources
             return new RawDatContainer(skeleton, meshes, textures, animations, routines);
         }
 
+        /// <summary>Whether a model DAT has a skeleton mesh with anything to draw (an effect-only model's is empty, #1475).</summary>
+        internal static bool HasMesh(ReadOnlySpan<byte> datBytes)
+        {
+            foreach (var header in DatSectionWalker.ReadHeaders(datBytes))
+            {
+                if (header.TypeCode == DatSectionType.SkeletonMesh &&
+                    SkeletonMeshDecoder.DecodeMesh(datBytes.Slice(header.DataOffset, header.DataSizeBytes)) is { Pieces.Count: > 0 }) return true;
+            }
+            return false;
+        }
+
         private static readonly Dictionary<string, int> EmptyPointers = new(StringComparer.Ordinal);
 
         /// <summary>
@@ -219,7 +230,7 @@ namespace Gordian.Core.Resources
             AddRoutines(model, primary.Routines);
 
             var allMeshes = new List<SkeletonMeshGroup>(primary.Meshes);
-            var hiddenSlots = InitialHiddenWeaponSlots(model.RawMotionRoutines);
+            var hiddenSlots = HiddenWeaponSlotsOnceShown(model.RawMotionRoutines);
             if (hiddenSlots.Count > 0)
             {
                 int removed = allMeshes.RemoveAll(m => WeaponSlotOf(m.SectionName) is int slot && hiddenSlots.Contains(slot));
@@ -258,7 +269,7 @@ namespace Gordian.Core.Resources
 
             // Weapons the model's init hides (a PC's init links hwpc: the ranged weapon) stay out of sight until a routine
             // shows them; unlike the fixed models' init-hidden weapons above, they are kept, since an action shows them.
-            foreach (int slot in InitialHiddenWeaponSlots(model.RawMotionRoutines))
+            foreach (int slot in HiddenWeaponSlotsOnceShown(model.RawMotionRoutines))
             {
                 if (slot is >= 0 and < 32) model.DefaultHiddenWeaponSlots |= 1 << slot;
             }
@@ -890,6 +901,35 @@ namespace Gordian.Core.Resources
             var hidden = new HashSet<int>();
             if (!routines.TryGetValue("init", out var init)) return hidden;
             foreach (var (slot, hide) in InitWeaponVisibility(init, routines.GetValueOrDefault)) if (hide) hidden.Add(slot);
+            return hidden;
+        }
+
+        /// <summary>
+        /// The weapon slots a model keeps hidden once it has appeared (#1475): those its <c>init</c> hides
+        /// (<see cref="InitialHiddenWeaponSlots"/>) less those a routine of its appearance shows again, reached from
+        /// <c>init</c> or <c>pop0</c> through links within the model (ops 0x03, 0x3B, 0x57). Three of the 114 fixed models with
+        /// such a slot show it again, and their whole body is in it: Al'Taieu's Jailer of Hope (1154; <c>init</c> hides
+        /// <c>wep3</c> and links <c>psel</c>, whose <c>ini1</c> / <c>pps1</c> show it at tick 30) and models 1148 and 1149
+        /// (<c>pop0</c> shows it at tick 30). Without this they had no body at all; retail draws the Jailer's (LSB, 2026-12-20).
+        /// The half second before it shows is not played. The others show theirs only for an action (<c>long</c>, <c>won4</c>).
+        /// </summary>
+        internal static HashSet<int> HiddenWeaponSlotsOnceShown(IReadOnlyDictionary<string, RawMotionRoutine> routines)
+        {
+            var hidden = InitialHiddenWeaponSlots(routines);
+            if (hidden.Count == 0) return hidden;
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            void Walk(string name)
+            {
+                if (!visited.Add(name) || !routines.TryGetValue(name, out var routine)) return;
+                foreach (var command in routine.Commands)
+                {
+                    // A show at tick 0 is init's own order with its hide, which InitialHiddenWeaponSlots has settled.
+                    if (command.Op == 0x75 && !command.HideWeapon && command.StartTick > 0) hidden.Remove(command.WeaponSlot);
+                    else if (command.Op is 0x03 or 0x3B or 0x57) Walk(command.Reference);
+                }
+            }
+            Walk("init");
+            Walk("pop0");
             return hidden;
         }
 

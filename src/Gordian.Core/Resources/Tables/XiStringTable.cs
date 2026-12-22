@@ -3,6 +3,7 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Text;
+using Gordian.Core.Diagnostics;
 
 namespace Gordian.Core.Resources.Tables
 {
@@ -47,6 +48,26 @@ namespace Gordian.Core.Resources.Tables
         public string this[int index] => (uint)index < (uint)_strings.Count ? _strings[index] : string.Empty;
 
         public static bool IsXiString(ReadOnlySpan<byte> data) => data.Length >= Magic.Length && data[..Magic.Length].SequenceEqual(Magic);
+
+        /// <summary>
+        /// Reads the table at <paramref name="path"/> through <paramref name="loadDat"/> (a game-relative path to bytes); null
+        /// when it is missing, unreadable or not an <c>XISTRING</c> table, logged once here as <paramref name="name"/>: the
+        /// caller then shows its own texts.
+        /// </summary>
+        public static XiStringTable? Load(Func<string, byte[]?> loadDat, string path, string name)
+        {
+            ArgumentNullException.ThrowIfNull(loadDat);
+            try
+            {
+                if (loadDat(path) is { } bytes && Parse(bytes) is { } table) return table;
+                GordianLog.Warn(LogCategories.Res, $"{name} ({path}) not found or not an XISTRING table; the client uses its own texts.");
+            }
+            catch (Exception ex)
+            {
+                GordianLog.Warn(LogCategories.Res, $"{name} ({path}) could not be read: {ex.Message}");
+            }
+            return null;
+        }
 
         /// <summary>Parses a table; null when the buffer is not an <c>XISTRING</c> table.</summary>
         public static XiStringTable? Parse(ReadOnlySpan<byte> data)

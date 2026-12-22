@@ -191,7 +191,7 @@ namespace Gordian.Engine.Ui
         /// <summary>The main menu's Party: opens the Party list that fits the character's state (<see cref="StockUiParty"/>, #397).</summary>
         PartyMenu,
 
-        /// <summary>The Party menu's Disband: breaks the party up (leader, C2S 0x070) or, for a member, leaves it (C2S 0x06F), after a prompt.</summary>
+        /// <summary>The Party menu's Disband: breaks the party up (leader, C2S 0x070) or, for a member, leaves it (C2S 0x06F), at once (#1077).</summary>
         PartyDisband,
 
         /// <summary>A Missions group (<c>missionm</c>; the Argument is its button): its storylines (<see cref="StockUiQuestLog"/>, #488).</summary>
@@ -431,7 +431,7 @@ namespace Gordian.Engine.Ui
             [(StockUiParty.LeaderMenu, StockUiParty.LeaderMemberListButton)] = Party("Member List", StockUiPartyAction.MemberList),
             [(StockUiParty.LeaderMenu, StockUiParty.LeaderRequestButton)] = Party("Request", StockUiPartyAction.Request),
             [(StockUiParty.LeaderMenu, StockUiParty.LeaderViewRequestButton)] = Party("View Request", StockUiPartyAction.ViewRequest),
-            [(StockUiParty.LeaderMenu, StockUiParty.LeaderDistributionButton)] = new("Distribution", Opens: StockUiParty.DistributionMenu),
+            [(StockUiParty.LeaderMenu, StockUiParty.LeaderDistributionButton)] = Party("Distribution", StockUiPartyAction.OpenDistribution),
             [(StockUiParty.LeaderMenu, StockUiParty.ChangeLeaderButton)] = Party("Chg. Leader", StockUiPartyAction.ChangeLeader),
             [(StockUiParty.LeaderMenu, StockUiParty.LeaderRearrangeButton)] = new("Rearrange", Command: StockUiMenuCommand.NotAvailable),
             [(StockUiParty.LeaderMenu, StockUiParty.LeaderFocusButton)] = Party("Focus", StockUiPartyAction.Focus),
@@ -439,6 +439,19 @@ namespace Gordian.Engine.Ui
             [(StockUiParty.LeaderMenu, StockUiParty.LeaderDisbandButton)] = new("Disband", Command: StockUiMenuCommand.PartyDisband),
             [(StockUiParty.LeaderMenu, StockUiParty.AllianceButton)] = new("Alliance", Opens: StockUiParty.AllianceMenu),
             [(StockUiParty.LeaderMenu, StockUiParty.LevelSyncButton)] = Party("Level Sync", StockUiPartyAction.LevelSync),
+            // A party leader in someone else's alliance ("prty7", #1469).
+            [(StockUiParty.AlliedLeaderMenu, StockUiParty.LeaderFindMemberButton)] = Party("Find Member", StockUiPartyAction.FindMember),
+            [(StockUiParty.AlliedLeaderMenu, StockUiParty.LeaderMemberListButton)] = Party("Member List", StockUiPartyAction.MemberList),
+            [(StockUiParty.AlliedLeaderMenu, StockUiParty.LeaderRequestButton)] = Party("Request", StockUiPartyAction.Request),
+            [(StockUiParty.AlliedLeaderMenu, StockUiParty.LeaderViewRequestButton)] = Party("View Request", StockUiPartyAction.ViewRequest),
+            [(StockUiParty.AlliedLeaderMenu, StockUiParty.LeaderDistributionButton)] = Party("Distribution", StockUiPartyAction.ShowDistribution),
+            [(StockUiParty.AlliedLeaderMenu, StockUiParty.ChangeLeaderButton)] = Party("Chg. Leader", StockUiPartyAction.ChangeLeader),
+            [(StockUiParty.AlliedLeaderMenu, StockUiParty.LeaderRearrangeButton)] = new("Rearrange", Command: StockUiMenuCommand.NotAvailable),
+            [(StockUiParty.AlliedLeaderMenu, StockUiParty.LeaderFocusButton)] = Party("Focus", StockUiPartyAction.Focus),
+            [(StockUiParty.AlliedLeaderMenu, StockUiParty.RemoveMemberButton)] = Party("Rmv. Member", StockUiPartyAction.RemoveMember),
+            [(StockUiParty.AlliedLeaderMenu, StockUiParty.LeaderDisbandButton)] = new("Disband", Command: StockUiMenuCommand.PartyDisband),
+            [(StockUiParty.AlliedLeaderMenu, StockUiParty.AlliedDissolveButton)] = Party("Dissolve", StockUiPartyAction.AllianceLeave),
+            [(StockUiParty.AlliedLeaderMenu, StockUiParty.LevelSyncButton)] = Party("Level Sync", StockUiPartyAction.LevelSync),
             [(StockUiParty.AllianceMenu, StockUiParty.AllianceFormButton)] = Party("Form", StockUiPartyAction.AllianceForm),
             [(StockUiParty.AllianceMenu, StockUiParty.AllianceDissolveButton)] = Party("Dissolve", StockUiPartyAction.AllianceDissolve),
             [(StockUiParty.DistributionMenu, StockUiParty.LotteryButton)] = Party("Lottery", StockUiPartyAction.Lottery),

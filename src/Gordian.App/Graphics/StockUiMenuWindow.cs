@@ -124,10 +124,10 @@ namespace Gordian.App.Graphics
                         // chosen, under the cursor too (Software Keyboard's Compact, retail on local LSB 2026-12-12, #1146).
                         renderer.DrawImage(label, bx, by, s, DimLabel);
                     }
-                    else if (menu.IsJobChangeMenu && menu.IsGreyed(button.ButtonId))
+                    else if ((menu.IsJobChangeMenu || menu.IsSynthesisGrid) && menu.IsGreyed(button.ButtonId))
                     {
                         // Support Job before the character has one: the DAT has no greyed image for it, so the client darkens
-                        // the label, under the cursor too (#1284).
+                        // the label, under the cursor too (#1284); so is OK on a History recipe short of an item (#1412).
                         foreach (var part in label.Parts)
                         {
                             UiColor? tint = part.BlendMode != UiBlendMode.Alpha ? null
