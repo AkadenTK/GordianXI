@@ -28,7 +28,7 @@ namespace Gordian.App.Graphics
             int caret = Math.Clamp(view.Caret, 0, text.Length);
             Func<string, float> measure = logFont != null ? t => logFont.MeasureWidth(t) : t => font.MeasureWidth(t);
             float caretX = measure(text[..caret]);
-            float shift = caretX > maxWidth ? caretX - maxWidth : 0;
+            float shift = ShiftOf(text, caretX, maxWidth, measure);
             if (logFont != null && (view.Phrases.Count > 0 || view.PreviewLength > 0)) DrawRich(renderer, logFont, view, x - shift * scale, y, scale);
             else DrawLine(renderer, font, logFont, text, x - shift * scale, y, scale);
             bool on = (timestamp / (long)(Stopwatch.Frequency * CaretBlinkSeconds)) % 2 == 0;
@@ -37,6 +37,17 @@ namespace Gordian.App.Graphics
                 float height = logFont != null ? StockUiLogFont.CellHeight - 2 : font.LineHeight;
                 renderer.DrawTextureRect("colorbal", 7, 23, 1, 1, x + (caretX - shift) * scale, y + 1 * scale, 1 * scale, height * scale, White);
             }
+        }
+
+        /// <summary>
+        /// How far left the text is scrolled to keep the caret in <paramref name="maxWidth"/>: by whole characters, so the room
+        /// starts with a whole one (retail's search comment box, local LSB 2026-12-21, #1494).
+        /// </summary>
+        internal static float ShiftOf(string text, float caretX, float maxWidth, Func<string, float> measure)
+        {
+            float shift = 0;
+            for (int dropped = 1; caretX - shift > maxWidth && dropped <= text.Length; dropped++) shift = measure(text[..dropped]);
+            return shift;
         }
 
         /// <summary>
@@ -49,7 +60,7 @@ namespace Gordian.App.Graphics
             string text = view.Text;
             int caret = Math.Clamp(view.Caret, 0, text.Length);
             float caretX = logFont.MeasureWidth(text.AsSpan(0, caret));
-            float shift = caretX > maxWidth ? caretX - maxWidth : 0;
+            float shift = ShiftOf(text, caretX, maxWidth, t => logFont.MeasureWidth(t));
             return x + (logFont.MeasureWidth(text.AsSpan(0, Math.Clamp(view.PreviewStart, 0, text.Length))) - shift) * scale;
         }
 

@@ -908,13 +908,14 @@ namespace Gordian.Core.Network.Packets
         /// </summary>
         public static void BuildSetUserMsg(
             Span<byte> destination,
-            ReadOnlySpan<char> message,
+            SearchComment comment,
             SearchMessageType msgType,
             uint installTime = 0,
             uint srvExCode = 0,
             uint cliExCode = 0,
             ushort sequenceId = 0)
         {
+            ArgumentNullException.ThrowIfNull(comment);
             if (destination.Length < UserMsgSubPacketSize)
                 throw new ArgumentException($"Destination must be at least {UserMsgSubPacketSize} bytes.", nameof(destination));
 
@@ -924,20 +925,7 @@ namespace Gordian.Core.Network.Packets
             BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(0, 2), headerWord);
             BinaryPrimitives.WriteUInt16LittleEndian(destination.Slice(2, 2), sequenceId);
 
-            if (!message.IsEmpty)
-            {
-                Span<byte> msgBytes = stackalloc byte[128];
-                int msgLen = 0;
-                try
-                {
-                    msgLen = Encoding.GetEncoding("shift_jis").GetBytes(message, msgBytes);
-                }
-                catch
-                {
-                    msgLen = Encoding.UTF8.GetBytes(message, msgBytes);
-                }
-                msgBytes.Slice(0, Math.Min(127, msgLen)).CopyTo(destination.Slice(4, Math.Min(127, msgLen)));
-            }
+            comment.Encode(destination.Slice(4));
 
             BinaryPrimitives.WriteUInt32LittleEndian(destination.Slice(132, 4), installTime);
             destination[136] = (byte)'W';
@@ -951,7 +939,7 @@ namespace Gordian.Core.Network.Packets
         }
 
         public static byte[] BuildSetUserMsg(
-            string message,
+            SearchComment comment,
             SearchMessageType msgType,
             uint installTime = 0,
             uint srvExCode = 0,
@@ -959,7 +947,7 @@ namespace Gordian.Core.Network.Packets
             ushort sequenceId = 0)
         {
             byte[] packet = new byte[UserMsgSubPacketSize];
-            BuildSetUserMsg(packet.AsSpan(), message.AsSpan(), msgType, installTime, srvExCode, cliExCode, sequenceId);
+            BuildSetUserMsg(packet.AsSpan(), comment, msgType, installTime, srvExCode, cliExCode, sequenceId);
             return packet;
         }
 

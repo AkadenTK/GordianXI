@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Gordian.Core.Network.Packets;
 using Gordian.Core.Network.Search;
 
 namespace Gordian.Engine.Ui
@@ -58,7 +59,7 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public uint CommentType { get; init; }
 
-        /// <summary>The line retail prints above the comment: "Gordian (Lv99 Monk / Lv49 Red Mage):" (round 2 image-54); null for none.</summary>
+        /// <summary>The line retail prints above the comment: "Gordian (Lv99  Monk / Lv49  Red Mage):" (round 2 image-54); null for none.</summary>
         public string? CommentHeader { get; init; }
 
         /// <summary>The linkshell's colour (the 4-bit R, G, B of the item's extra data); 0 when not known.</summary>
@@ -276,8 +277,11 @@ namespace Gordian.Engine.Ui
         /// <summary>Runs a command; returns the notice to post (null for none).</summary>
         Task<string?> RunAsync(StockUiSocialCommand command, StockUiPerson person = default, int argument = 0);
 
+        /// <summary>The search comment set this session, one for every comment type.</summary>
+        SearchComment SearchComment { get; }
+
         /// <summary>Sets the search comment (C2S 0x0E0) with its comment type.</summary>
-        Task<string?> SetSearchCommentAsync(string text, uint commentType);
+        Task SetSearchCommentAsync(SearchComment comment, uint commentType);
 
         /// <summary>
         /// Opens the sub-target cursor on the party window's members (yourself too when <paramref name="includeSelf"/>) and runs
@@ -285,8 +289,8 @@ namespace Gordian.Engine.Ui
         /// </summary>
         string? PickPartyMember(string title, StockUiSocialCommand command, bool includeSelf);
 
-        /// <summary>A player's search comment from the search server; null when they have none or it does not answer.</summary>
-        Task<string?> SearchCommentAsync(StockUiPerson person);
+        /// <summary>The lines of a player's search comment from the search server; null when they have none or it does not answer.</summary>
+        Task<IReadOnlyList<SearchCommentLine>?> SearchCommentAsync(StockUiPerson person);
     }
 
     /// <summary>
@@ -379,15 +383,15 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// "Gordian (Lv99 Monk / Lv49 Red Mage):", the line above a search comment in the log (round 2 image-54); the name
-        /// alone for an anonymous player (PROVISIONAL: not captured).
+        /// "Gordian (Lv99  Monk / Lv49  Red Mage):", the line above a search comment in the log (round 2 image-54; two spaces
+        /// before each job, retail client on local LSB, 2026-12-21, #1494); the name alone for an anonymous player (PROVISIONAL: not captured).
         /// </summary>
         public static string CommentHeaderOf(string name, bool anonymous, byte mainJob, byte mainLevel, byte subJob, byte subLevel)
         {
             if (anonymous) return name + ":";
             var inv = System.Globalization.CultureInfo.InvariantCulture;
-            string jobs = "Lv" + mainLevel.ToString(inv) + " " + StockUiCheck.JobName(mainJob);
-            if (subJob != 0 && subLevel != 0) jobs += " / Lv" + subLevel.ToString(inv) + " " + StockUiCheck.JobName(subJob);
+            string jobs = "Lv" + mainLevel.ToString(inv) + "  " + StockUiCheck.JobName(mainJob);
+            if (subJob != 0 && subLevel != 0) jobs += " / Lv" + subLevel.ToString(inv) + "  " + StockUiCheck.JobName(subJob);
             return name + " (" + jobs + "):";
         }
 

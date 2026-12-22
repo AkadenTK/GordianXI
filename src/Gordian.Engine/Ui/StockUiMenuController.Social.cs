@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Ui/StockUiMenuController.Social.cs
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Search;
@@ -172,17 +173,24 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Prints a player's search comment in the log once the search server answers, as retail does (round 2 image-54): the
-        /// header "Gordian (Lv99 Monk / Lv49 Red Mage):", then the comment indented two spaces, both in the comment type's colour.
+        /// header "Gordian (Lv99  Monk / Lv49  Red Mage):", then each of the comment's lines that holds something, indented two
+        /// spaces and cut with "..." past <see cref="StockUiSearch.CommentLogWidth"/>, all in <see cref="StockUiSearch.CommentLogColor"/>
+        /// whatever the comment's type (retail client on local LSB, 2026-12-21, #1494).
         /// </summary>
         private async Task PrintCommentAsync(StockUiPerson person)
         {
             if (Social is not { } social) return;
             try
             {
-                if (await social.SearchCommentAsync(person).ConfigureAwait(false) is not { Length: > 0 } comment) return;
-                var tint = StockUiSearch.CommentColor(StockUiSearch.CommentGenreOf(person.CommentType));
-                PostTinted(person.CommentHeader ?? person.Name + ":", tint);
-                PostTinted("  " + comment, tint);
+                if (await social.SearchCommentAsync(person).ConfigureAwait(false) is not { Count: > 0 } lines) return;
+                PostTinted(person.CommentHeader ?? person.Name + ":", StockUiSearch.CommentLogColor);
+                var measure = StockUiItemDescription.FontMeasure ?? StockUiItemDescription.DefaultMeasure;
+                foreach (var line in lines)
+                {
+                    int kept = StockUiTextLayout.CutLength(line.Text, StockUiSearch.CommentLogWidth, measure);
+                    string shown = kept < line.Text.Length ? line.Text[..kept] + "..." : line.Text;
+                    PostTinted(ChatLogText.WithPhrases(shown, line.Phrases.Select(p => (p.Start, p.Length))).Prefixed("  "), StockUiSearch.CommentLogColor);
+                }
             }
             catch (Exception ex)
             {

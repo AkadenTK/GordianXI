@@ -439,7 +439,7 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public async Task EditComment_OpensTheBoxWithTheTypesDot_AndSendsTheText()
+        public async Task EditComment_ReturnGoesDownTheLines_AndEscapeSetsTheComment()
         {
             var notices = new List<string>();
             var social = new FakeSocial();
@@ -449,30 +449,43 @@ namespace Gordian.Engine.Tests.Ui
             Choose(menus, 1);
             Choose(menus, 1); // looking for a party
             var box = menus.Top!;
-            Assert.Equal((StockUiSearch.CommentWindow, 1), (box.Name, box.CommentGenre));
+            Assert.Equal((StockUiSearch.CommentWindow, 1, StockUiSearch.CommentHelp), (box.Name, box.CommentGenre, box.HelpLineId));
+            Assert.Equal("Search", StockUiSearch.TitleOf(box.Name));
             Assert.True(menus.MacroField.IsOpen);
             Assert.True(menus.ProcessInput(new InputState(), TimeSpan.FromMilliseconds(16)));
             Assert.True(menus.MacroField.IsOpen); // round 1: the box closed before anything could be typed
             menus.MacroField.InsertText("LFP WAR75");
-            menus.MacroField.Commit();
+            menus.MacroField.HandleKey(GordianKey.Enter, InputModifiers.None);
+            menus.MacroField.HandleKey(GordianKey.Enter, InputModifiers.None);
+            Assert.Equal(2, box.CommentLine);
+            menus.MacroField.InsertText(new string('x', 45)); // a line takes 40
+            menus.MacroField.HandleKey(GordianKey.Enter, InputModifiers.None); // stays on the last line
+            Assert.Equal((2, 40), (box.CommentLine, menus.MacroField.Text.Length));
+            Assert.Null(social.Comment);
+            menus.MacroField.HandleKey(GordianKey.Escape, InputModifiers.None);
             await Until(() => social.Comment != null);
-            Assert.Equal(("LFP WAR75", 0x11u), social.Comment!.Value);
-            Assert.False(menus.IsOpen);
-            await Until(() => notices.Contains(StockUiMenuController.CommentSetNotice));
+            Assert.Equal(("LFP WAR75||" + new string('x', 40), 0x11u), social.Comment!.Value);
+            Assert.Equal(StockUiSearch.PartyCommentMenu, menus.Top!.Name);
+            Assert.False(menus.MacroField.IsOpen);
+            Assert.Empty(notices); // retail prints nothing
         }
 
         [Fact]
-        public void EditComment_EscapeReturnsToTheType()
+        public async Task EditComment_OpensWithTheLastCommentUnderAnyType()
         {
-            var social = new FakeSocial();
+            var social = new FakeSocial { SearchComment = new SearchComment(new ChatText("one"), new ChatText("two")) };
             var menus = Controller(social);
             menus.Open(StockUiSearch.SearchMenu);
             Choose(menus, 12);
             Choose(menus, 7);
-            Assert.Equal(StockUiSearch.CommentWindow, menus.Top!.Name);
-            menus.MacroField.Cancel();
+            Assert.Equal("one", menus.MacroField.Text);
+            menus.MacroField.HandleKey(GordianKey.Up, InputModifiers.None); // stays on the first line
+            menus.MacroField.HandleKey(GordianKey.Down, InputModifiers.None);
+            menus.MacroField.InsertText("!");
+            menus.MacroField.Escape();
+            await Until(() => social.Comment != null);
+            Assert.Equal(("one|two!|", 0x73u), social.Comment!.Value);
             Assert.Equal(StockUiSearch.CommentTypeMenu, menus.Top!.Name);
-            Assert.Null(social.Comment);
         }
 
         [Fact]

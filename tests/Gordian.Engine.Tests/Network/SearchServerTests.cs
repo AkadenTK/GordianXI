@@ -14,6 +14,7 @@ using Gordian.Engine.Actions;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Network.Search;
+using Gordian.Core.Resources;
 using Gordian.Core.World;
 using Xunit;
 
@@ -524,13 +525,13 @@ namespace Gordian.Engine.Tests.Network
         }
 
         [Fact]
-        public void SearchCommentPage_DecodesAndTrimsThePadding()
+        public void SearchCommentPage_DecodesItsLinesWithoutThePadding()
         {
-            var page = new SearchCommentPage(CommentAnswer(0x77, "Looking for a party"));
+            var page = new SearchCommentPage(CommentAnswer(0x77, "Looking for a party".PadRight(80) + "WAR75"));
 
             Assert.True(page.IsValid);
             Assert.Equal(0x77u, page.PlayerId);
-            Assert.Equal("Looking for a party", page.GetText());
+            Assert.Equal(new[] { "Looking for a party", "WAR75" }, page.GetLines(AutoTranslateCatalog.Empty).Select(l => l.Text));
         }
 
         // ---- the client ----
@@ -582,9 +583,9 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(700u, history.Sales[0].Price);
             Assert.Equal(6, transport.Bodies[0][0x0B]);
 
-            Assert.Equal("Hello", await client.GetSearchCommentAsync(7, TestContext.Current.CancellationToken));
+            Assert.Equal("Hello", Assert.Single((await client.GetSearchCommentAsync(7, AutoTranslateCatalog.Empty, TestContext.Current.CancellationToken))!).Text);
             // LandSandBoat sends nothing for an empty comment: the request runs out its wait.
-            Assert.Null(await client.GetSearchCommentAsync(8, TestContext.Current.CancellationToken));
+            Assert.Null(await client.GetSearchCommentAsync(8, AutoTranslateCatalog.Empty, TestContext.Current.CancellationToken));
         }
 
         [Fact]
@@ -657,10 +658,10 @@ namespace Gordian.Engine.Tests.Network
             }, TestContext.Current.CancellationToken);
 
             var client = new SearchClient("127.0.0.1", port) { Timeout = TimeSpan.FromSeconds(5) };
-            string? comment = await client.GetSearchCommentAsync(5, TestContext.Current.CancellationToken);
+            var comment = await client.GetSearchCommentAsync(5, AutoTranslateCatalog.Empty, TestContext.Current.CancellationToken);
             await server;
 
-            Assert.Equal("Hi", comment);
+            Assert.Equal("Hi", Assert.Single(comment!).Text);
         }
 
         // ---- the service ----

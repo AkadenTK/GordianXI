@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Gordian.App.Graphics;
+using Gordian.Core.Network.Packets;
 using Gordian.Core.Network.Search;
 using Gordian.Engine.Ui;
 using Xunit;
@@ -113,9 +114,10 @@ namespace Gordian.App.Tests.Graphics
             public Task<StockUiPeopleResult> LinkshellMembersByIdAsync(uint groupId) => throw new NotSupportedException();
             public Task<string?> LinkshellAsync(StockUiLinkshellItem item, StockUiSearchAction action, int slot = 0) => throw new NotSupportedException();
             public Task<string?> RunAsync(StockUiSocialCommand command, StockUiPerson person = default, int argument = 0) => throw new NotSupportedException();
-            public Task<string?> SetSearchCommentAsync(string text, uint commentType) => throw new NotSupportedException();
+            public SearchComment SearchComment => SearchComment.Empty;
+            public Task SetSearchCommentAsync(SearchComment comment, uint commentType) => throw new NotSupportedException();
             public string? PickPartyMember(string title, StockUiSocialCommand command, bool includeSelf) => throw new NotSupportedException();
-            public Task<string?> SearchCommentAsync(StockUiPerson person) => throw new NotSupportedException();
+            public Task<IReadOnlyList<SearchCommentLine>?> SearchCommentAsync(StockUiPerson person) => throw new NotSupportedException();
         }
 
         /// <summary><paramref name="At"/> is the pixel at (x, y) of a row's top left; <c>Cell</c> the centre of its icon cell.</summary>

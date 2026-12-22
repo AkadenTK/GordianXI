@@ -352,11 +352,10 @@ namespace Gordian.Engine.Ui
             }
         }
 
-        public async Task<string?> SetSearchCommentAsync(string text, uint commentType)
-        {
-            await _chatModule.SetSearchMessageAsync(text, (SearchMessageType)commentType).ConfigureAwait(false);
-            return null;
-        }
+        public SearchComment SearchComment => _chatModule.SearchComment;
+
+        public Task SetSearchCommentAsync(SearchComment comment, uint commentType) =>
+            _chatModule.SetSearchMessageAsync(comment, (SearchMessageType)commentType);
 
         public string? PickPartyMember(string title, StockUiSocialCommand command, bool includeSelf)
         {
@@ -373,10 +372,10 @@ namespace Gordian.Engine.Ui
             return result.Kind is PlayerActionResultKind.Warning or PlayerActionResultKind.Error ? result.Message : null;
         }
 
-        public async Task<string?> SearchCommentAsync(StockUiPerson person)
+        public async Task<IReadOnlyList<SearchCommentLine>?> SearchCommentAsync(StockUiPerson person)
         {
             if (Search is not { IsConfigured: true } search || person.CharacterId == 0) return null;
-            return await search.GetCommentAsync(person.CharacterId).ConfigureAwait(false);
+            return await search.GetCommentAsync(person.CharacterId, _chatModule.AutoTranslate).ConfigureAwait(false);
         }
 
         /// <summary>The party member focus targeting is on (round 1: Party &gt; Focus); 0 when off.</summary>

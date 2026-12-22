@@ -60,7 +60,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Party > Focus | partial | Beta | #1291 | Only toggles and prints; what focus targeting does is not built | stock-ui.md "Party menu entries" Focus (PROVISIONAL) |
 | Party > Rearrange | missing | Beta | #1291 | "not available yet"; party keeps server order | `StockUiMenuEntries.cs` (Rearrange NotAvailable) |
 | Trade (main menu) and trade windows | done | | | | stock-ui.md "Trade windows"; #486 |
-| Search > Area / Name / Job / Allegiance / Race / Level / Rank / Linkshell / Linkshell 2 / Comment / Edit Comment | done | | | Area list retail diffs #1260 (1.0) | `StockUiMenuController.Search.cs`; #490, #1147 |
+| Search > Area / Name / Job / Allegiance / Race / Level / Rank / Linkshell / Linkshell 2 / Comment / Edit Comment | done | | | Area list retail diffs #1260 (1.0) | `StockUiMenuController.Search.cs`; #490, #1147, #1494 |
 | Search > Friend | partial | Beta | #534 | Always greyed: no friend list | stock-ui.md "Search" (greyed) |
 | Search > Ballista | partial | Beta | — | Always greyed; Ballista areas not tracked. LSB does not run Ballista, so greyed is right there; check on retail only | `StockUiMenuController.Search.cs` greyed set |
 | Search > Master Level / Requesting / Monipulators / Unity | missing | Beta | #1292 | "not available yet"; LSB has no Unity filter | `StockUiMenuEntries.cs` NotAvailable; `StockUiMenuController.Search.cs:321` |

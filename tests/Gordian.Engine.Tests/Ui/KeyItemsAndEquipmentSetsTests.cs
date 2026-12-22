@@ -486,7 +486,7 @@ namespace Gordian.Engine.Tests.Ui
             // and Equip on it logs "Set #3 equipped." with nothing sent.
             Assert.False(options.IsGreyed(StockUiEquipSets.EquipButton));
             var tinted = new List<string>();
-            h.Menus.TintedNoticePosted += (m, _) => { lock (tinted) tinted.Add(m); };
+            h.Menus.TintedNoticePosted += (m, _) => { lock (tinted) tinted.Add(m.Text); };
             h.Choose(StockUiEquipSets.EquipButton);
             Assert.Equal(new[] { "Set #3 equipped." }, tinted);
             Assert.Empty(h.Equipped);

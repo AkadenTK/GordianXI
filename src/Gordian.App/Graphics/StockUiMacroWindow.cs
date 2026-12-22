@@ -168,7 +168,7 @@ namespace Gordian.App.Graphics
         /// <c>388-macro-phrase-not-editing.png</c>, 2026-12-09: "/ma {Stone} &lt;t&gt;"); the markers are the chat log's
         /// (<see cref="StockUiChatWindow.GaijiGroup"/>, coloured braces without it).
         /// </summary>
-        private static void DrawPhraseLine(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
+        internal static void DrawPhraseLine(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
             Gordian.Core.Network.ChatText line, float x, float y, float s)
         {
             if (line.Phrases.Count == 0 || logFont == null)

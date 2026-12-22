@@ -3,6 +3,8 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Text;
+using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources;
 
 namespace Gordian.Core.Network.Search
 {
@@ -615,13 +617,13 @@ namespace Gordian.Core.Network.Search
 
     /// <summary>
     /// A player's search comment (answer type 0x08): the player id at 0x18, the text length at 0x1C and up to 123 characters from
-    /// 0x1E, padded with spaces. LandSandBoat sends nothing for a player with no comment.
+    /// 0x1E, three lines of 40 padded with spaces (<see cref="SearchComment"/>). LandSandBoat sends nothing for a player with no comment.
     /// Layout referenced from LandSandBoat (https://github.com/LandSandBoat/server), <c>src/search/packets/search_comment.cpp</c>.
     /// </summary>
     public readonly ref struct SearchCommentPage
     {
         public const int TextOffset = 0x1E;
-        public const int MaxLength = 123;
+        public const int MaxLength = SearchComment.WireLength;
 
         private readonly ReadOnlySpan<byte> _content;
         public bool IsValid { get; }
@@ -641,14 +643,14 @@ namespace Gordian.Core.Network.Search
             IsValid = true;
         }
 
-        /// <summary>The comment text without the padding spaces.</summary>
-        public string GetText()
+        /// <summary>The comment's lines that hold something, with their auto-translate phrases named from <paramref name="catalog"/>.</summary>
+        public IReadOnlyList<SearchCommentLine> GetLines(AutoTranslateCatalog catalog)
         {
-            if (!IsValid) return string.Empty;
+            if (!IsValid) return Array.Empty<SearchCommentLine>();
             int declared = BinaryPrimitives.ReadUInt16LittleEndian(_content.Slice(0x1C, 2));
             int length = Math.Min(Math.Min(declared, MaxLength), _content.Length - TextOffset);
-            if (length <= 0) return string.Empty;
-            return AuctionHistoryPage.ReadText(_content.Slice(TextOffset, length)).TrimEnd();
+            if (length <= 0) return Array.Empty<SearchCommentLine>();
+            return SearchComment.ReadLines(_content.Slice(TextOffset, length), catalog);
         }
     }
 

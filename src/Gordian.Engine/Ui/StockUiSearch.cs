@@ -257,9 +257,6 @@ namespace Gordian.Engine.Ui
         /// <summary>The longest name the search takes (LandSandBoat reads up to 15 characters).</summary>
         public const int MaxNameLength = 15;
 
-        /// <summary>The longest search comment C2S 0x0E0 carries (128 bytes, the last a terminator).</summary>
-        public const int MaxCommentLength = 123;
-
         /// <summary>
         /// The help bar's titles over the lists Search opens over the chat: retail names the area list "Search", not its
         /// frame's "Search by Area" (#1147, retail on local LSB 2026-12-12).
@@ -277,6 +274,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The Linkshell window's help line while it lists items (ROM/165/75 #0 "Select a Linkshell, Pearlsack, or Linkpearl."; #1148).</summary>
         public const int LinkshellItemsHelp = 0;
+
+        /// <summary>The comment box's help line (ROM/165/75 #50 "Edit the message in your comment box. Three lines of up to 40 letters per line are available."; #1494).</summary>
+        public const int CommentHelp = 50;
 
         /// <summary>What the friend list shows with nobody on it (image-39), and its help bar's title.</summary>
         public const string NoFriendsText = "No friends registered.";
@@ -354,20 +354,32 @@ namespace Gordian.Engine.Ui
         public static int CommentGenreOf(uint commentType) => commentType is >= 0x10 and <= 0x7F ? (int)(commentType >> 4) : 0;
 
         /// <summary>
-        /// The comment's text colour in the log (half scale) by genre, the colour of its dot (<c>colorbal</c> by the genre's
-        /// number). The log adds its text to the backdrop (#849), so each is the colour drawn less a log backdrop of about
-        /// (36, 34, 57), halved. Genre 1's green is sampled from round 2 image-54 (about 23FF39 drawn); the rest are the balls'
-        /// colours brightened (PROVISIONAL: not captured).
+        /// The colour a search comment and its header print in (half scale), whatever the comment's type: retail prints Job
+        /// Levels, Battle Content, Items, Friends and Others all in the same green (local LSB, 2026-12-21, #1494). The log adds
+        /// its text to the backdrop (#849), so this is the colour drawn (about 23FF39, round 2 image-54) less it, halved.
         /// </summary>
-        public static UiColor CommentColor(int genre) => genre switch
+        public static readonly UiColor CommentLogColor = new(0x00, 0x80, 0x01, 0x80);
+
+        /// <summary>
+        /// The width a comment's line keeps in the log before "..." (layout px, without its indent): retail showed 37 digits
+        /// (333 px) whole and cut 37 digits and an "i" (338 px) back to the digits (local LSB, 2026-12-21, #1494).
+        /// </summary>
+        public const float CommentLogWidth = 336;
+
+        /// <summary>
+        /// The top left of a comment type's 14 x 14 ball in the <c>colorbal</c> texture, for the comment box's dot and a search
+        /// result's: the balls the type list's own rows carry in the menu DAT (<c>comgenre</c> buttons 1-7: green, white, red,
+        /// blue, pink, brown, yellow; retail's box shows the same, local LSB 2026-12-21, #1494).
+        /// </summary>
+        public static (int X, int Y) CommentDotOf(int genre) => genre switch
         {
-            1 => new UiColor(0x00, 0x80, 0x01, 0x80),
-            2 => new UiColor(0x6E, 0x1F, 0x08, 0x80),
-            3 => new UiColor(0x3E, 0x5B, 0x64, 0x80),
-            4 => new UiColor(0x6E, 0x6F, 0x58, 0x80),
-            5 => new UiColor(0x6E, 0x6F, 0x0C, 0x80),
-            7 => new UiColor(0x62, 0x3F, 0x5C, 0x80),
-            _ => new UiColor(0x80, 0x80, 0x80, 0x80),
+            1 => (16, 1),
+            2 => (0, 16),
+            3 => (32, 1),
+            4 => (0, 1),
+            5 => (48, 16),
+            6 => (32, 16),
+            _ => (16, 16),
         };
 
         /// <summary>
@@ -406,15 +418,9 @@ namespace Gordian.Engine.Ui
         /// <summary>The help bar's title over the Search, Linkshell and Communication windows; null for other menus.</summary>
         public static string? TitleOf(string menuName) => menuName.ToLowerInvariant() switch
         {
-            SearchMenu or NameMenu => "Search",
-            JobMenu => "Search by Job",
-            NationMenu => "Search by Allegiance",
-            RaceMenu => "Search by Race",
-            LevelMenu => "Search by Level",
-            RankMenu => "Search by Rank",
-            CommentTypeMenu => "Comment Type",
-            PartyCommentMenu or ItemCommentMenu or LinkshellCommentMenu => "Refine by Type",
-            CommentWindow => "Search Comment",
+            // Retail names every Search list "Search", not its frame's "Comment Type" (local LSB, 2026-12-21, #1494).
+            SearchMenu or NameMenu or JobMenu or NationMenu or RaceMenu or LevelMenu or RankMenu or CommentTypeMenu or PartyCommentMenu
+                or ItemCommentMenu or LinkshellCommentMenu or CommentWindow => "Search",
             LinkshellItemMenu or LinkshellMenu or PearlsackMenu or LinkpearlMenu or UnwornMenu or NewLinkshellMenu or NamingMenu or MemberListMenu
                 or HolderOverPearlMenu or HolderOverSackMenu or SackMenu or LinkshellMemberMenu => "Linkshell",
             CommunicationMenu => "Communication",

@@ -353,11 +353,29 @@ namespace Gordian.Core.Network.Packets
             await _sendChunkCallback(packet, true).ConfigureAwait(false);
         }
 
-        public async Task SetSearchMessageAsync(string message, SearchMessageType type = SearchMessageType.Default)
+        /// <summary>The search comment set this session, whichever type it was set under (one comment for all, as retail); empty after a login.</summary>
+        public SearchComment SearchComment { get; private set; } = SearchComment.Empty;
+
+        /// <summary>The type <see cref="SearchComment"/> was last set under.</summary>
+        public SearchMessageType SearchCommentType { get; private set; } = SearchMessageType.Default;
+
+        /// <summary>Sets the search comment and sends it (C2S 0x0E0).</summary>
+        public Task SetSearchMessageAsync(SearchComment comment, SearchMessageType type)
         {
-            ArgumentNullException.ThrowIfNull(message);
+            ArgumentNullException.ThrowIfNull(comment);
+            SearchComment = comment;
+            SearchCommentType = type;
+            return SendSearchMessageAsync();
+        }
+
+        /// <summary>
+        /// Sends the session's search comment (C2S 0x0E0). Retail sends it on every zone-in too, zeros and type 0 when none was
+        /// set (retail client on local LSB, 2026-12-21, #1494).
+        /// </summary>
+        public async Task SendSearchMessageAsync()
+        {
             ushort seq = ++_sequenceNumber;
-            byte[] packet = ChatOutboundPackets.BuildSetUserMsg(message, type, sequenceId: seq);
+            byte[] packet = ChatOutboundPackets.BuildSetUserMsg(SearchComment, SearchCommentType, sequenceId: seq);
 
             if (LogOutboundOnRoute)
             {

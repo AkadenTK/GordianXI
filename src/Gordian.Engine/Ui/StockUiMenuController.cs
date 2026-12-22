@@ -675,8 +675,8 @@ namespace Gordian.Engine.Ui
         /// <summary>A line in the log's system text in the Basic system messages row, as the server's answers to <c>/sea</c> print (the Search menu's result count, #1147, #1358), and the synthesis grid's "Too many materials." (#1412).</summary>
         public event Action<string>? ReplyPosted;
 
-        /// <summary>A notice drawn in a colour of its own (a search comment in its type's colour, #490).</summary>
-        public event Action<string, UiColor>? TintedNoticePosted;
+        /// <summary>A notice drawn in a colour of its own (a search comment, #490).</summary>
+        public event Action<ChatLogText, UiColor>? TintedNoticePosted;
 
         /// <summary>Posts a client message to the log, as the menus' own notices are (used by windows driven from outside, like the dead window).</summary>
         public void PostNotice(string message) => NoticePosted?.Invoke(message);
@@ -688,7 +688,10 @@ namespace Gordian.Engine.Ui
         public void PostEcho(string message) => EchoPosted?.Invoke(message);
 
         /// <summary>Posts a notice drawn in its own colour.</summary>
-        public void PostTinted(string message, UiColor tint) => TintedNoticePosted?.Invoke(message, tint);
+        public void PostTinted(string message, UiColor tint) => PostTinted(ChatLogText.Plain(message), tint);
+
+        /// <summary>Posts a notice with styled runs (a search comment's auto-translate phrases) drawn in its own colour.</summary>
+        public void PostTinted(ChatLogText message, UiColor tint) => TintedNoticePosted?.Invoke(message, tint);
 
         /// <summary>
         /// A system sound the stock UI calls for: the menus' keyboard / gamepad input (cursor, select, cancel, open, page),
