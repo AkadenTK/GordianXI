@@ -393,7 +393,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Closes a trade window, bringing back the menu under it, unless that menu's target changed while the trade was open
-        /// (<see cref="CloseCommandMenu"/>) or an event started (<see cref="CloseForEvent"/>), in which case every menu closes. Returns whether the window was still open.
+        /// (<see cref="CloseCommandMenu"/>) or an event started (<see cref="CloseForEvent"/>), in which case every menu
+        /// closes. Returns whether the window was still open.
         /// </summary>
         private bool CloseTradeWindow(StockUiOpenMenu window)
         {
@@ -409,8 +410,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The server started an event: the open menus close and stay closed after it, whatever started it (retail on local LSB,
-        /// 2026-12-21, #1488: the main menu open, an event from an NPC trade and one a GM started). A player trade window stays
-        /// until the trade ends, as closing it would leave the server's trade open, and the menus close with it.
+        /// 2026-12-21, #1488: the main menu open, an event from an NPC trade and one a GM started). PROVISIONAL (an event started
+        /// during a player trade on retail would settle it): a player trade window stays until the trade ends, as closing it
+        /// would leave the server's trade open, and the menus close with it.
         /// </summary>
         public void CloseForEvent()
         {
