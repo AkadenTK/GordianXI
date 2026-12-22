@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using Gordian.Engine.Actions;
 using Gordian.Core.Diagnostics;
@@ -195,14 +196,17 @@ namespace Gordian.Engine.Ui
         /// (<see cref="SetGreyedUntil"/>; Use on a worn enchanted item while its equip or reuse delay runs).
         /// </summary>
         public bool IsGreyedAt(int buttonId, DateTime utcNow) =>
-            _greyed?.Contains(buttonId) == true || (_greyedUntil is { } until && until.ButtonId == buttonId && until.UtcTime > utcNow);
+            _greyed?.Contains(buttonId) == true || (_greyedUntil is { } until && Array.IndexOf(until.ButtonIds, buttonId) >= 0 && until.UtcTime() > utcNow);
 
         internal void SetGreyed(HashSet<int>? greyed) => _greyed = greyed;
 
-        private (int ButtonId, DateTime UtcTime)? _greyedUntil;
+        private (Func<DateTime> UtcTime, int[] ButtonIds)? _greyedUntil;
 
-        /// <summary>Greys one button until <paramref name="utcTime"/>, when it is enabled again without reopening the menu.</summary>
-        internal void SetGreyedUntil(int buttonId, DateTime utcTime) => _greyedUntil = (buttonId, utcTime);
+        /// <summary>
+        /// Greys buttons until <paramref name="utcTime"/>, when they are enabled again without reopening the menu; the time is
+        /// asked for each time, so it can move while the menu is open.
+        /// </summary>
+        internal void SetGreyedUntil(Func<DateTime> utcTime, params int[] buttonIds) => _greyedUntil = (utcTime, buttonIds);
 
         /// <summary>
         /// Client text drawn to the right of a button's label, keyed by ButtonId (the tell partner's name after the
@@ -1495,6 +1499,10 @@ namespace Gordian.Engine.Ui
                             int button = option.ButtonFor(value);
                             if (button != 0) marked.Add(button);
                             foreach (var choice in option.Choices) if (choice.Greyed) (greyed ??= new()).Add(choice.ButtonId);
+                            // Misc. 3's Style Lock: both choices are grey, and Confirm does nothing, while the style lock's
+                            // wait runs (retail on local LSB, 2026-12-21, #1480).
+                            if (row.Key == StockUiSettingKey.StyleLock && StyleLockReady is { } ready)
+                                menu.SetGreyedUntil(ready, option.Choices.Select(c => c.ButtonId).ToArray());
                             break;
                         case StockUiSliderRow slider:
                             sliders[slider.ButtonId] = slider.Fraction(value);
@@ -2301,7 +2309,7 @@ namespace Gordian.Engine.Ui
             {
                 if (page.TryGetOption(button.ButtonId, out var row, out var choice))
                 {
-                    if (choice.Greyed) return;
+                    if (top.IsGreyed(button.ButtonId)) return;
                     SetSetting(row.Key, choice.Value);
                     lock (_sync) Refresh(top);
                     Changed?.Invoke();

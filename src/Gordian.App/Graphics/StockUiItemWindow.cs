@@ -143,10 +143,11 @@ namespace Gordian.App.Graphics
             if (menu.ItemHelpBar is { } bar) DrawHelpBar(renderer, library, font, logFont, menu, bar, placement, screen);
             // Retail draws no item info while the Auction House's Sell / Cancel is open over the sell list (2026-12-10, #948).
             if (menu.ItemListKind == StockUiItemListKind.AuctionSell && menu.AuctionRowChosen && !menu.AuctionSaleConfirm) return;
-            // On "Storage Options" the Equipment list's item info window is drawn empty (#1091, retail on local LSB 2026-12-11).
+            // On "Storage Options" the Equipment list's item info window is drawn empty (#1091, retail on local LSB 2026-12-11), and in
+            // a set's list on "Remove piece." and "Keep same piece." too (2026-12-21, #1480).
             if (menu.ItemListKind == StockUiItemListKind.Equipment) DrawDescription(renderer, library, font, logFont, menu, placement,
                 menu.EquipSetNumber > 0 ? EquipSetDescriptionX : StockUiItems.EquipDescriptionX, placement.Y + (DescriptionTop - frame.Y) * s,
-                emptyWhenNone: menu.EquipSetNumber == 0);
+                emptyWhenNone: true);
             else if (menu.ItemListKind == StockUiItemListKind.Picker && menu.Parent is { IsTradeWindow: true } or { IsDeliveryWindow: true }) DrawDescription(renderer, library, font, logFont, menu, placement,
                 // The trade picker's: under the trade windows beside "Current Gil", with the count prompt open too (retail, 2026-12-07, #868).
                 StockUiTrade.DescriptionX, placement.Y + (DescriptionTop - frame.Y) * s);
@@ -196,9 +197,7 @@ namespace Gordian.App.Graphics
                 float ry = areaY + (i - first) * pitch * s;
                 if (row.IsStorageOptions)
                 {
-                    // The wardrobe's number box is checked on the Equipment window's lists only (#1091), not Equipment Sets'.
-                    int wardrobe = menu.EquipSetNumber == 0 ? StockUiItems.WardrobeNumber(row.Container) : 0;
-                    DrawStorageOptions(renderer, library, font, areaX, ry, firstRow.Height, s, wardrobe);
+                    DrawStorageOptions(renderer, library, font, areaX, ry, firstRow.Height, s, StockUiItems.WardrobeNumber(row.Container));
                     continue;
                 }
                 // A worn piece whose Use is not ready: grey in the command menu's list, the worn green in the main menu's;
@@ -210,7 +209,10 @@ namespace Gordian.App.Graphics
                 // synthesis lists and both Items lists (retail on local LSB, 2026-12-19, #1411), a worn piece not ready too.
                 bool staysGrey = grey && menu.ItemListKind is (StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials
                     or StockUiItemListKind.Items or StockUiItemListKind.Usable);
-                bool selectedTint = i == selected && row.PlacedIn == StockUiRowPlacedIn.None && !staysGrey;
+                // A worn piece stays green under the cursor in the Equipment window's lists and a set's (retail on local LSB,
+                // 2026-12-21, #1480).
+                bool staysGreen = row.Equipped && menu.ItemListKind == StockUiItemListKind.Equipment;
+                bool selectedTint = i == selected && row.PlacedIn == StockUiRowPlacedIn.None && !staysGrey && !staysGreen;
                 UiColor? tint = i == picked ? PickedTint : selectedTint ? SelectedRowTint : row.PlacedIn == StockUiRowPlacedIn.TradeSlot ? TradePlacedTint
                     : grey ? GreyTint : row.PlacedIn == StockUiRowPlacedIn.SynthesisGrid ? SynthesisPlacedTint
                     : row.IsUseReadyAt(now) && menu.ItemListKind is StockUiItemListKind.Items or StockUiItemListKind.Usable ? UseReadyTint

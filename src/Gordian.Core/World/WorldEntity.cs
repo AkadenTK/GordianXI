@@ -1261,7 +1261,7 @@ namespace Gordian.Core.World
         /// <summary>The server's NamedFlag (0x00E Flags2 bit 29): a proper name, which takes no "The" (XiPackets).</summary>
         public bool HasProperName { get; set; }
 
-        /// <summary>The server's SingleFlag (0x00E Flags2 bit 30): referred to in the plural (XiPackets). Nothing reads it yet.</summary>
+        /// <summary>The server's SingleFlag (0x00E Flags2 bit 30): referred to in the plural (XiPackets): log lines take the plural verb (#1538).</summary>
         public bool IsPlural { get; set; }
 
         /// <summary>

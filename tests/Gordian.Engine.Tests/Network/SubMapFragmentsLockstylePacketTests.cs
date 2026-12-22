@@ -9,6 +9,7 @@ using Gordian.Core.Config;
 using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Models;
+using Gordian.Engine.Sessions;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -295,12 +296,21 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(new ushort[] { 12552 }, failed);
         }
 
+        /// <summary>A session logs one error line per item by its log name, and none for an empty slot (#1480).</summary>
         [Fact]
-        public void LockstyleLog_NamesEachItem()
+        public void Session_LogsALineForEachItemNotLocked()
         {
-            var lines = LockstyleLog.FormatErrors(new ushort[] { 12552, 0 },
-                id => new ItemRecord { ItemId = id, Name = "Chocobo Shirt", LogName = "chocobo shirt" }).ToList();
-            Assert.Equal("Unable to use chocobo shirt for style lock.", Assert.Single(lines));
+            using var session = new CharacterSession("Tester", 1, "acct", new SessionNetworkManager("127.0.0.1", 54231));
+            session.ActionService.Menus.ItemLookup = id => new ItemRecord { ItemId = id, Name = "Chocobo Shirt", LogName = "chocobo shirt" };
+            var payload = new byte[36];
+            payload[0] = 2;
+            BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(4), 12552);
+            Dispatch((PacketDispatcher)session.NetworkManager.Parser.Dispatcher, S2C_0x11C_LockstyleError.PacketId, payload);
+            var lines = new List<ChatLogLine>();
+            session.Chat.Log.CopyVisible(1, 50, lines);
+            var line = Assert.Single(lines, l => l.Text.Contains("apperance", StringComparison.Ordinal));
+            Assert.Equal("The apperance of your chocobo shirt was unable to be locked.", line.Text);
+            Assert.Equal(ChatLogChannel.Error, line.Channel);
         }
 
         #endregion
