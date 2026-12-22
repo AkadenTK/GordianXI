@@ -759,17 +759,36 @@ namespace Gordian.Engine.Tests.Network
         }
 
         [Fact]
-        public void KnockedOut_EngagingShowsTheKeptTargetAgain()
+        public async Task KnockedOut_AttackingShowsTheKeptTargetAgain()
         {
             var h = new Harness();
             var mob = AddMob(h);
             h.Actions.SetTarget(mob);
             SendStatus(h.Player, LocalPlayerState.StatusDead);
             SendStatus(h.Player, 0);
+            Assert.True(h.Actions.IsTargetUnseen);
 
-            h.Actions.Combat!.Engage(mob.ServerId, mob.TargetIndex);
+            await h.Actions.ExecuteCommandAsync("/attack <t>");
             Assert.Same(mob, h.Actions.CurrentTarget);
             Assert.False(h.Actions.IsTargetUnseen);
+        }
+
+        [Fact]
+        public void KnockedOut_TheLockOnKeyWaitsForTheRaise()
+        {
+            // Retail on local LSB, 2026-12-22: keypad * does nothing while KO'd, and locks on once raised, still with no window.
+            var h = new Harness();
+            h.Actions.SetTarget(AddMob(h));
+            var press = KeyPresser(h);
+
+            SendStatus(h.Player, LocalPlayerState.StatusDead);
+            press(new[] { GordianKey.NumPadMultiply });
+            Assert.False(h.Actions.IsLockedOn);
+
+            SendStatus(h.Player, 0);
+            press(new[] { GordianKey.NumPadMultiply });
+            Assert.True(h.Actions.IsLockedOn);
+            Assert.True(h.Actions.IsTargetUnseen);
         }
 
         [Fact]

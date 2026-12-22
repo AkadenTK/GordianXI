@@ -131,7 +131,7 @@ namespace Gordian.Engine.Actions
         /// target and lets the lock-on go, but the target stays (#1540). Retail on local LSB, 2026-12-22, a party member and
         /// a monster being fought: C2S 0x015 kept naming the target and its party row kept the arrow, KO'd and after the
         /// Raise; Confirm then opened the command menu on it, still with no Target window, and Cancel dropped it. Taking a
-        /// target, the same one too, or engaging it shows the window again.
+        /// target, the same one too (<c>/attack</c> does), shows the window again.
         /// </summary>
         public bool IsTargetUnseen { get; private set; }
 
@@ -140,8 +140,13 @@ namespace Gordian.Engine.Actions
         public event Action<bool>? LockOnChanged;
         public event Action<Vector3, byte>? LocalPlayerMoved;
 
+        /// <summary>
+        /// The lock-on keys. They do nothing while KO'd; after the Raise they lock on to a target kept unseen, which stays
+        /// without its window (retail on local LSB, 2026-12-22, #1540).
+        /// </summary>
         public void ToggleLockOn()
         {
+            if (_localPlayer.IsDead) return;
             if (CurrentTarget == null && Combat is { IsEngaged: true, TargetServerId: not 0 } engaged
                 && _world.TryGetByServerId(engaged.TargetServerId, out var engagedTarget) && engagedTarget != null)
             {
@@ -562,8 +567,6 @@ namespace Gordian.Engine.Actions
         private void OnEngagementChanged()
         {
             var combat = Combat;
-            // Retail's /attack on a target kept through a knockout brings its window back (local LSB, 2026-12-22, #1540).
-            if (combat is { IsEngaged: true } && CurrentTarget?.ServerId == combat.TargetServerId) IsTargetUnseen = false;
             if (combat is not { IsEngaged: true } || !_uiSettings.IsOn(StockUiSettingKey.AutoLockOnEngage)) return;
             if (CurrentTarget == null && _world.TryGetByServerId(combat.TargetServerId, out var fought) && fought != null) SetTarget(fought);
             if (CurrentTarget != null) SetLockOn(true);
@@ -655,6 +658,7 @@ namespace Gordian.Engine.Actions
             _relockAfterTargetDied = 0;
             SetLockOn(false);
             IsTargetUnseen = CurrentTarget != null;
+            if (CurrentTarget is { } kept) GordianLog.Info(LogCategories.Action, $"Knocked out: target 0x{kept.ServerId:X8} kept without its window.");
         }
 
         /// <summary>
