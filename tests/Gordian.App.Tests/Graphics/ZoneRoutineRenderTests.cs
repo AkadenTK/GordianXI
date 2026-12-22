@@ -24,6 +24,31 @@ namespace Gordian.App.Tests.Graphics
         [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
         static extern bool DestroyWindow(IntPtr hWnd);
 
+        /// <summary>
+        /// A door's effects ride its placement, meshless ones included (Promyvion's <c>id_model</c>, #1476): a point half a
+        /// yalm up the door <c>_0g8</c> (raw y -0.5) lies at the floor's display height 0.5, turned with the placement.
+        /// </summary>
+        [Fact]
+        public void DoorFrames_AreTheDoorsFirstPlacements()
+        {
+            var zone = new Gordian.Core.Resources.Models.ZoneGeometry();
+            void Place(string mesh, Vector3 position, float turn, string block) => zone.Placements.Add(
+                new Gordian.Core.Resources.Models.ZonePlacement(mesh, position, new Vector3(0f, turn, 0f), Vector3.One, 0f, BlockId: block));
+            Place("id_model", new Vector3(-40f, 0f, 200f), 0f, "_0g8");
+            Place("id_model", new Vector3(1f, 2f, 3f), 0f, "_0g8");
+            Place("mark00", new Vector3(10f, 0f, 20f), MathF.PI, "_20v");
+            Place("arch", Vector3.Zero, 0f, "");
+            Place("leaf", Vector3.Zero, 0f, "_noe");
+            zone.DoorDirectories["_0g8"] = "d_ho/door/_0g8";
+            zone.DoorDirectories["_20v"] = "d_at/door/_20v";
+
+            var frames = ZoneTerrainRenderer.DoorFrames(zone);
+            Assert.Equal(new[] { "_0g8", "_20v" }, frames.Keys.Order(StringComparer.Ordinal));
+            Assert.Equal(new Vector3(40f, 0.5f, 200f), Vector3.Transform(new Vector3(0f, -0.5f, 0f), frames["_0g8"]));
+            var turned = Vector3.Transform(new Vector3(1f, 0f, 2f), frames["_20v"]);
+            Assert.True(Vector3.Distance(new Vector3(-9f, 0f, 18f), turned) < 0.001f, turned.ToString());
+        }
+
         [Fact]
         public void AlzadaalPortal_IsDrawnOnlyBetweenItsIdleAndEndRoutines()
         {

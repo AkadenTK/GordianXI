@@ -351,7 +351,7 @@ namespace Gordian.Core.World
         private readonly List<ZoneSoundRequest> _zoneSounds = new();
 
         /// <summary>
-        /// Queues a sound generator a zone routine started (round 4 E2) for the audio side of the current zone. Bounded like
+        /// Queues a sound generator a zone routine started (round 4 E2) or stopped (#1476) for the audio side of the current zone. Bounded like
         /// the map schedulers; a zone change drops them.
         /// </summary>
         public void PostZoneSound(ZoneSoundRequest request)
@@ -1033,9 +1033,10 @@ namespace Gordian.Core.World
 
     /// <summary>
     /// A sound generator <paramref name="Generator"/> that a zone routine of <paramref name="Directory"/> started on
-    /// <paramref name="CasterServerId"/> / <paramref name="TargetServerId"/> (0 = none), for the audio side.
+    /// <paramref name="CasterServerId"/> / <paramref name="TargetServerId"/> (0 = none), for the audio side; with
+    /// <paramref name="Stop"/>, one that a routine killed or stopped (#1476).
     /// </summary>
-    public sealed record ZoneSoundRequest(string Directory, string Generator, uint CasterServerId, uint TargetServerId)
+    public sealed record ZoneSoundRequest(string Directory, string Generator, uint CasterServerId, uint TargetServerId, bool Stop = false)
     {
         /// <summary>The zone the request was queued in (set by <see cref="WorldState.PostZoneSound"/>).</summary>
         public ushort ZoneId { get; init; }

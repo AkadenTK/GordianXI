@@ -58,9 +58,12 @@ namespace Gordian.Core.Resources.Graphics
 
         /// <summary>
         /// The routine <paramref name="name"/> as a command in <paramref name="directory"/> sees it: in the directory, then
-        /// each parent, then a <c>door</c> directory under it. The last is a door's: Alzadaal's <c>d_at/door/_20t/open</c>
-        /// starts <c>stat</c>, and the door's effect routines all sit in <c>d_at/door/_20t/door/</c> (retail DAT, read
-        /// 2026-10-18); *inference* that the client looks there.
+        /// each parent. A door's routine not found there is looked for in everything below the directory, then below each
+        /// parent, the nearest first: Alzadaal's <c>door/_20t/open</c> starts <c>stat</c> of <c>door/_20t/door</c>, Lower
+        /// Jeuno's lamp <c>door/_l00/ligh/evst</c> loops <c>lton</c> of <c>door/_l00/lt08</c>, and doors of one kind share the
+        /// copy under the first of them: Promyvion's streams <c>door/_0g2</c>-<c>_0gb</c> start <c>ws0s</c> of
+        /// <c>door/_0g1/snwg</c> (#1476). *Inference* from the data (zones 0-299, read 2026-12-22): 59 zones' doors name such
+        /// routines, and the name is nearly always in one place under the zone's <c>door</c>.
         /// </summary>
         public bool TryResolveRoutine(string directory, string name, out string foundIn, out SceneRoutine routine)
         {
@@ -72,21 +75,18 @@ namespace Gordian.Core.Resources.Graphics
                     return true;
                 }
             }
-            string doorResources = (directory ?? string.Empty) + "/door";
-            if (_routines.TryGetValue(doorResources, out var inDoor) && inDoor.TryGetValue(name, out routine!))
+            if (IsInDoor(directory))
             {
-                foundIn = doorResources;
-                return true;
-            }
-            // Then any directory of the same door: Lower Jeuno's lamp door/_l00/ligh/evst loops lton from door/_l00/lt08/.
-            if (DoorRoot(directory) is { } doorRoot)
-            {
-                foreach (var (dir, inDirectory) in _routines)
+                foreach (string scope in Ancestors(directory))
                 {
-                    if (dir.StartsWith(doorRoot, StringComparison.OrdinalIgnoreCase) && inDirectory.TryGetValue(name, out routine!))
+                    string below = scope + "/";
+                    foreach (var (dir, inDirectory) in _routines)
                     {
-                        foundIn = dir;
-                        return true;
+                        if (dir.StartsWith(below, StringComparison.OrdinalIgnoreCase) && inDirectory.TryGetValue(name, out routine!))
+                        {
+                            foundIn = dir;
+                            return true;
+                        }
                     }
                 }
             }
@@ -125,19 +125,16 @@ namespace Gordian.Core.Resources.Graphics
             }
         }
 
-        /// <summary>The <c>&lt;zone code&gt;/door/&lt;door id&gt;/</c> prefix of a directory inside a door's, or null.</summary>
-        private static string? DoorRoot(string? directory)
+        /// <summary>Whether a directory is a door's (<c>&lt;zone code&gt;/door/&lt;door id&gt;</c>) or inside one.</summary>
+        private static bool IsInDoor(string? directory)
         {
-            if (string.IsNullOrEmpty(directory)) return null;
+            if (string.IsNullOrEmpty(directory)) return false;
             string[] parts = directory.Split('/');
             for (int i = 1; i < parts.Length; i++)
             {
-                if (string.Equals(parts[i - 1], "door", StringComparison.OrdinalIgnoreCase) && parts[i].Length > 0 && parts[i][0] == '_')
-                {
-                    return string.Join('/', parts, 0, i + 1) + "/";
-                }
+                if (string.Equals(parts[i - 1], "door", StringComparison.OrdinalIgnoreCase) && parts[i].Length > 0 && parts[i][0] == '_') return true;
             }
-            return null;
+            return false;
         }
     }
 }

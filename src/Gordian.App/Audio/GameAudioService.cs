@@ -204,6 +204,7 @@ namespace Gordian.App.Audio
                 SilenceMusic(1f);
                 StopAmbient(1f);
                 _emitters.StopAll(1f);
+                StopZoneRoutineSounds(1f);
                 _zoneId = 0;
             }
         }
@@ -260,6 +261,7 @@ namespace Gordian.App.Audio
                 _zoneId = zone;
                 LoadZoneSounds(zone);
                 StopAmbient(0.5f);
+                StopZoneRoutineSounds(0.5f);
                 _emitters.SetEmitters(Array.Empty<ZoneSoundEmitter>());
                 _zoneSoundSources = Array.Empty<ZoneSoundEmitter>();
                 _doorStatuses.Clear();
@@ -380,6 +382,7 @@ namespace Gordian.App.Audio
             AttachSession(session);
             StopAmbient(1f);
             _emitters.StopAll(1f);
+            StopZoneRoutineSounds(1f);
             StopSceneLoops(1f);
             _engine.Mixer.StopCategory(AudioCategory.Effects, 0.5f);
             _actionSounds.Clear();
@@ -534,12 +537,14 @@ namespace Gordian.App.Audio
 
         private IReadOnlyList<ZoneSoundEmitter> _zoneSoundSources = Array.Empty<ZoneSoundEmitter>();
         private readonly List<ZoneSoundRequest> _zoneSoundRequests = new();
+        private readonly SoundHandles<(string Directory, string Generator, uint Actor)> _zoneRoutineSounds = new();
 
         /// <summary>
         /// Plays the sound generators zone routines started (round 4 E2: a door's <c>stat</c> starts <c>se01</c>; before, the
-        /// sounds a routine starts were never played, only the zone's auto-running ones): once, at the generator's place, or,
+        /// sounds a routine starts were never played, only the zone's auto-running ones): at the generator's place, or,
         /// for one that rides an actor (Alzadaal's door sounds are ZoneActor0xA), at the routine's entity plus the
-        /// generator's offset.
+        /// generator's offset. A looped file plays until a routine kills its generator (an open Promyvion stream's hum
+        /// <c>se01</c>, sound 9139, which the door's <c>wk0s</c> ends, #1476) or the zone changes; any other plays once.
         /// </summary>
         private void PlayZoneRoutineSounds(WorldState world, ushort zone)
         {
@@ -557,14 +562,30 @@ namespace Gordian.App.Audio
                 if (source == null) continue;
                 Vector3 position = source.Position;
                 uint actor = new Gordian.Engine.Graphics.ZoneRoutineActors(request.CasterServerId, request.TargetServerId).ActorFor(source.AttachType);
+                var key = (source.Directory, source.Name, actor);
+                if (request.Stop)
+                {
+                    StopHandles(_zoneRoutineSounds.Stop(key), 0.3f);
+                    continue;
+                }
                 if (actor != 0)
                 {
                     if (!world.TryGetByServerId(actor, out var entity)) continue;
                     position = entity.Position + source.Position;
                 }
-                PlayEffect(source.SoundId, AudioCategory.Zone, 1f, new AudioEmitter(position, source.Near, source.Far));
+                _ = PlayZoneRoutineSound(key, source.SoundId, new AudioEmitter(position, source.Near, source.Far));
             }
         }
+
+        private async Task PlayZoneRoutineSound((string Directory, string Generator, uint Actor) key, int soundId, AudioEmitter emitter)
+        {
+            var ticket = _zoneRoutineSounds.Begin(key);
+            // loop: null keeps the file's own looping.
+            int handle = await PlayEffectAsync(soundId, AudioCategory.Zone, 1f, emitter, loop: null).ConfigureAwait(false);
+            if (handle != 0) StopHandles(_zoneRoutineSounds.Add(ticket, handle, replace: true), 0.3f);
+        }
+
+        private void StopZoneRoutineSounds(float fadeSeconds) => StopHandles(_zoneRoutineSounds.StopAll(), fadeSeconds);
 
         private void PlaySceneSounds(Gordian.Engine.Events.EventPresentation presentation)
         {

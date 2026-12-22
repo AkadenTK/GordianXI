@@ -41,7 +41,7 @@ namespace Gordian.Engine.Graphics
     /// <para>
     /// The commands play as in the cutscene scene files (<see cref="SceneEffectPlayer"/>, #192): op 0x02 starts a
     /// generator emitting for the command's duration, 0x1E kills one, 0x3F kills the first and starts the second, 0x03
-    /// starts a routine, 0x73 starts one repeating and 0x5F stops one. A routine of 0 frames never repeats: started with
+    /// starts a routine, 0x73 starts one repeating, 0x5F stops one and 0x6F fades a point light. A routine of 0 frames never repeats: started with
     /// 0x73 it runs once (Alzadaal's <c>s104</c> re-armed its pillars every frame when looped, #210).
     /// </para>
     /// </summary>
@@ -52,6 +52,8 @@ namespace Gordian.Engine.Graphics
             public required string Directory;
             public required SceneRoutine Routine;
             public ZoneRoutineActors Actors;
+            /// <summary>The server id of the door whose routine started this, 0 for one started by name (<see cref="PlayAt"/>).</summary>
+            public uint Door;
             public bool Loop;
             public float Clock;
             public int Next;
@@ -59,7 +61,7 @@ namespace Gordian.Engine.Graphics
 
         private readonly ZoneRoutineLibrary _library;
         private readonly List<Running> _running = new();
-        private Func<ZoneEmitterTemplate, ZoneParticleEmitter?>? _resolve;
+        private Func<ZoneEmitterTemplate, uint, ZoneParticleEmitter?>? _resolve;
         private Action<ZoneParticleEmitter, ZoneRoutineActors>? _bind;
 
         /// <summary>
@@ -69,8 +71,14 @@ namespace Gordian.Engine.Graphics
         /// </summary>
         public event Action<string, string, ZoneRoutineActors>? GeneratorWithoutEmitterStarted;
 
-        /// <summary>Routine nesting limit, so routines that start each other cannot grow without end.</summary>
-        public const int MaxRunning = 64;
+        /// <summary>Raised when a command kills (0x1E, 0x3F) or stops (0x2D) such a generator: a stream's hum, which plays until then (#1476).</summary>
+        public event Action<string, string, ZoneRoutineActors>? GeneratorWithoutEmitterStopped;
+
+        /// <summary>
+        /// Limit on the runs at once, so routines that start each other cannot grow without end. Doors first seen in one
+        /// frame each start their own (an open Promyvion stream is nine, #1476).
+        /// </summary>
+        public const int MaxRunning = 256;
 
         public ZoneRoutinePlayer(ZoneRoutineLibrary library)
         {
@@ -93,7 +101,7 @@ namespace Gordian.Engine.Graphics
             var found = _library.Find(name);
             foreach (var (directory, routine) in found)
             {
-                if (_running.Count < MaxRunning) Add(directory, routine, loop: false, actors);
+                if (_running.Count < MaxRunning) Add(directory, routine, loop: false, actors, door: 0);
             }
             return found.Count > 0;
         }
@@ -101,13 +109,18 @@ namespace Gordian.Engine.Graphics
         /// <summary>
         /// Starts the routine <paramref name="name"/> of exactly <paramref name="directory"/> on <paramref name="actors"/>
         /// (a door's <c>open</c> / <c>clos</c> / <c>into</c> / <c>intc</c> on the door entity, #227). False when there is none.
+        /// Each door runs its own copy of the routines and generators it shares with others, so one closing leaves the
+        /// rest alone (#1476): <see cref="DoorEmitters"/> holds the generators' side.
         /// </summary>
         public bool PlayAt(string directory, string name, ZoneRoutineActors actors)
         {
             if (!_library.TryGetRoutine(directory, name, out var routine)) return false;
-            if (_running.Count < MaxRunning) Add(directory, routine, loop: false, actors);
+            if (_running.Count < MaxRunning) Add(directory, routine, loop: false, actors, actors.CasterServerId);
             return true;
         }
+
+        /// <summary>Drops every routine a door started (the zone is shown again: its doors start over).</summary>
+        public void EndDoors() => _running.RemoveAll(r => r.Door != 0);
 
         /// <summary>The length in frames of the routine <paramref name="name"/> of <paramref name="directory"/>, with the routines it starts; 0 when there is none.</summary>
         public int GetFrames(string directory, string name) =>
@@ -160,14 +173,19 @@ namespace Gordian.Engine.Graphics
         /// Runs the commands due in the next <paramref name="frames"/> 60 Hz frames, starting and stopping emitters through
         /// <paramref name="resolve"/> (the zone's running emitter for a template).
         /// </summary>
-        public void Update(float frames, Func<ZoneEmitterTemplate, ZoneParticleEmitter?> resolve) => Update(frames, resolve, null);
+        public void Update(float frames, Func<ZoneEmitterTemplate, ZoneParticleEmitter?> resolve)
+        {
+            ArgumentNullException.ThrowIfNull(resolve);
+            Update(frames, (template, _) => resolve(template), null);
+        }
 
         /// <summary>
         /// Runs the commands due in the next <paramref name="frames"/> frames like <see cref="Update(float, Func{ZoneEmitterTemplate, ZoneParticleEmitter?})"/>;
         /// <paramref name="bind"/> hears of every emitter a command starts with the actors of its routine, so the caller
-        /// can place actor-attached ones (#232).
+        /// can place actor-attached ones (#232). <paramref name="resolve"/> also gets the server id of the door whose routine
+        /// names the generator, 0 for one started by name.
         /// </summary>
-        public void Update(float frames, Func<ZoneEmitterTemplate, ZoneParticleEmitter?> resolve, Action<ZoneParticleEmitter, ZoneRoutineActors>? bind)
+        public void Update(float frames, Func<ZoneEmitterTemplate, uint, ZoneParticleEmitter?> resolve, Action<ZoneParticleEmitter, ZoneRoutineActors>? bind)
         {
             _resolve = resolve ?? throw new ArgumentNullException(nameof(resolve));
             _bind = bind;
@@ -199,7 +217,7 @@ namespace Gordian.Engine.Graphics
         }
 
         private ZoneParticleEmitter? Emitter(Running run, string generator) =>
-            generator.Length > 0 && _library.TryResolveGenerator(run.Directory, generator, out var template) ? _resolve?.Invoke(template) : null;
+            generator.Length > 0 && _library.TryResolveGenerator(run.Directory, generator, out var template) ? _resolve?.Invoke(template, run.Door) : null;
 
         /// <summary>Starts a generator's emitter, binding it to the routine's actors first.</summary>
         private void Start(Running run, string generator, int duration)
@@ -213,6 +231,17 @@ namespace Gordian.Engine.Graphics
             emitter.Trigger(0, duration);
         }
 
+        /// <summary>Kills a generator's emitter, or stops its emission with <paramref name="keepParticles"/>.</summary>
+        private void Stop(Running run, string generator, bool keepParticles)
+        {
+            if (Emitter(run, generator) is not { } emitter)
+            {
+                if (generator.Length > 0) GeneratorWithoutEmitterStopped?.Invoke(run.Directory, generator, run.Actors);
+            }
+            else if (keepParticles) emitter.StopEmitting();
+            else emitter.Kill();
+        }
+
         private void Execute(Running run, SceneCommand command)
         {
             switch (command.Kind)
@@ -221,21 +250,27 @@ namespace Gordian.Engine.Graphics
                     Start(run, command.Reference, command.Duration);
                     break;
                 case SceneCommandKind.KillGenerator:
-                    Emitter(run, command.Reference)?.Kill();
+                    Stop(run, command.Reference, keepParticles: false);
                     break;
                 case SceneCommandKind.ReplaceGenerator:
-                    Emitter(run, command.Reference)?.Kill();
+                    Stop(run, command.Reference, keepParticles: false);
                     Start(run, command.Reference2, command.Duration);
                     break;
                 case SceneCommandKind.StopGenerator:
                     // 0x2D: the generator stops emitting; its particles live out their lives (as in SceneEffectPlayer).
-                    Emitter(run, command.Reference)?.StopEmitting();
+                    Stop(run, command.Reference, keepParticles: true);
+                    break;
+                case SceneCommandKind.LightFade:
+                    Emitter(run, command.Reference)?.FadeLight(command.Factor, command.Duration);
+                    break;
+                case SceneCommandKind.LightRange:
+                    Emitter(run, command.Reference)?.FadeLightRange(command.Factor, command.Duration);
                     break;
                 case SceneCommandKind.StartRoutine:
                 case SceneCommandKind.LoopRoutine:
                     if (_running.Count < MaxRunning && _library.TryResolveRoutine(run.Directory, command.Reference, out string dir, out var routine))
                     {
-                        Add(dir, routine, command.Kind == SceneCommandKind.LoopRoutine && routine.TotalFrames > 0, run.Actors);
+                        Add(dir, routine, command.Kind == SceneCommandKind.LoopRoutine && routine.TotalFrames > 0, run.Actors, run.Door);
                     }
                     break;
                 case SceneCommandKind.StopRoutine:
@@ -244,21 +279,21 @@ namespace Gordian.Engine.Graphics
                         foreach (var other in _running)
                         {
                             // A stopped routine ends with this pass: nothing more of it runs.
-                            if (ReferenceEquals(other.Routine, stopped)) End(other);
+                            if (ReferenceEquals(other.Routine, stopped) && other.Door == run.Door) End(other);
                         }
                     }
                     break;
             }
         }
 
-        private void Add(string directory, SceneRoutine routine, bool loop, ZoneRoutineActors actors)
+        private void Add(string directory, SceneRoutine routine, bool loop, ZoneRoutineActors actors, uint door)
         {
-            // The same routine started again starts over (the old run is dropped after this pass).
+            // The same routine started again (on the same door) starts over (the old run is dropped after this pass).
             foreach (var run in _running)
             {
-                if (ReferenceEquals(run.Routine, routine)) End(run);
+                if (ReferenceEquals(run.Routine, routine) && run.Door == door) End(run);
             }
-            _running.Add(new Running { Directory = directory, Routine = routine, Loop = loop, Actors = actors });
+            _running.Add(new Running { Directory = directory, Routine = routine, Loop = loop, Actors = actors, Door = door });
         }
 
         private static void End(Running run)
