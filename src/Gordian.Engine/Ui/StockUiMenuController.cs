@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Threading.Tasks;
 using Gordian.Engine.Actions;
 using Gordian.Core.Diagnostics;
+using Gordian.Core.Network.Packets;
 using Gordian.Engine.Input;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Ui;
@@ -3097,7 +3098,8 @@ namespace Gordian.Engine.Ui
         /// Whether Confirm on the menu taking input would be refused: a shop row you cannot take (greyed: too dear, out of the
         /// guild's stock, or one the shop will not buy), for which retail plays se4 and nothing else (#1012); or an action list's
         /// row the list refuses (<see cref="RowRefusal"/>), for which retail plays se4 before its line (#1072); or a greyed item
-        /// row or the synthesis grid's OK with nothing it can make (#1411).
+        /// row or the synthesis grid's OK with nothing it can make (#1411); or a treasure row you passed on or a greyed Cast Lot
+        /// or Pass (#1541).
         /// </summary>
         private bool RefusesConfirm()
         {
@@ -3110,6 +3112,9 @@ namespace Gordian.Engine.Ui
             // Support Job before the character has one (retail, maintainer's check 2026-12-16, #1284).
             if (top is { IsJobChangeMenu: true }) return top.IsGreyed(top.SelectedButtonId);
             if (top is { IsDeliveryWindow: true }) return RefusesDelivery(top);
+            // A treasure row you passed on, and a greyed Cast Lot (retail se4 on local LSB, 2026-12-22, #1541).
+            if (top is { IsTreasureList: true }) return top.SelectedTreasureRow is { Entry: TreasureEntryKind.Pass };
+            if (top is { TreasureActionSlot: not null }) return top.IsGreyed(top.SelectedButtonId);
             // A greyed row of the synthesis lists or an Items list, and the grid's OK when it is greyed or refuses what the grid
             // holds (retail on local LSB, 2026-12-19, #1411).
             if (top is { ItemListKind: StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.Items, IsManualSort: false })

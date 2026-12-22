@@ -335,47 +335,67 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         [Fact]
-        public void CastLot_WithAFullBag_ShowsRetailsMessageAndSendsNothing()
+        public void CastLot_WithAFullBag_ShowsRetailsErrorAndGoesBackToTheRow()
         {
-            var (menus, pool, dispatcher, sent, notices, inventory) = RealPath(UiResourceLibrary.FromDefinitions(new[] { LootMenu(), LotMenu(), DoneMenu() }));
+            var (menus, _, dispatcher, sent, notices, inventory) = RealPath(UiResourceLibrary.FromDefinitions(new[] { LootMenu(), LotMenu(), DoneMenu() }));
+            var errors = new List<string>();
+            menus.ErrorPosted += errors.Add;
             Assert.True(dispatcher.Dispatch(new PacketHeader(0x0D2, 60, 1), TrophyList(0, 4096, 497_000)));
+            Assert.True(dispatcher.Dispatch(new PacketHeader(0x0D2, 60, 1), TrophyList(1, 4098, 497_000)));
             for (byte i = 2; i <= 80; i++) inventory.SetItem(ContainerId.Inventory, i, 4097, 1, ItemLockFlag.Normal);
 
-            var action = OpenActionWindow(menus);
+            var list = menus.OpenTreasurePool(null)!;
+            list.SelectedButtonId = 2;
+            menus.Activate();
             menus.Activate(); // Cast Lot
             Assert.Empty(sent);
-            Assert.Equal(StockUiTreasurePool.InventoryFullMessage, Assert.Single(notices));
-            Assert.Same(action, menus.Top); // the window stays for Pass
+            Assert.Empty(notices);
+            Assert.Equal(StockUiTreasurePool.InventoryFullMessage, Assert.Single(errors));
+            Assert.Same(list, menus.Top); // Cast Lot / Pass closed, the cursor on the row (#1541)
+            Assert.Equal(1, (int)list.SelectedTreasureRow!.Value.Slot);
 
             // Pass still goes out with a full bag.
-            action.SelectedButtonId = StockUiTreasurePool.PassButton;
+            menus.Activate();
+            menus.Top!.SelectedButtonId = StockUiTreasurePool.PassButton;
             menus.Activate();
             Assert.Equal(0x042, BinaryPrimitives.ReadUInt16LittleEndian(Assert.Single(sent)) & 0x1FF);
         }
 
-        [Fact]
-        public void CastLot_OnARareItemAlreadyHeld_ShowsRetailsMessageAndSendsNothing()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)] // retail names the Rare item before the full bag (#1541)
+        public void CastLot_OnARareItemAlreadyHeld_ShowsRetailsErrorAndGoesBackToTheRow(bool fullBag)
         {
-            var (menus, pool, dispatcher, sent, notices, inventory) = RealPath(UiResourceLibrary.FromDefinitions(new[] { LootMenu(), LotMenu(), DoneMenu() }));
+            var (menus, _, dispatcher, sent, notices, inventory) = RealPath(UiResourceLibrary.FromDefinitions(new[] { LootMenu(), LotMenu(), DoneMenu() }));
+            var errors = new List<string>();
+            menus.ErrorPosted += errors.Add;
             Assert.True(dispatcher.Dispatch(new PacketHeader(0x0D2, 60, 1), TrophyList(0, 1234, 497_000)));
             inventory.SetItem(ContainerId.MogSafe, 3, 1234, 1, ItemLockFlag.Normal); // held anywhere but the recycle bin
+            for (byte i = 2; fullBag && i <= 80; i++) inventory.SetItem(ContainerId.Inventory, i, 4097, 1, ItemLockFlag.Normal);
 
             OpenActionWindow(menus);
             menus.Activate();
             Assert.Empty(sent);
-            Assert.Equal(StockUiTreasurePool.RareHeldMessage, Assert.Single(notices));
+            Assert.Empty(notices);
+            Assert.Equal(StockUiTreasurePool.RareHeldMessage, Assert.Single(errors));
+            Assert.True(menus.Top!.IsTreasureList);
         }
 
         [Fact]
-        public void CastLot_AfterAPass_IsGreyed_AsLandSandBoatRefusesIt()
+        public void PassedRow_BuzzesAndOpensNothing()
         {
-            // LSB's passItem adds the passer to the lotters, and lotItem is skipped once hasLottedItem is true.
-            var (menus, pool, dispatcher, sent, notices, _) = RealPath(UiResourceLibrary.FromDefinitions(new[] { LootMenu(), LotMenu(), DoneMenu() }));
+            // Retail (#1541); LSB's passItem adds the passer to the lotters, and lotItem is skipped once hasLottedItem is true.
+            var (menus, _, dispatcher, sent, notices, _) = RealPath(UiResourceLibrary.FromDefinitions(new[] { LootMenu(), LotMenu(), DoneMenu() }));
             Assert.True(dispatcher.Dispatch(new PacketHeader(0x0D2, 60, 1), TrophyList(0, 4096, 497_000)));
             Assert.True(dispatcher.Dispatch(new PacketHeader(0x0D3, 60, 1), LsbEntry(0, LocalId, 0x0400, -1, 0, 0)));
-            var action = OpenActionWindow(menus);
-            Assert.True(action.IsGreyed(StockUiTreasurePool.LotButton));
-            Assert.True(action.IsGreyed(StockUiTreasurePool.PassButton));
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+            var list = menus.OpenTreasurePool(null)!;
+            new MenuKeyboard(menus).Press(GordianKey.Enter);
+            Assert.Same(list, menus.Top);
+            Assert.Equal(StockUiSoundCue.Unavailable, Assert.Single(cues));
+            Assert.Empty(sent);
+            Assert.Empty(notices);
         }
 
         /// <summary>
@@ -563,12 +583,14 @@ namespace Gordian.Engine.Tests.Ui
             var action = menus.Top!;
             Assert.True(action.IsGreyed(StockUiTreasurePool.LotButton));
             Assert.False(action.IsGreyed(StockUiTreasurePool.PassButton));
-            Assert.Equal(StockUiTreasurePool.PassButton, action.SelectedButtonId);
+            Assert.Equal(StockUiTreasurePool.LotButton, action.SelectedButtonId); // on the greyed Cast Lot, not Pass (#1541)
 
-            action.SelectedButtonId = StockUiTreasurePool.LotButton;
-            menus.Activate();
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+            new MenuKeyboard(menus).Press(GordianKey.Enter);
+            Assert.Equal(StockUiSoundCue.Unavailable, Assert.Single(cues)); // the buzz and no line, as retail
             Assert.Empty(sent);
-            Assert.Single(notices);
+            Assert.Empty(notices);
             Assert.Same(action, menus.Top);
 
             action.SelectedButtonId = StockUiTreasurePool.PassButton;

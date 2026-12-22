@@ -1212,9 +1212,10 @@ namespace Gordian.App.Graphics
                 // A confirm window beside the compass leaves it up (round 2 of the 2026-11-03 test: it only reaches the E's edge).
                 if (menu.IsPrompt && !StockUiWindowPlacement.KeepsOwnPlace(menu) && StockUiCompass.ClearsDial(placement.X, placement.Scale))
                     renderer.ForgetDrawnWindows(drawnBefore);
-                if (menu.IsTreasureList && !open.Any(m => m.IsTreasureDone) && library.TryGetMenu(StockUiTreasurePool.DoneMenu, out var spoils))
+                if (menu.IsTreasureList && i == open.Count - 1 && library.TryGetMenu(StockUiTreasurePool.DoneMenu, out var spoils))
                 {
-                    // The Spoils Options window shows beside the Treasure Pool list (retail screenshots); + / Y puts the cursor on its Done.
+                    // The Spoils Options window shows beside the Treasure Pool list while the list takes input, not under Cast Lot /
+                    // Pass (retail on local LSB, 2026-12-22, #1541); + / Y puts the cursor on its Done.
                     var f = spoils.Frame;
                     renderer.DrawMenu(spoils, AtOwnPlace(f, placement.Scale), opaqueBody: true);
                 }
