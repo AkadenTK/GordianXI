@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using Gordian.App.Graphics;
 using Gordian.Core.Network;
 using Gordian.Core.Resources.Ui;
+using Gordian.Engine.Input;
 using Gordian.Engine.Sessions;
 using Gordian.Engine.Ui;
 using Xunit;
@@ -12,7 +13,7 @@ namespace Gordian.App.Tests.Graphics
 {
     /// <summary>
     /// What the HUD keeps up once nothing asks for it: the empty help bar after a menu closes (#1127) and the log under an event
-    /// question (#1125).
+    /// question (#1125), and when the alliance windows go (#1465).
     /// </summary>
     public class StockUiHudQuietTests
     {
@@ -47,6 +48,46 @@ namespace Gordian.App.Tests.Graphics
 
             // Another character on screen never opened a menu: no bar.
             Assert.False(hud.HelpBarLingers(second, 0, false, 22.0));
+        }
+
+        /// <summary>
+        /// The alliance windows go while the main menu or the macro palette is on screen, and come back while the menus step
+        /// aside for a target cursor or the player places the UI (#1465).
+        /// </summary>
+        [Fact]
+        public void AllianceWindows_HideUnderTheMainMenuAndThePalette()
+        {
+            var hud = new StockUiHud();
+            var session = Session();
+            var menus = session.ActionService.Menus;
+            menus.Library = UiResourceLibrary.FromDefinitions(new[]
+            {
+                new UiMenuDefinition
+                {
+                    Name = StockUiMenuEntries.MainMenu,
+                    Frame = new UiMenuFrame { X = 384, Y = 48, Width = 112, Height = 202, Anchor = UiAnchor.TopRight },
+                    Buttons = new List<UiMenuButton> { new() { ButtonId = 1, X = 8, Y = 8, Width = 96, Height = 16 } },
+                },
+            });
+            Assert.False(hud.HidesAllianceWindows(session));
+
+            Assert.True(menus.OpenMainMenu());
+            Assert.True(hud.HidesAllianceWindows(session));
+            menus.Suspended = true;
+            Assert.False(hud.HidesAllianceWindows(session));
+            menus.Suspended = false;
+            hud.Drag.BeginFrame(hud.Layout, 1920, 1080);
+            hud.Layout.SetUnlocked(true);
+            Assert.False(hud.HidesAllianceWindows(session));
+            hud.Layout.SetUnlocked(false);
+            menus.CloseAll();
+            Assert.False(hud.HidesAllianceWindows(session));
+
+            var input = new InputState();
+            input.SetKeyDown(GordianKey.LeftCtrl);
+            input.Update(InputProfile.CreateCompact(), TimeSpan.FromMilliseconds(16));
+            session.Macros.Update(input, blocked: false);
+            Assert.True(hud.HidesAllianceWindows(session));
         }
 
         private static CharacterSession Session() =>

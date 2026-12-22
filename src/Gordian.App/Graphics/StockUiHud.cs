@@ -2088,16 +2088,24 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
+        /// Whether both alliance windows are left out this frame (#1465): a window that reaches their place is on screen
+        /// (<see cref="StockUiOpenMenu.CoversAllianceWindows"/>) or the macro palette is up, except while the player places the UI.
+        /// </summary>
+        internal bool HidesAllianceWindows(CharacterSession session)
+        {
+            if (Drag.Unlocked) return false;
+            var menus = session.ActionService.Menus;
+            bool menusShown = (_hiddenElements & StockUiElement.Menus) == 0 && !menus.Suspended && !session.Chat.HidesMenus;
+            return (menusShown && menus.OpenMenus.Any(m => m.CoversAllianceWindows)) || ShownPalette(session) != null;
+        }
+
+        /// <summary>
         /// The alliance's other parties, in the "raid1" (upper) and "raid2" (lower) windows: authored above the target
         /// window's slot, so they stay put whether or not something is targeted (as in retail captures).
-        /// Both go while a menu page that reaches their place is open (<see cref="StockUiOpenMenu.CoversAllianceWindows"/>) or the
-        /// macro palette is up (#1465), except while the player places the UI.
         /// </summary>
         private void DrawAllianceWindows(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, PartyGroups groups, uint width, uint height)
         {
-            var menus = session.ActionService.Menus;
-            bool menusShown = (_hiddenElements & StockUiElement.Menus) == 0 && !menus.Suspended && !session.Chat.HidesMenus;
-            if (!Drag.Unlocked && ((menusShown && menus.OpenMenus.Any(m => m.CoversAllianceWindows)) || ShownPalette(session) != null)) return;
+            if (HidesAllianceWindows(session)) return;
             var font = _font;
             int windows = Drag.Unlocked ? 2 : Math.Min(groups.Others.Count, 2);
             for (int i = 0; i < windows; i++)

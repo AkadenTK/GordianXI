@@ -44,7 +44,8 @@ namespace Gordian.App.Graphics
     /// <para>
     /// Alliance windows ("raid1"/"raid2", 16-pixel rows) carry the same name, HP number and HP gauge at the same
     /// offsets from each row (measured from 1:1 retail captures of an alliance, 2026-09-26), and the MP number under the HP
-    /// gauge's right end with no MP gauge (#1465). The leader balls are the "colorbal" texture's yellow (party leader) and white (alliance leader) balls, which match the
+    /// gauge's right end with no MP gauge (#1465). The leader
+    /// balls are the "colorbal" texture's yellow (party leader) and white (alliance leader) balls, which match the
     /// captures' greenish yellow (DFF44D) and cream white (D5EEEC); the alliance leader shows both, white in the usual
     /// place and yellow beside it.
     /// </para>
