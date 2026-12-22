@@ -375,7 +375,7 @@ namespace Gordian.Core.Network.Packets
         public async Task SendSearchMessageAsync()
         {
             ushort seq = ++_sequenceNumber;
-            GordianLog.Info(LogCategories.Chat, $"Sending 0x0E0 search comment: type 0x{(byte)SearchCommentType:X2}{(SearchComment.IsEmpty ? ", empty" : "")}.");
+            GordianLog.Info(LogCategories.Chat, $"Sent C2S 0x0E0 search comment: type=0x{(byte)SearchCommentType:X2} empty={SearchComment.IsEmpty}.");
             byte[] packet = ChatOutboundPackets.BuildSetUserMsg(SearchComment, SearchCommentType, sequenceId: seq);
 
             if (LogOutboundOnRoute)

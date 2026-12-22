@@ -55,7 +55,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The search comment's type (C2S 0x0E0's, 0x11 ... 0x73; its high digit is the type's genre, which picks the dot
-        /// beside the name and the comment's colour, round 2 image-54); 0 for none.
+        /// beside the name, round 2 image-54); 0 for none.
         /// </summary>
         public uint CommentType { get; init; }
 

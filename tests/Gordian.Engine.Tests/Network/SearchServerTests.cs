@@ -203,7 +203,7 @@ namespace Gordian.Engine.Tests.Network
         private static SearchClient NewClient(FakeTransport transport, int timeoutMs = 2000) =>
             new("search.test", 54002, transport) { Timeout = TimeSpan.FromMilliseconds(timeoutMs) };
 
-        // ---- frames ----
+        // ---- the session's own comment, on the map server ----
 
         /// <summary>Every zone-in sends the session's search comment (C2S 0x0E0), as retail does (#1494).</summary>
         [Fact]
@@ -228,6 +228,8 @@ namespace Gordian.Engine.Tests.Network
 
             Assert.Equal(new[] { "\0\0\0", "LFG", "LFG" }, sent.Select(chunk => Encoding.ASCII.GetString(chunk, 4, 3)));
         }
+
+        // ---- frames ----
 
         [Fact]
         public void SearchFrame_RoundTripsARequestAndItsAnswer()

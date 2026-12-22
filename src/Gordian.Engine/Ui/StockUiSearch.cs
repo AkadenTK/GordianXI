@@ -258,10 +258,10 @@ namespace Gordian.Engine.Ui
         public const int MaxNameLength = 15;
 
         /// <summary>
-        /// The help bar's titles over the lists Search opens over the chat: retail names the area list "Search", not its
-        /// frame's "Search by Area" (#1147, retail on local LSB 2026-12-12).
+        /// The help bar's title over the lists Search opens over the chat: retail names the area list "Search", not its
+        /// frame's "Search by Area" (#1147, retail on local LSB 2026-12-12), and the Unity list too (2026-12-21, #1494).
         /// </summary>
-        public const string AreaTitle = "Search", UnityTitle = "Unity";
+        public const string ListTitle = "Search";
 
         /// <summary>The results window's help line (ROM/165/75 #19 "Add condition to search."; #1147, retail on local LSB 2026-12-12).</summary>
         public const int ResultsHelp = 19;

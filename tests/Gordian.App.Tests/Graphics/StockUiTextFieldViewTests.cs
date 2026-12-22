@@ -1,6 +1,5 @@
 // tests/Gordian.App.Tests/Graphics/StockUiTextFieldViewTests.cs
 using Gordian.App.Graphics;
-using Gordian.Engine.Ui;
 using Xunit;
 
 namespace Gordian.App.Tests.Graphics
@@ -16,6 +15,6 @@ namespace Gordian.App.Tests.Graphics
         [InlineData(40, 20, 0)]
         [InlineData(0, 0, 0)]
         public void ShiftOf_ScrollsByWholeCharacters(int length, int caret, float shift) =>
-            Assert.Equal(shift, StockUiTextFieldView.ShiftOf(new string('8', length), caret * 9, 335, StockUiTextLayout.FixedAdvance(9)));
+            Assert.Equal(shift, StockUiTextFieldView.ShiftOf(new string('8', length), caret, 335, _ => 9));
     }
 }

@@ -530,7 +530,7 @@ namespace Gordian.App.Graphics
 
             int caret = Math.Clamp(view.Caret, 0, text.Length);
             float available = frameWidth - textLeft - TextRight;
-            int start = VisibleStart(logFont, text, caret, available);
+            int start = VisibleStart(logFont.GetAdvance, text, caret, available);
             int end = start;
             float width = 0;
             while (end < text.Length && width + logFont.GetAdvance(text[end]) <= available) width += logFont.GetAdvance(text[end++]);
@@ -714,12 +714,16 @@ namespace Gordian.App.Graphics
             }
         }
 
-        /// <summary>First character drawn so the caret fits in <paramref name="available"/> layout pixels.</summary>
-        public static int VisibleStart(StockUiLogFont font, string text, int caret, float available)
+        /// <summary>
+        /// First character drawn so the caret fits in <paramref name="available"/> layout pixels: the chat line and the shared
+        /// text field (<see cref="StockUiTextFieldView"/>) scroll by whole characters, as retail's do (#1494).
+        /// </summary>
+        public static int VisibleStart(Func<char, float> advance, string text, int caret, float available)
         {
             int start = 0;
-            float width = font.MeasureWidth(text.AsSpan(0, caret));
-            while (start < caret && width > available) width -= font.GetAdvance(text[start++]);
+            float width = 0;
+            foreach (char c in text.AsSpan(0, caret)) width += advance(c);
+            while (start < caret && width > available) width -= advance(text[start++]);
             return start;
         }
     }

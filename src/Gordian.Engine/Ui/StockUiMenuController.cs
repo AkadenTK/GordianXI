@@ -976,7 +976,7 @@ namespace Gordian.Engine.Ui
             // On a trade window or the synthesis grid the key only moves the cursor to Cancel (#756, #1156).
             if (TryMoveToCancel(m => m.IsTradeWindow, StockUiTrade.CancelButton)
                 || TryMoveToCancel(m => m.IsSynthesisGrid, StockUiSynthesis.CancelButton)) return;
-            if (TryCancelDelivery() || TryEndNamingColor() || TrySetComment(Top)) return;
+            if (TryCancelDelivery() || TryEndNamingColor() || TrySetComment()) return;
             StockUiOpenMenu? closed;
             lock (_sync)
             {
@@ -3415,8 +3415,9 @@ namespace Gordian.Engine.Ui
                 if (mouseButton == MouseButton.Left && button != null && menu != null)
                 {
                     var top = Top!;
-                    // A prompt takes its own answer only; the windows behind it wait.
-                    if (top.IsPrompt && !ReferenceEquals(top, menu)) return true;
+                    // A prompt takes its own answer only; the windows behind it wait. So do those behind the search comment box
+                    // (retail on local LSB, 2026-12-21, #1494).
+                    if ((top.IsPrompt || top.Comment != null) && !ReferenceEquals(top, menu)) return true;
                     if (!ReferenceEquals(top, menu))
                     {
                         // Clicking an entry of a parent window still on screen leaves the windows opened from it.
@@ -3476,7 +3477,6 @@ namespace Gordian.Engine.Ui
             }
             foreach (var m in closed)
             {
-                TrySetComment(m);
                 m.Cancelled = true;
                 m.Prompt?.TrySetResult(false);
             }

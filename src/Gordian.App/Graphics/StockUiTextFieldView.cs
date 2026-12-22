@@ -26,9 +26,8 @@ namespace Gordian.App.Graphics
             var view = field.View;
             string text = view.Text;
             int caret = Math.Clamp(view.Caret, 0, text.Length);
-            Func<string, float> measure = logFont != null ? t => logFont.MeasureWidth(t) : t => font.MeasureWidth(t);
-            float caretX = measure(text[..caret]);
-            float shift = ShiftOf(text, caretX, maxWidth, measure);
+            float caretX = logFont != null ? logFont.MeasureWidth(text.AsSpan(0, caret)) : font.MeasureWidth(text.AsSpan(0, caret));
+            float shift = ShiftOf(text, caret, maxWidth, logFont != null ? logFont.GetAdvance : c => font.GetAdvance(c));
             if (logFont != null && (view.Phrases.Count > 0 || view.PreviewLength > 0)) DrawRich(renderer, logFont, view, x - shift * scale, y, scale, blend);
             else DrawLine(renderer, font, logFont, text, x - shift * scale, y, scale, blend);
             bool on = (timestamp / (long)(Stopwatch.Frequency * CaretBlinkSeconds)) % 2 == 0;
@@ -40,13 +39,13 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// How far left the text is scrolled to keep the caret in <paramref name="maxWidth"/>: by whole characters, so the room
-        /// starts with a whole one (retail's search comment box and macro lines, local LSB 2026-12-21, #1494).
+        /// How far left the text is scrolled to keep the caret in <paramref name="maxWidth"/>: the characters before
+        /// <see cref="StockUiChatWindow.VisibleStart"/> (retail's search comment box and macro lines, local LSB 2026-12-21, #1494).
         /// </summary>
-        internal static float ShiftOf(string text, float caretX, float maxWidth, Func<string, float> measure)
+        internal static float ShiftOf(string text, int caret, float maxWidth, Func<char, float> advance)
         {
             float shift = 0;
-            for (int dropped = 1; caretX - shift > maxWidth && dropped <= text.Length; dropped++) shift = measure(text[..dropped]);
+            foreach (char c in text.AsSpan(0, StockUiChatWindow.VisibleStart(advance, text, caret, maxWidth))) shift += advance(c);
             return shift;
         }
 
@@ -59,8 +58,7 @@ namespace Gordian.App.Graphics
             var view = field.View;
             string text = view.Text;
             int caret = Math.Clamp(view.Caret, 0, text.Length);
-            float caretX = logFont.MeasureWidth(text.AsSpan(0, caret));
-            float shift = ShiftOf(text, caretX, maxWidth, t => logFont.MeasureWidth(t));
+            float shift = ShiftOf(text, caret, maxWidth, logFont.GetAdvance);
             return x + (logFont.MeasureWidth(text.AsSpan(0, Math.Clamp(view.PreviewStart, 0, text.Length))) - shift) * scale;
         }
 

@@ -324,7 +324,7 @@ namespace Gordian.Engine.Ui
                 entries.Add(new StockUiMapListEntry(StockUiMapListLevel.Area, region, 0, 0));
                 rows.Add(new StockUiListRow(rows.Count + 1, RegionName?.Invoke(region) ?? string.Empty, false, Value: "[" + zones.ToString(CultureInfo.InvariantCulture) + "]"));
             }
-            OpenSearchList(StockUiSearch.AreaListMenu, StockUiSearchList.Areas, StockUiSearch.AreaTitle, from, rows, entries);
+            OpenSearchList(StockUiSearch.AreaListMenu, StockUiSearchList.Areas, from, rows, entries);
         }
 
         private const int CurrentAreaRow = -1, CurrentRegionRow = -2, AllAreasRow = -3;
@@ -339,16 +339,16 @@ namespace Gordian.Engine.Ui
                 rows.Add(new StockUiListRow(rows.Count + 1, StockUiSearch.Unities[i].Name, false, Value: "(" + StockUiSearch.Unities[i].Short + ")"));
                 entries.Add(new StockUiMapListEntry(StockUiMapListLevel.Area, i + 1, 0, 0));
             }
-            OpenSearchList(StockUiSearch.AreaListMenu, StockUiSearchList.Unity, StockUiSearch.UnityTitle, from, rows, entries);
+            OpenSearchList(StockUiSearch.AreaListMenu, StockUiSearchList.Unity, from, rows, entries);
         }
 
         /// <summary>Pushes a search list over the chat in the Change Map lists' frames and look. Call under the lock.</summary>
-        private void OpenSearchList(string menuName, StockUiSearchList kind, string title, StockUiOpenMenu parent, List<StockUiListRow> rows,
+        private void OpenSearchList(string menuName, StockUiSearchList kind, StockUiOpenMenu parent, List<StockUiListRow> rows,
             List<StockUiMapListEntry> entries)
         {
             if (_library is not { } library || !library.TryGetMenu(menuName, out var definition))
             {
-                NoticePosted?.Invoke($"{title} is not available in this session.");
+                NoticePosted?.Invoke($"{StockUiSearch.ListTitle} is not available in this session.");
                 return;
             }
             var menu = new StockUiOpenMenu(definition, parent, Array.Empty<string>(), null, VisibleRowsOf(definition), StockUiListKind.MapAreas)
@@ -356,7 +356,7 @@ namespace Gordian.Engine.Ui
                 Rows = rows,
                 MapEntries = entries,
                 SearchList = kind,
-                HelpTitle = title,
+                HelpTitle = StockUiSearch.ListTitle,
             };
             menu.SelectedButtonId = 1;
             PushOpen(menu);
@@ -405,7 +405,7 @@ namespace Gordian.Engine.Ui
                     rows.Add(new StockUiListRow(rows.Count + 1, ZoneName?.Invoke(zone) ?? string.Empty, false,
                         Value: compact is { Length: > 0 } ? "(" + compact + ")" : null));
                 }
-                OpenSearchList(StockUiSearch.ZoneListMenu, StockUiSearchList.Zones, StockUiSearch.AreaTitle, list, rows, entries);
+                OpenSearchList(StockUiSearch.ZoneListMenu, StockUiSearchList.Zones, list, rows, entries);
             }
             Changed?.Invoke();
         }
@@ -551,12 +551,12 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Sets the comment typed in <paramref name="box"/> when it is an open comment box (which closes it), as Escape does:
-        /// a right click on it, or a click on a window behind it. False when it is not.
+        /// A right click on the open comment box sets the comment, as Escape does (retail on local LSB, 2026-12-21, #1494).
+        /// False when it is not on top.
         /// </summary>
-        private bool TrySetComment(StockUiOpenMenu? box)
+        private bool TrySetComment()
         {
-            if (box is not { Comment: not null } || !ReferenceEquals(box.SocialField, MacroField) || !MacroField.IsOpen) return false;
+            if (Top is not { Comment: not null } box || !ReferenceEquals(box.SocialField, MacroField) || !MacroField.IsOpen) return false;
             MacroField.Escape();
             return true;
         }

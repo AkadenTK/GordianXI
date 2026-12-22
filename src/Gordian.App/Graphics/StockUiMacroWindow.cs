@@ -163,10 +163,10 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// A macro line not being typed (#388): each auto-translate phrase between the green and red markers, its label in the
+        /// A macro line or a search comment's line not being typed (#388, #1494): each auto-translate phrase between the green and red markers, its label in the
         /// line's own colour, as retail's macro editor shows it (the maintainer's retail capture
         /// <c>388-macro-phrase-not-editing.png</c>, 2026-12-09: "/ma {Stone} &lt;t&gt;"); the markers are the chat log's
-        /// (<see cref="StockUiChatWindow.GaijiGroup"/>, coloured braces without it).
+        /// (<see cref="StockUiChatWindow.GaijiGroup"/>, coloured braces without it). <paramref name="blend"/> Add draws the text without its dark outline.
         /// </summary>
         internal static void DrawPhraseLine(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont,
             ChatLogText line, float x, float y, float s, UiBlendMode blend = UiBlendMode.Alpha)
@@ -200,8 +200,12 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>A line's text with its phrases between markers, for <see cref="DrawPhraseLine"/>.</summary>
-        internal static ChatLogText PhraseText(Gordian.Core.Network.ChatText line) =>
-            StockUiChat.PhraseText(line.Display, line.Display, line.DisplayPhrases);
+        internal static ChatLogText PhraseText(Gordian.Core.Network.ChatText line)
+        {
+            if (line.Phrases.Count == 0) return ChatLogText.Plain(line.Text);
+            string display = line.Display;
+            return StockUiChat.PhraseText(display, display, line.DisplayPhrases);
+        }
 
         /// <summary>
         /// The macro editor's field with the cursor (the title or a line, typed in or not) shows blue in its black box: retail

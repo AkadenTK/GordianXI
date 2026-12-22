@@ -183,7 +183,7 @@ namespace Gordian.Engine.Tests.Ui
             menus.Open(StockUiSearch.SearchMenu);
             Choose(menus, 1);
             var areas = menus.Top!;
-            Assert.Equal((StockUiSearch.AreaListMenu, StockUiSearchList.Areas, StockUiSearch.AreaTitle), (areas.Name, areas.SearchList, areas.HelpTitle));
+            Assert.Equal((StockUiSearch.AreaListMenu, StockUiSearchList.Areas, StockUiSearch.ListTitle), (areas.Name, areas.SearchList, areas.HelpTitle));
             Assert.Equal(new[] { "Current Area", "Current Region", "All Areas" }, areas.Rows.Take(3).Select(r => r.Text));
             Assert.Equal(new[] { "(Area)", "(Region)", "(World)" }, areas.Rows.Take(3).Select(r => r.Value));
 
@@ -450,7 +450,6 @@ namespace Gordian.Engine.Tests.Ui
             Choose(menus, 1); // looking for a party
             var box = menus.Top!;
             Assert.Equal((StockUiSearch.CommentWindow, 1, StockUiSearch.CommentHelp), (box.Name, box.CommentGenre, box.HelpLineId));
-            Assert.Equal("Search", StockUiSearch.TitleOf(box.Name));
             Assert.True(menus.MacroField.IsOpen);
             Assert.True(menus.ProcessInput(new InputState(), TimeSpan.FromMilliseconds(16)));
             Assert.True(menus.MacroField.IsOpen); // round 1: the box closed before anything could be typed
@@ -470,11 +469,9 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(notices); // retail prints nothing
         }
 
-        /// <summary>A right click on the box sets the comment as Escape does, and a click on the type list behind it does too (#1494).</summary>
-        [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public async Task EditComment_TheMouseKeepsWhatWasTyped(bool rightClick)
+        /// <summary>A right click on the box sets the comment as Escape does; a left click on the type list behind it does nothing (#1494).</summary>
+        [Fact]
+        public async Task EditComment_ARightClickSetsIt_AndAClickBehindItIsIgnored()
         {
             var social = new FakeSocial();
             var menus = Controller(social);
@@ -487,14 +484,29 @@ namespace Gordian.Engine.Tests.Ui
             menus.MacroField.InsertText("typed");
             menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(types, 1000, 0, 1), new StockUiMenuPlacement(box, 0, 0, 1) });
             var row = types.Menu.FindButton(7)!;
-            Assert.True(rightClick
-                ? menus.OnMouseDown(MouseButton.Right, 30, 10)
-                : menus.OnMouseDown(MouseButton.Left, 1000 + row.X + row.Width / 2f, row.Y + row.Height / 2f));
+            Assert.True(menus.OnMouseDown(MouseButton.Left, 1000 + row.X + row.Width / 2f, row.Y + row.Height / 2f));
+            Assert.Same(box, menus.Top);
+            Assert.True(menus.MacroField.IsOpen);
+            Assert.True(menus.OnMouseDown(MouseButton.Right, 30, 10));
             await Until(() => social.Comment != null);
             Assert.Equal(("typed||", 0x61u), social.Comment!.Value);
-            if (rightClick) Assert.Same(types, menus.Top);
-            else Assert.Equal(("typed", 7), (menus.MacroField.Text, menus.Top!.CommentGenre)); // the next type's box has it already
+            Assert.Same(types, menus.Top);
         }
+
+        /// <summary>Retail titles every Search window "Search", not with its frame's title (#1494).</summary>
+        [Theory]
+        [InlineData(StockUiSearch.NameMenu)]
+        [InlineData(StockUiSearch.JobMenu)]
+        [InlineData(StockUiSearch.NationMenu)]
+        [InlineData(StockUiSearch.RaceMenu)]
+        [InlineData(StockUiSearch.LevelMenu)]
+        [InlineData(StockUiSearch.RankMenu)]
+        [InlineData(StockUiSearch.CommentTypeMenu)]
+        [InlineData(StockUiSearch.PartyCommentMenu)]
+        [InlineData(StockUiSearch.ItemCommentMenu)]
+        [InlineData(StockUiSearch.LinkshellCommentMenu)]
+        [InlineData(StockUiSearch.CommentWindow)]
+        public void TitleOf_EverySearchWindowIsSearch(string menu) => Assert.Equal("Search", StockUiSearch.TitleOf(menu));
 
         [Fact]
         public async Task EditComment_OpensWithTheLastCommentUnderAnyType()
