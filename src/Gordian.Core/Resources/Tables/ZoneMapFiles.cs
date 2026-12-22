@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
@@ -119,8 +120,8 @@ namespace Gordian.Core.Resources.Tables
         /// The maps whose image is a placeholder rather than a map: the parchment stamped "Dummy Map" over a stand-in floor
         /// (one image, shipped 30 times) and the blank "NO MAP" parchment (two images), found by their pixels; all but one place the 0x31 quad at (0, 0)
         /// (read 2026-10-31, round 2 of #168: Castle Zvahl Keep's home point opened on its "Dummy Map" map 0, image-33).
-        /// A zone that also has real maps leaves these out (<see cref="MapsOf"/>); a zone with nothing else keeps them, as
-        /// the battlefields' "NO MAP" is all retail has to show there.
+        /// A zone that also has real maps leaves these out (<see cref="MapsOf"/>); a zone with nothing else keeps them,
+        /// though retail's Map window doesn't open on them and says "There is no map for this area." there (#1553).
         /// </summary>
         private static readonly HashSet<(int Zone, int Map)> Placeholders = new()
         {
@@ -202,8 +203,8 @@ namespace Gordian.Core.Resources.Tables
 
         /// <summary>
         /// The map to show for a zone's floor <paramref name="collisionFloor"/> (<see cref="CollisionTriangle.MapFloor"/>, #481):
-        /// that map when the zone has it, else the zone's first map (a single-map zone's floors name none), or -1 for a
-        /// zone without maps.
+        /// that map when the zone has it, else the zone's first map (most single-map zones' floors name none;
+        /// <see cref="HasSquares"/> has the exceptions), or -1 for a zone without maps.
         /// </summary>
         public static int FloorOf(int zoneId, int collisionFloor) => Resolve(zoneId, collisionFloor);
 
@@ -224,6 +225,21 @@ namespace Gordian.Core.Resources.Tables
         /// </summary>
         public static int FloorOf(int zoneId, ZoneCollisionMesh? collision, Vector3 position) =>
             PointMap(zoneId, MapsOf(zoneId).Count > 1 && collision != null ? collision.MapFloorUnder(position) : 0);
+
+        /// <summary>
+        /// Whether retail has a map for a point on collision floor <paramref name="collisionFloor"/>, for the grid square it
+        /// writes (#1553; local LSB, 2026-12-22). A floor naming a map the zone has no file for has none ("(?-?)" on Northern
+        /// San d'Oria's floor 1 and Ranguemont Pass's 14), though the Map window there still opens on the
+        /// zone's map with the character's marker (<see cref="FloorOf(int, int)"/>). Hall of the Gods' one file, map 0, is its
+        /// floor 1's: retail writes "(H-13)" there and "(?-?)" on its floor 0. No floor of the Hall of Transference has one,
+        /// although its three maps place their images.
+        /// </summary>
+        public static bool HasSquares(int zoneId, int collisionFloor)
+        {
+            if (zoneId == 14) return false;
+            if (zoneId == 251) return collisionFloor == 1;
+            return collisionFloor == 0 ? PointMap(zoneId, 0) >= 0 : MapsOf(zoneId).Contains((byte)collisionFloor);
+        }
 
         /// <summary>The first texture section of a map DAT.</summary>
         public static DecodedTexture? Decode(byte[] dat, string source)
