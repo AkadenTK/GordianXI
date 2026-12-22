@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System;
 using System.Linq;
 using System.Numerics;
+using Gordian.Core.Network.Packets;
+using Gordian.Core.Resources;
 using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
+using Gordian.Core.World.Collision;
 using Gordian.Engine.Ui;
 using Xunit;
 
@@ -171,8 +174,11 @@ namespace Gordian.Engine.Tests.Ui
         [InlineData(320f, 150f, "J-5")]
         [InlineData(495.9f, 495.9f, "O-15")]
         [InlineData(10f, 100f, null)]
-        [InlineData(100f, 500f, null)]
-        public void GridLabel_IsFifteenSquaresOf32(float u, float v, string? expected) =>
+        [InlineData(585f, 357f, "R-11")] // off the grid retail counts on: Bastok Markets (#1553)
+        [InlineData(135f, 597f, "D-19")] // Port Bastok
+        [InlineData(881f, 597f, "\\-19")] // Port Jeuno
+        [InlineData(100f, 10f, null)]
+        public void GridLabel_IsSquaresOf32(float u, float v, string? expected) =>
             Assert.Equal(expected, StockUiCompass.GridLabel(u, v));
 
         [Fact]
@@ -190,10 +196,71 @@ namespace Gordian.Engine.Tests.Ui
             // #481: the square comes from the map of the character's floor alone. Castle Zvahl Keep's floor 4 is calibrated
             // (0.4 px per yalm, corner (-448, -256)): its home point (-554, 66) is map pixel (226, 230), G-7.
             Assert.Equal("G-7", StockUiCompass.MapSquare(162, 4, -554, 66, (_, _) => new ZoneMapOrigin(-448, -256)));
-            // Carpenters' Landing's third map is not calibrated, so a character on it has no square.
-            Assert.Null(StockUiCompass.MapSquare(2, 2, 0, 0, (_, _) => new ZoneMapOrigin(-272, -216)));
-            // No map: a zone without maps.
-            Assert.Null(StockUiCompass.MapSquare(0, -1, 0, 0, (_, _) => new ZoneMapOrigin(-256, -256)));
+            // Chocobo Circuit's map 7 is not calibrated, so a character on it has no square.
+            Assert.Null(StockUiCompass.MapSquare(70, 7, 0, 0, (_, _) => new ZoneMapOrigin(-256, -272)));
+        }
+
+        /// <summary>Retail's own <c>/echo &lt;pos&gt;</c> at each spot (local LSB, 2026-12-22, #1553).</summary>
+        [Theory]
+        [InlineData(151, -100, -72.753f, -20, "H-7")] // Castle Oztroja's map 4
+        [InlineData(151, -60.15f, -56.64f, 76.56f, "H-6")]
+        [InlineData(151, -139.85f, -56.64f, 76.56f, "G-6")]
+        [InlineData(2, -130.83f, 9.15f, 388, "I-9")]
+        [InlineData(9, -335.41f, 0.67f, 332.76f, "H-7")]
+        [InlineData(251, -1.75f, -0.28f, -221.82f, "H-13")] // Hall of the Gods: 0.8, not 0.2
+        [InlineData(251, -0.75f, -0.2f, 387.33f, "?-?")]
+        [InlineData(231, -177, 0.3f, 148.67f, "?-?")]
+        [InlineData(166, -251.98f, -45.8f, 295.59f, "?-?")]
+        [InlineData(14, -294.02f, -1.33f, 283.32f, "?-?")]
+        [InlineData(242, 0.5f, -25.5f, -2, "?-?")]
+        [InlineData(3, 21.67f, -0.2f, -39.17f, "?-?")] // the Manaclipper
+        [InlineData(6, 406.67f, -45.81f, -470, "?-?")]
+        public void MapSquare_IsRetails(int zone, float x, float y, float z, string expected)
+        {
+            RetailData.SkipIfMissing();
+            using var resources = new ResourceManager(RetailData.GameDirectory!);
+            resources.InitializeFileTable();
+            var world = new WorldState { CurrentZoneId = (ushort)zone, Collision = resources.TryLoadZoneCollision(zone) };
+            Assert.Equal(expected, StockUiCompass.MapSquare(world, new Vector3(x, y, z), (id, map) =>
+                ZoneMapFiles.PathOf(id, map) is { } path && resources.LoadDatBytes(path) is { } dat ? ZoneMapProjection.ReadOrigin(dat) : null));
+        }
+
+        [Fact]
+        public void MapSquare_IsQuestionMarksWithoutAPlacedMap()
+        {
+            // #1553, retail on local LSB 2026-12-22: "(?-?)" in a zone without map files, on Pso'Xja's floor that names no map,
+            // and where the map's quad sits at (0, 0) (Heavens Tower's "Dummy Map", the Manaclipper's route chart).
+            Assert.Equal("?-?", StockUiCompass.MapSquare(0, -1, 0, 0, (_, _) => new ZoneMapOrigin(-256, -256)));
+            Assert.Equal("?-?", StockUiCompass.MapSquare(242, 0, 0.5f, -2, (_, _) => new ZoneMapOrigin(0, 0)));
+            Assert.Equal("?-?", StockUiCompass.MapSquare(3, 0, 21.67f, -39.17f, (_, _) => new ZoneMapOrigin(0, 0)));
+            Assert.Equal("22:39 (?-?)", StockUiCompass.LineText(22, 39, StockUiCompass.NoMapSquare));
+        }
+
+        [Fact]
+        public void MapSquare_OfTheWorld_WaitsForTheFloor_AndIsNoneInAMogHouse()
+        {
+            static ZoneCollisionMesh Floor(int map) => new(new List<CollisionTriangle>
+            {
+                new(new(-200, -72.5f, -100), new(100, -72.5f, -100), new(-200, -72.5f, 200), -Vector3.UnitY, false, CollisionTerrain.Stone, false, MapFloor: map),
+            });
+            static ZoneMapOrigin? OriginOf(int zone, int map) => zone == 151 && map == 4 ? new ZoneMapOrigin(-288, -208) : new ZoneMapOrigin(-256, -256);
+            var at = new Vector3(-100, -72.753f, -20);
+            var world = new WorldState { CurrentZoneId = 151 };
+            // Castle Oztroja has several maps: no square, not "?-?", until the collision says which floor this is.
+            Assert.Null(StockUiCompass.MapSquare(world, at, OriginOf));
+            world.Collision = Floor(4);
+            Assert.Equal("H-7", StockUiCompass.MapSquare(world, at, OriginOf));
+
+            // A floor naming a map the zone has no file for: no map.
+            world.Collision = Floor(9);
+            Assert.Equal("?-?", StockUiCompass.MapSquare(world, at, OriginOf));
+
+            // A Mog House room keeps the city's zone id and shows the time alone (#1492).
+            var room = new WorldState { CurrentZoneId = 234, Collision = Floor(0) };
+            Assert.NotNull(StockUiCompass.MapSquare(room, Vector3.Zero, OriginOf));
+            room.UpdateZoneLoginInfo(default(ZoneLoginInfo) with { LoginState = SaveLoginState.MyRoom, MyroomMapNumber = 0x121 });
+            Assert.NotEqual(0, room.MogHouseRoom);
+            Assert.Null(StockUiCompass.MapSquare(room, Vector3.Zero, OriginOf));
         }
 
         [Fact]

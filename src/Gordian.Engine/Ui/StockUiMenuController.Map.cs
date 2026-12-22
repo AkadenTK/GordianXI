@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Gordian.Engine.Events;
 using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
 
@@ -182,16 +183,17 @@ namespace Gordian.Engine.Ui
         /// <summary>The open Map window, if any.</summary>
         public StockUiOpenMenu? MapWindow => _open.LastOrDefault(m => m.IsMapWindow);
 
-        /// <summary>Opens the Map window over the main menu on the zone's first map; a notice when the zone has none. Call under the lock.</summary>
+        /// <summary>Opens the Map window over the main menu on the zone's first map; the no-map line when the zone has none. Call under the lock.</summary>
         private StockUiOpenMenu? OpenMap(StockUiOpenMenu from)
         {
             var library = _library;
             int zone = CurrentZone?.Invoke() ?? 0;
             var maps = ZoneMapFiles.MapsOf(zone);
             if (library == null || !library.TryGetMenu(StockUiMap.MenuName, out var definition)) return null;
-            if (maps.Count == 0)
+            if (maps.Count == 0 || ZoneMapFiles.IsPlaceholder(zone, maps[0]))
             {
-                NoticePosted?.Invoke("Map: there is no map of this area.");
+                // A zone with nothing but a "Dummy Map" too: retail in Heavens Tower (local LSB, 2026-12-22, #1553).
+                ErrorPosted?.Invoke(EventMapFocus.NoMapText);
                 return null;
             }
             var menu = new StockUiOpenMenu(definition, from, Array.Empty<string>(), null) { MapZone = zone, MapNumbers = maps };

@@ -151,15 +151,18 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(0.75f, map.MapCenterY);
         }
 
-        [Fact]
-        public void Map_InAZoneWithoutMaps_PostsANotice()
+        [Theory]
+        [InlineData(0)] // no map files
+        [InlineData(242)] // Heavens Tower: only a "Dummy Map" (retail on local LSB, 2026-12-22, #1553)
+        public void Map_InAZoneWithoutMaps_SaysSo(int zone)
         {
-            var notices = new List<string>();
-            var menus = Controller(0, notices);
+            var errors = new List<string>();
+            var menus = Controller(zone, new List<string>());
+            menus.ErrorPosted += errors.Add;
             Assert.True(menus.OpenMainMenu());
             menus.Activate();
             Assert.Null(menus.MapWindow);
-            Assert.Equal("Map: there is no map of this area.", Assert.Single(notices));
+            Assert.Equal("There is no map for this area.", Assert.Single(errors));
         }
     }
 }

@@ -725,7 +725,7 @@ namespace Gordian.App.Graphics
                     if (StockUiCompass.DotOffset(offset.X, offset.Z, CameraBearing) is { } at)
                         _compassDots.Add(new StockUiCompassDot(at, kind));
                 }
-                grid = CompassGrid(world, me.Position);
+                grid = StockUiCompass.MapSquare(world, me.Position, ZoneMapOrigin);
             }
             var now = DateTime.UtcNow;
             var (hour, minute) = StockUiCompass.TimeOfDay(world.Clock, now);
@@ -734,16 +734,11 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// The map grid square of the character's position on the floor it stands on (<see cref="StockUiCompass.MapSquare"/>,
-        /// <see cref="StockUiMap.FloorOf"/>, #481). Also the <c>&lt;pos&gt;</c> placeholder's, from the chat's thread (#387).
-        /// None in a Mog House room, where the zone id stays the city's: retail's clock shows the time alone there (#1492).
+        /// The character's map grid square (<see cref="StockUiCompass.MapSquare(WorldState, Vector3, Func{int, int, Gordian.Core.Resources.Tables.ZoneMapOrigin?})"/>),
+        /// or null: the <c>&lt;pos&gt;</c> placeholder's, from the chat's thread (#387), and the Map window's.
         /// </summary>
-        private string? CompassGrid(WorldState world, Vector3 position) => world.MogHouseRoom != 0 ? null :
-            StockUiCompass.MapSquare(world.CurrentZoneId, StockUiMap.FloorOf(world, position), position.X, position.Z, ZoneMapOrigin);
-
-        /// <summary>The character's map grid square, or null (the <c>&lt;pos&gt;</c> placeholder, #387).</summary>
         private string? CharacterGrid(CharacterSession session) =>
-            session.World.TryGetByServerId(session.LocalPlayer.ServerId, out var me) && me != null ? CompassGrid(session.World, me.Position) : null;
+            session.World.TryGetByServerId(session.LocalPlayer.ServerId, out var me) && me != null ? StockUiCompass.MapSquare(session.World, me.Position, ZoneMapOrigin) : null;
 
         /// <summary>
         /// The character's world x / z and heading (wire radians, as drawn) when it stands in <paramref name="zone"/> on map

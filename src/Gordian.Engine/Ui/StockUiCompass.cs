@@ -269,32 +269,61 @@ namespace Gordian.Engine.Ui
             _ => (32, 16), // Darksday: dark
         };
 
-        /// <summary>The map's grid: 15 squares a side, A-O across and 1-15 down, 32 map pixels each from 16 in.</summary>
-        public const int GridSquares = 15, GridMargin = 16, GridSquare = 32;
+        /// <summary>The map's grid: 32 map pixel squares from 16 in (15 a side, A-O across and 1-15 down).</summary>
+        public const int GridMargin = 16, GridSquare = 32;
 
         /// <summary>
-        /// The grid square ("J-5") of a map pixel (0-512 across and down the 512 x 512 zone map image), or null off the
-        /// grid. The map pixel comes from <c>ZoneMapProjection.ToMap</c>. <b>Provisional:</b> the grid's place on the image
-        /// (16 px in, 32 px squares) is fitted to the one capture (Lower Jeuno (31.4, 70.2) reads J-5).
+        /// The grid square ("J-5") of a map pixel (across and down the 512 x 512 zone map image; from
+        /// <c>ZoneMapProjection.ToMap</c>). Right of and below the 15 x 15 grid retail counts on, letters and then the characters
+        /// after Z: "(R-11)" in Bastok Markets, "(D-19)" in Port Bastok, "(\-19)" in Port Jeuno (local LSB, 2026-12-22, #1553).
+        /// Null left of or above the grid, where retail was not seen. <b>Provisional:</b> the grid's place on the image (16 px in,
+        /// 32 px squares); 148 retail squares agree with it to about a pixel (#1553).
         /// </summary>
         public static string? GridLabel(float u, float v)
         {
             int column = (int)MathF.Floor((u - GridMargin) / GridSquare), row = (int)MathF.Floor((v - GridMargin) / GridSquare);
-            if (column < 0 || column >= GridSquares || row < 0 || row >= GridSquares) return null;
+            if (column < 0 || row < 0) return null;
             return $"{(char)('A' + column)}-{row + 1}";
         }
 
         /// <summary>
+        /// The square retail writes where there is no map to read one from (#1553): "(?-?)" on the clock line and for
+        /// <c>&lt;pos&gt;</c>. Retail on local LSB, 2026-12-22.
+        /// </summary>
+        public const string NoMapSquare = "?-?";
+
+        /// <summary>
         /// The grid square of world point (<paramref name="x"/>, <paramref name="z"/>) on map <paramref name="map"/> of a zone
         /// (the floor the point is on, <see cref="StockUiMap.FloorOf"/>, #481), from where its image sits
-        /// (<paramref name="originOf"/>); null when the map is not calibrated (<see cref="ZoneMapProjection.ScaleOf"/>) or
-        /// the point is off its grid.
+        /// (<paramref name="originOf"/>). <see cref="NoMapSquare"/> when there is no map (-1) or its image is not placed in the
+        /// world: a quad at (0, 0), which only the "Dummy Map" / "NO MAP" placeholders and the ships' route charts have. Null
+        /// when the map is not calibrated (<see cref="ZoneMapProjection.ScaleOf"/>) or the point is off its grid.
         /// </summary>
         public static string? MapSquare(int zone, int map, float x, float z, Func<int, int, ZoneMapOrigin?> originOf)
         {
-            if (map < 0 || ZoneMapProjection.ScaleOf(zone, map) is not float scale || originOf(zone, map) is not { } origin) return null;
+            if (map < 0) return NoMapSquare;
+            if (originOf(zone, map) is not { } origin) return null;
+            if (origin == default) return NoMapSquare;
+            if (ZoneMapProjection.ScaleOf(zone, map) is not float scale) return null;
             var (u, v) = ZoneMapProjection.ToMap(origin, scale, x, z);
             return GridLabel(u, v);
+        }
+
+        /// <summary>
+        /// The grid square of <paramref name="position"/> in the zone <paramref name="world"/> is in, on the floor it stands on:
+        /// <see cref="NoMapSquare"/> on a floor without a map (<see cref="ZoneMapFiles.HasSquares"/>); null in a Mog House room,
+        /// where the zone id stays the city's and retail's clock shows the time alone (#1492), and until the zone's collision,
+        /// which tells the floor, is loaded.
+        /// </summary>
+        public static string? MapSquare(WorldState world, Vector3 position, Func<int, int, ZoneMapOrigin?> originOf)
+        {
+            int zone = world.CurrentZoneId;
+            if (world.MogHouseRoom != 0) return null;
+            if (ZoneMapFiles.MapsOf(zone).Count == 0) return NoMapSquare;
+            if (world.ZoneCollision is not { } collision) return null;
+            int floor = collision.MapFloorUnder(position);
+            if (!ZoneMapFiles.HasSquares(zone, floor)) return NoMapSquare;
+            return MapSquare(zone, ZoneMapFiles.PointMap(zone, floor), position.X, position.Z, originOf);
         }
 
         /// <summary>The text after the orb: the time and, when the grid square is known, the square in brackets.</summary>
