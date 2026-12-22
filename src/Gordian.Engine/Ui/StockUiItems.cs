@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Gordian.Core.Network;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
@@ -792,11 +793,8 @@ namespace Gordian.Engine.Ui
         public static (string Name, string Target) SplitName(string args, bool nameIsRest = false)
         {
             string trimmed = args.Trim();
-            if (trimmed.StartsWith('"'))
-            {
-                int close = trimmed.IndexOf('"', 1);
-                return close > 0 ? (trimmed[1..close].Trim(), trimmed[(close + 1)..].Trim()) : (trimmed.Trim('"').Trim(), string.Empty);
-            }
+            if (ChatCommandRouter.TryReadQuoted(trimmed, out string quoted, out string rest)) return (quoted.Trim(), rest);
+            if (trimmed.StartsWith('"')) return (trimmed.Trim('"').Trim(), string.Empty);
             if (nameIsRest) return (trimmed, string.Empty);
             // Unquoted: the name may hold spaces, so the target is the last word when it is a <...> token.
             int lastSpace = trimmed.LastIndexOf(' ');

@@ -243,7 +243,9 @@ namespace Gordian.Engine.Ui
             OpenCategories(null);
         }
 
-        private static bool IsWordStart(string text, int start) => start == 0 || char.IsWhiteSpace(text[start - 1]) || text[start - 1] == '"';
+        // After a space or an opening quote. A single quote opens a name only at a word's start (#1493), not in "Hunter's".
+        private static bool IsWordStart(string text, int start) => start == 0 || char.IsWhiteSpace(text[start - 1]) || text[start - 1] == '"'
+            || (text[start - 1] == '\'' && (start == 1 || char.IsWhiteSpace(text[start - 2])));
 
         // The last word before the caret, not reaching back into a chosen phrase.
         private int LastWordStart(string text)

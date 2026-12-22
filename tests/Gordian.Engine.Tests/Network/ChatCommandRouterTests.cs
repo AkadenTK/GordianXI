@@ -154,6 +154,22 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(string.Empty, result.Message); // retail prints nothing (#1064)
         }
 
+        /// <summary>Retail sends and prints nothing for <c>/y</c>; only <c>/yell</c> yells (#1438).</summary>
+        [Fact]
+        public void Parse_YellHasNoShortForm()
+        {
+            Assert.Equal(ChatCommandResultKind.Unrecognized, ChatCommandRouter.Parse("/y hi", ChatSendKind.Say, _world).Kind);
+            var yell = ChatCommandRouter.Parse("/yell hi", ChatSendKind.Say, _world);
+            Assert.Equal((ChatCommandResultKind.SendChat, ChatSendKind.Yell, "hi"), (yell.Kind, yell.SpeechKind, yell.Message));
+        }
+
+        [Theory]
+        [InlineData("/recast Cure IV")]
+        [InlineData("/recast \"Cure IV\"")]
+        [InlineData("/recast 'Cure IV'")] // retail takes single quotes too (#1493)
+        public void Parse_Recast_TakesTheNameOutOfItsQuotes(string line)
+            => Assert.Equal("Cure IV", ChatCommandRouter.Parse(line).Message);
+
         /// <summary>
         /// How retail takes a missing or wrong argument (retail on local LSB, 2026-12-11, #1064 and #1062): its command error,
         /// nothing at all, or the command with the extra word ignored.

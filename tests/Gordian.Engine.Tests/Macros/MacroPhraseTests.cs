@@ -191,6 +191,17 @@ namespace Gordian.Engine.Tests.Macros
             Assert.Equal(["/ma Stone <t>", "/ma \"Cure II\" <me>", "/echo plain"], plain);
         }
 
+        /// <summary>A phrase the player already quoted, in either kind of quote, gets no second pair (#1493).</summary>
+        [Theory]
+        [InlineData("/mount \"", "\"")]
+        [InlineData("/mount '", "'")]
+        public void ActionPhrase_AlreadyQuoted_KeepsItsQuotes(string before, string after)
+        {
+            var chat = new StockUiChat();
+            chat.Input.Catalog = Catalog("Red Raptor");
+            Assert.Equal(before + "Red Raptor" + after, chat.NamePhrases(Line(before, "Red Raptor", after), out _));
+        }
+
         [Fact]
         public async Task ActionPhrase_TheDictionaryDoesNotNameIsRefused()
         {
@@ -237,6 +248,22 @@ namespace Gordian.Engine.Tests.Macros
             field.HandleKey(GordianKey.Enter, InputModifiers.None);
             Assert.False(field.IsOpen);
             Assert.Equal([Key(), Key(1)], committed!.Phrases.Select(p => p.Key));
+        }
+
+        /// <summary>Tab completes a name after an opening quote of either kind and leaves the quote on the line (#1493).</summary>
+        [Theory]
+        [InlineData("/mount \"Red R", "/mount \"Red Raptor")]
+        [InlineData("/mount 'Red R", "/mount 'Red Raptor")]
+        [InlineData("'Red R", "'Red Raptor")]
+        [InlineData("Hunter'Red R", "Hunter'Red Refresh")] // not an opening quote: only the last word, R, is completed
+        public void Tab_AfterAnOpeningQuote_KeepsTheQuote(string typed, string expected)
+        {
+            var field = new StockUiTextField();
+            field.OpenRich(new ChatText(string.Empty), MacroLibrary.MaxLineLength, MacroLibrary.PhraseLength,
+                Catalog(expected.EndsWith("Refresh", StringComparison.Ordinal) ? "Refresh" : "Red Raptor"), (_, _) => { });
+            field.InsertText(typed);
+            field.HandleKey(GordianKey.Tab, InputModifiers.None);
+            Assert.Equal(expected, field.Text);
         }
 
         [Fact]
