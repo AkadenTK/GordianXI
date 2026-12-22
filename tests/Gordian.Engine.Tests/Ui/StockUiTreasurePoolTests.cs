@@ -398,6 +398,26 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(notices);
         }
 
+        [Fact]
+        public void APassArrivingWithTheWindowOpen_GreysBothButtons_AndConfirmOnlyBuzzes()
+        {
+            var (menus, _, dispatcher, sent, notices, _) = RealPath(UiResourceLibrary.FromDefinitions(new[] { LootMenu(), LotMenu(), DoneMenu() }));
+            Assert.True(dispatcher.Dispatch(new PacketHeader(0x0D2, 60, 1), TrophyList(0, 4096, 497_000)));
+            var action = OpenActionWindow(menus);
+            Assert.True(dispatcher.Dispatch(new PacketHeader(0x0D3, 60, 1), LsbEntry(0, LocalId, 0x0400, -1, 0, 0)));
+            Assert.True(action.IsGreyed(StockUiTreasurePool.LotButton));
+            Assert.True(action.IsGreyed(StockUiTreasurePool.PassButton));
+
+            var cues = new List<StockUiSoundCue>();
+            menus.SoundCue += cues.Add;
+            action.SelectedButtonId = StockUiTreasurePool.PassButton;
+            new MenuKeyboard(menus).Press(GordianKey.Enter);
+            Assert.Equal(StockUiSoundCue.Unavailable, Assert.Single(cues));
+            Assert.Same(action, menus.Top);
+            Assert.Empty(sent);
+            Assert.Empty(notices);
+        }
+
         /// <summary>
         /// The maintainer's path through the real input: the target command menu on yourself, Treasure, a row, Cast Lot,
         /// by keyboard (Enter / Down) and by gamepad (A / d-pad), on the retail menu DAT; then LandSandBoat's lot reply.

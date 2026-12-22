@@ -147,7 +147,12 @@ namespace Gordian.Engine.Ui
             var library = _library;
             if (list.SelectedTreasureRow is not { } row || library == null || !library.TryGetMenu(StockUiTreasurePool.ActionMenu, out var template)) return;
             var slot = TreasurePool?.GetSlot(row.Slot);
-            if (slot == null || slot.Entry == TreasureEntryKind.Pass) return;
+            if (slot == null) return;
+            if (slot.Entry == TreasureEntryKind.Pass)
+            {
+                GordianLog.Info(LogCategories.Treasure, $"Cast Lot / Pass not opened: slot={row.Slot} item={slot.ItemId} reason=already passed");
+                return;
+            }
             var button = list.SelectedButton;
             var listFrame = list.Menu.Frame;
             var frame = new UiMenuFrame
