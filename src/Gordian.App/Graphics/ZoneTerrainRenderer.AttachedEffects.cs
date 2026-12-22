@@ -70,6 +70,7 @@ namespace Gordian.App.Graphics
         private void RestartDoorEffects()
         {
             _doorEffects?.Reset();
+            World?.StopDoorSounds();
             _mapRoutines?.EndDoors();
             foreach (var emitter in _doorEmitters.All)
             {

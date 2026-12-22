@@ -113,11 +113,12 @@ namespace Gordian.App.Tests.Graphics
                 // Open for the next character too: that world has not been asked for it yet.
                 Assert.Equal(new[] { true }, HumWhileShown(World(open: true)));
                 Assert.Equal(new[] { false }, HumWhileShown(closed));
-                Assert.Equal(new[] { true }, HumWhileShown(open));
+                // Back to the first: what it was asked for before ends, and the open door asks again.
+                Assert.Equal(new[] { false, true }, HumWhileShown(open));
 
                 renderer.LoadZone(null);
                 renderer.LoadZone(zone, textures);
-                Assert.Equal(new[] { true }, HumWhileShown(open));
+                Assert.Equal(new[] { false, true }, HumWhileShown(open));
                 gd.WaitForIdle();
             }
             finally

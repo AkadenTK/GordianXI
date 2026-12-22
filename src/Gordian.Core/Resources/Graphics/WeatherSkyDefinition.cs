@@ -314,7 +314,7 @@ namespace Gordian.Core.Resources.Graphics
         /// A zone emitter whose generator rides an actor (attach types SourceActor, TargetActor, the basis and facing
         /// variants, SourceActorWeapon and ZoneActor 0xA-0xC; #232): it is simulated in that actor's model space and drawn
         /// at the actor, bound by the routine that starts it (the entity a map scheduler or 0x2D names, or the door whose
-        /// routine plays). Unbound, it neither emits nor draws. <see cref="AttachType"/> holds the generator's type.
+        /// routine plays, a ZoneActor one at the door's placement, #1476). Unbound, it neither emits nor draws. <see cref="AttachType"/> holds the generator's type.
         /// </summary>
         public bool IsActorAttached { get; set; }
 

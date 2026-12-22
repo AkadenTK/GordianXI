@@ -48,8 +48,8 @@ namespace Gordian.Engine.Audio
 
         /// <summary>
         /// Whether a routine started in <paramref name="routineDirectory"/> reaches this generator by name: it sits in that
-        /// directory, one of its parents, or (a door's routines) its <c>door</c> sub-directory, as
-        /// <see cref="Gordian.Core.Resources.Graphics.ZoneRoutineLibrary.TryResolveRoutine"/> resolves.
+        /// directory, one of its parents, or (a door's routines) its <c>door</c> sub-directory.
+        /// Routines are looked for further afield (<see cref="Gordian.Core.Resources.Graphics.ZoneRoutineLibrary.TryResolveRoutine"/>, #1476).
         /// </summary>
         public bool IsReachedFrom(string routineDirectory)
         {

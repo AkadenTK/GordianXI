@@ -371,6 +371,23 @@ namespace Gordian.Core.World
         }
 
         /// <summary>
+        /// Asks for a stop of every sound a door started and has not stopped: the doors are about to start over, and ask
+        /// again for what still sounds. <c>intc</c> need not stop what <c>open</c> started (doors in Pso'Xja and Oldton
+        /// Movalpolos, #1476).
+        /// </summary>
+        public void StopDoorSounds()
+        {
+            lock (_syncRoot)
+            {
+                foreach (var request in _lastZoneSounds.ToArray())
+                {
+                    if (!request.Stop && _byServerId.TryGetValue(request.CasterServerId, out var caster) && caster.Type == EntityType.Door)
+                        PostZoneSound(request with { Stop = true });
+                }
+            }
+        }
+
+        /// <summary>
         /// The last request, start or stop, for each generator and pair of actors since the zone was entered, oldest first,
         /// in place of what is queued. The audio side starts from these when it turns to this world or has just loaded the
         /// zone's sounds: a looped one started before then (the hum of an open Promyvion stream) still plays (#1476).

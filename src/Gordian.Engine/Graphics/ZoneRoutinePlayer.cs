@@ -62,7 +62,7 @@ namespace Gordian.Engine.Graphics
 
         private readonly ZoneRoutineLibrary _library;
         private readonly List<Running> _running = new();
-        private bool _refusalLogged;
+        private bool _refusalLogged, _missingLogged;
         private Func<ZoneEmitterTemplate, uint, ZoneParticleEmitter?>? _resolve;
         private Action<ZoneParticleEmitter, ZoneRoutineActors>? _bind;
 
@@ -270,7 +270,12 @@ namespace Gordian.Engine.Graphics
                     break;
                 case SceneCommandKind.StartRoutine:
                 case SceneCommandKind.LoopRoutine:
-                    if (_library.TryResolveRoutine(run.Directory, command.Reference, out string dir, out var routine) && HasRoom(dir, command.Reference))
+                    if (!_library.TryResolveRoutine(run.Directory, command.Reference, out string dir, out var routine))
+                    {
+                        if (!_missingLogged) GordianLog.Warn(LogCategories.Graphics, $"Zone routine not found: routine={command.Reference}, directory={run.Directory}. Further ones are not logged.");
+                        _missingLogged = true;
+                    }
+                    else if (HasRoom(dir, command.Reference))
                     {
                         Add(dir, routine, command.Kind == SceneCommandKind.LoopRoutine && routine.TotalFrames > 0, run.Actors, run.Door);
                     }

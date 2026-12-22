@@ -1399,6 +1399,7 @@ namespace Gordian.Core.Resources
             // Phase 2: World Placement Instancing via Section 0x1C (ZoneDef)
             int placedCount = 0;
             var generatorBoundGroups = new Dictionary<string, List<MeshGroup>>(StringComparer.Ordinal);
+            var lightSlots = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             if (zoneDefHeader.HasValue && !table1.IsEmpty)
             {
                 var zdHeader = zoneDefHeader.Value;
@@ -1407,15 +1408,17 @@ namespace Gordian.Core.Resources
                 var placements = ZoneDefDecoder.ParseZonePlacements(zdPayload, nodeCount);
                 zone.Placements.AddRange(placements);
                 zone.PointLightIds.AddRange(ZoneDefDecoder.ParsePointLightTable(zdPayload));
+                for (int slot = 0; slot < zone.PointLightIds.Count; slot++)
+                {
+                    if (zone.PointLightIds[slot].Length > 0) lightSlots.TryAdd(zone.PointLightIds[slot], slot);
+                }
                 zone.Collision = ZoneCollisionDecoder.Decode(zdPayload);
                 zone.CullingTables = ZoneCullingTables.Parse(zdPayload);
                 var doorLeafCounts = new Dictionary<string, int>(StringComparer.Ordinal);
                 var drivenLights = new HashSet<int>();
                 foreach (var (genId, _, _, gen) in generatorPlacements)
                 {
-                    if (!gen.IsDrivenPointLight) continue;
-                    int slot = zone.PointLightIds.FindIndex(id => string.Equals(id, genId, StringComparison.OrdinalIgnoreCase));
-                    if (slot >= 0) drivenLights.Add(slot);
+                    if (gen.IsDrivenPointLight && lightSlots.TryGetValue(genId, out int slot)) drivenLights.Add(slot);
                 }
 
                 for (int p = 0; p < placements.Count; p++)
@@ -1695,11 +1698,6 @@ namespace Gordian.Core.Resources
             // Point lights: a generator linked to a point light (0x47) lights only the placements that reference its slot
             // in the ZoneDef light table, which it finds by its own FourCC; one missing from the table is never created.
             // Binding referenced from xi-tools (docs/zone/format.md "Light table", src/xi/zone/xi_zonedef.py).
-            var lightSlots = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            for (int slot = 0; slot < zone.PointLightIds.Count; slot++)
-            {
-                if (zone.PointLightIds[slot].Length > 0) lightSlots.TryAdd(zone.PointLightIds[slot], slot);
-            }
             foreach (var (genId, genWeather, parentDir, gen) in generatorPlacements)
             {
                 var setup = gen.Setup;

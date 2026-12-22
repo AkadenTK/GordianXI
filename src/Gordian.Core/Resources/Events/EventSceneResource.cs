@@ -274,9 +274,9 @@ namespace Gordian.Core.Resources.Events
         /// <para>
         /// Read from the retail zone DATs (#1476, 2026-12-22; 1,185 uses of 0x6F / 0x70 in zones 0-299): Promyvion's stream
         /// doors light <c>a005</c> with <c>ws08</c> (0x02, 0x70 to 1 over 5 frames, 0x6F to 1 over 40), start it lit with
-        /// <c>st08</c> (over 0) and put it out with <c>wk08</c>, which is only this command (to 0 over 200). Of the 294 lights
-        /// the two ops name, 286 start dark (init 0x58 multiplier arguments of -1), where all but 12 of the other 15,501
-        /// start as authored. The 50 of them only 0x6F names start with the brightness at 0 and the range whole, which tells
+        /// <c>st08</c> (over 0) and put it out with <c>wk08</c>, which is only this command (to 0 over 200). Of the 296 lights
+        /// the two ops name, 288 start dark (init 0x58 multiplier arguments of -1), where all but 10 of the other 15,499
+        /// start as authored. Of the 53 only 0x6F names, 51 start with the brightness at 0 and the range whole, which tells
         /// the two apart; xi-tools names 0x70 <c>LightDrive</c> and no more.
         /// </para>
         /// </summary>
@@ -557,7 +557,7 @@ namespace Gordian.Core.Resources.Events
             _ => null,
         };
 
-        /// <summary>Whether the routine runs generators or other routines (see <see cref="SceneCommand.IsEffect"/>).</summary>
+        /// <summary>Whether the routine runs generators or other routines, or moves a point light (see <see cref="SceneCommand.IsEffect"/>).</summary>
         public bool HasEffects
         {
             get

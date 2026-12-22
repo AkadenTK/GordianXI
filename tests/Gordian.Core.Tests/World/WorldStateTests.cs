@@ -594,6 +594,26 @@ namespace Gordian.Core.Tests.World
         }
 
         [Fact]
+        public void StopDoorSounds_StopsOnlyWhatADoorStillSounds()
+        {
+            var world = new WorldState { CurrentZoneId = 11 };
+            world.UpsertEntity(new WorldEntity(8, 8, EntityType.Door));
+            world.UpsertEntity(new WorldEntity(9, 9, EntityType.Npc));
+            var hum = new ZoneSoundRequest("z/door/_0b0", "se02", 8, 8);
+            world.PostZoneSound(hum);
+            world.PostZoneSound(hum with { Generator = "se03" });
+            world.PostZoneSound(hum with { Generator = "se03", Stop = true });
+            world.PostZoneSound(new ZoneSoundRequest("z/effe", "se04", 9, 9));
+            world.TakeZoneSounds(11, new List<ZoneSoundRequest>());
+
+            world.StopDoorSounds();
+            var asked = new List<ZoneSoundRequest>();
+            world.TakeZoneSounds(11, asked);
+            var stop = Assert.Single(asked);
+            Assert.Equal(("se02", true), (stop.Generator, stop.Stop));
+        }
+
+        [Fact]
         public void WorldEntity_Stationary_DoesNotOverwriteWireDirection()
         {
             var entity = new WorldEntity(0x102, 51, EntityType.Npc)

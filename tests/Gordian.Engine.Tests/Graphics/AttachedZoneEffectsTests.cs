@@ -383,6 +383,38 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.Equal("kem", Assert.Single(Routine("on", 1, Cmd(0x02, 0, "kem ")).Commands, c => c.Kind == SceneCommandKind.SpawnGenerator).Reference);
         }
 
+        /// <summary>Castle Oztroja's torch light <c>dr1f</c> auto-runs and is only faded, never started: it comes up, as on retail (#1533).</summary>
+        [Fact]
+        public void AutoRunningLight_ThatIsOnlyFaded_ComesUp()
+        {
+            byte[] fade = new byte[20];
+            EffectRoutineBuilder.Command(0x6F, 0, 40, "dr1f").AsSpan(0, 12).CopyTo(fade);
+            fade[1] = 5;
+            System.Buffers.Binary.BinaryPrimitives.WriteSingleLittleEndian(fade.AsSpan(16), 1f);
+            var library = new ZoneRoutineLibrary();
+            library.AddRoutine("z/a", Routine("splc", 40, fade));
+            var light = Generator("dr1f", 0);
+            light.Definition.AutoRun = true;
+            light.Definition.Setup!.LinkedDataType = ParticleLinkedDataType.PointLight;
+            light.Definition.Initializers.Add(new ParticleOpcode(0x58, 0, new[] { 16f, 20f, 0f, -1f }.Select(BitConverter.SingleToUInt32Bits).ToArray()));
+            library.AddGenerator("z/a", "dr1f", light);
+            var emitter = new ZoneParticleEmitter(light);
+            var player = new ZoneRoutinePlayer(library);
+            void Run()
+            {
+                for (int i = 0; i < 60; i++)
+                {
+                    player.Update(1f, _ => emitter);
+                    emitter.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
+                }
+            }
+            Run();
+            Assert.Equal(0f, Assert.Single(emitter.Particles).LightThetaMultiplier);
+            player.Play("splc");
+            Run();
+            Assert.Equal(1f, Assert.Single(emitter.Particles).LightThetaMultiplier);
+        }
+
         [Theory]
         [InlineData(-1f, 0f, ParticleLinkedDataType.PointLight, true)]
         [InlineData(0f, -1f, ParticleLinkedDataType.PointLight, true)]
@@ -397,8 +429,11 @@ namespace Gordian.Engine.Tests.Graphics
         }
 
         /// <summary>Ops 0x6F and 0x70: Promyvion's <c>ws08</c> brings a light up from dark, <c>wk08</c> puts it out, and it lights again.</summary>
-        [Fact]
-        public void LightFade_BringsTheLightUp_AndPutsItOut()
+        [Theory]
+        [InlineData(false, 0)]
+        [InlineData(true, 0)] // Promyvion-Mea's and -Vahzl's: there with the zone, dark, and retail leaves it so
+        [InlineData(true, 20)] // Bibiki Bay's lamps: as those, renewed every 20 frames
+        public void LightFade_BringsTheLightUp_AndPutsItOut(bool autoRun, int life)
         {
             byte[] Fade(ushort frames, float target, byte op = 0x6F)
             {
@@ -416,6 +451,10 @@ namespace Gordian.Engine.Tests.Graphics
             light.Definition.Setup!.LinkedDataType = ParticleLinkedDataType.PointLight;
             // Range 16, brightness 20, both multipliers dark (-1) until a routine brings them up.
             light.Definition.Initializers.Add(new ParticleOpcode(0x58, 0, new[] { 16f, 20f, -1f, -1f }.Select(BitConverter.SingleToUInt32Bits).ToArray()));
+            light.Definition.AutoRun = autoRun;
+            light.Definition.ContinuousSingleton = life > 0;
+            light.Definition.Setup.MaxLifeSpan = (ushort)life;
+            if (life > 0) light.Definition.FramesPerEmission = 1;
             library.AddGenerator("z/a", "f001", light);
             var emitter = new ZoneParticleEmitter(light);
             var player = new ZoneRoutinePlayer(library);
@@ -427,11 +466,18 @@ namespace Gordian.Engine.Tests.Graphics
                     emitter.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
                 }
             }
+            Run(60);
+            Assert.Equal(autoRun ? 1 : 0, emitter.Particles.Count);
             for (int pass = 0; pass < 2; pass++)
             {
                 player.Play("ws08");
                 Run(20);
                 var lit = Assert.Single(emitter.Particles);
+                if (autoRun)
+                {
+                    Assert.Equal((0f, 0f), (lit.LightThetaMultiplier, lit.LightRangeMultiplier));
+                    continue;
+                }
                 Assert.Equal(0.5f, lit.LightThetaMultiplier, 2);
                 Assert.Equal(1f, lit.LightRangeMultiplier);
                 Run(30);

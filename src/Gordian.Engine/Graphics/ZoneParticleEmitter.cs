@@ -476,10 +476,18 @@ namespace Gordian.Engine.Graphics
 
         private LightDrive _lightPower;
         private LightDrive _lightReach;
+        /// <summary>
+        /// Whether a routine started this auto-running light: no routine moves it after that. Retail leaves such lights dark:
+        /// the arch of an open stream in Promyvion-Mea and -Vahzl (<c>ma01</c>, <c>vd13</c>) and Bibiki Bay's lamps
+        /// (<c>on01</c>), while it lights Promyvion-Holla's, which do not auto-run, and Castle Oztroja's, which auto-run but
+        /// are only faded (side by side, 2026-12-22, #1476). *Inference* that the start is what tells them apart.
+        /// </summary>
+        private bool _lightKept;
 
         /// <summary>
         /// Moves the point light's brightness multiplier to <paramref name="target"/> over <paramref name="frames"/> from
         /// where it is (op 0x6F, <see cref="SceneCommandKind.LightFade"/>, #1476); it stays there until the next start.
+        /// An auto-running light a routine also starts (0x02) keeps what it was authored with (<see cref="_lightKept"/>).
         /// </summary>
         public void FadeLight(float target, int frames) => _lightPower = new LightDrive(true, _lightPower.Value, target, frames);
 
@@ -488,7 +496,7 @@ namespace Gordian.Engine.Graphics
 
         private void DriveLight(float frames)
         {
-            if (Particles.Count == 0) return;
+            if (Particles.Count == 0 || _lightKept) return;
             if (_lightPower.Active)
             {
                 float value = Advance(ref _lightPower, Particles[0].LightThetaMultiplier, frames);
@@ -553,8 +561,12 @@ namespace Gordian.Engine.Graphics
             _maxEmitTime = duration;
             _emittedSinceArm = 0;
             _framesUntilNextParticle = 0.0f;
+            if (Def.Setup?.LinkedDataType != ParticleLinkedDataType.PointLight) return;
+            // An auto-running light is there since the zone loaded and stays, out of the routines' hands, whether its
+            // particle lasts or is renewed (Bibiki Bay's lamps live 10 or 20 frames).
+            if (Def.AutoRun && !StartsOnTrigger) _lightKept = true;
             // One light per generator: a door opened again would add a second to the one its close only faded out.
-            if (LivesForever && Def.Setup?.LinkedDataType == ParticleLinkedDataType.PointLight) Particles.Clear();
+            else if (LivesForever) Particles.Clear();
         }
 
         // ── initializers ─────────────────────────────────────────────────────────
