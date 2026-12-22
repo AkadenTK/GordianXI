@@ -119,6 +119,15 @@ namespace Gordian.Core.Tests.Network
         }
 
         [Fact]
+        public void BuildRoe_MatchesRetailsPacket()
+        {
+            // "Receive rewards?" answered with Yes on the retail client (local LSB, 2026-12-22, #1525): objective 2; start and remove have the same layout.
+            Assert.Equal(Convert.FromHexString("0E05E00202000000"), ProgressionPacketBuilder.BuildRoeClaim(2, 0x02E0));
+            Assert.Equal(Convert.FromHexString("0C05E00202000000"), ProgressionPacketBuilder.BuildRoeStart(2, 0x02E0));
+            Assert.Equal(Convert.FromHexString("0D05E00202000000"), ProgressionPacketBuilder.BuildRoeRemove(2, 0x02E0));
+        }
+
+        [Fact]
         public void C2S_0x05B_EventEnd_BuildsValidWireFormat()
         {
             byte[] packet = ProgressionPacketBuilder.BuildEventEnd(

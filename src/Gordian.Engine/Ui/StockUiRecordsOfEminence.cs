@@ -62,7 +62,7 @@ namespace Gordian.Engine.Ui
     /// 135 "No objectives are available at this time.",
     /// 115 "Remove objective?", 116 "Your progress will be reset if you cancel this objective. Are you sure?", 129 / 130 "Number
     /// Required" / "Number Completed", 131 "Rewards:", 123 / 124 / 121 " Spa." / " EXP" / "Unity Accolades", 520 "Vana・Bout")
-    /// and XiPackets (C2S 0x10C / 0x10D carry the objective id; C2S 0x117 is sent as Current and Objective List open):
+    /// and XiPackets (C2S 0x10C-0x10E carry the objective id; C2S 0x117 is sent as Current and Objective List open):
     /// <list type="bullet">
     /// <item>Main menu Quests (<c>quest00</c>; retail image-34) shows, under Current and Completed, the heading "Records of
     /// Eminence" over its Current ("11/30" objectives taken) and Objective List, then Vana'Bout, greyed (it is not active in

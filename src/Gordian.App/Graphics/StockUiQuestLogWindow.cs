@@ -116,7 +116,7 @@ namespace Gordian.App.Graphics
         /// </summary>
         private const float RoeBarX = 284, RoeBarY = 19, RoeBarBodyX = 4, RoeBarCountRight = 67, RoeCountX = 187;
 
-        /// <summary>How far (layout px) a row's gauge reaches below its 25 px row, the last row's too.</summary>
+        /// <summary>How far (layout px) a row's gauge reaches below its 25 px row; the rows' clip moves down as much.</summary>
         internal const float RoeGaugeOverhang = 2;
 
         /// <summary>
