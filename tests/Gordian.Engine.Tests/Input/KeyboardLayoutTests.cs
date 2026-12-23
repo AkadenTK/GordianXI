@@ -286,6 +286,39 @@ public class KeyboardLayoutTests
         Assert.Equal("Ctrl+M", KeyboardAssignments.Describe(resolved, reset));
     }
 
+    /// <summary>
+    /// Retail's compact sizes (local LSB, 2026-12-21, #1543): I / K / J / L move the menu pointer while a menu is open and
+    /// turn the camera otherwise; Compact 1 differs from Compact 2 only in having no Q / E camera turn.
+    /// </summary>
+    [Theory]
+    [InlineData(KeyboardMode.Compact1)]
+    [InlineData(KeyboardMode.Compact2)]
+    public void CompactSizes_ShareRetailsKeys_ExceptQAndE(KeyboardMode mode)
+    {
+        var p = KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode);
+        foreach (var (key, menu, camera) in new[]
+        {
+            (GordianKey.I, InputAction.MenuUp, InputAction.CameraPitchUp), (GordianKey.K, InputAction.MenuDown, InputAction.CameraPitchDown),
+            (GordianKey.J, InputAction.MenuLeft, InputAction.CameraYawLeft), (GordianKey.L, InputAction.MenuRight, InputAction.CameraYawRight),
+            (GordianKey.Up, InputAction.MenuUp, InputAction.CameraPitchUp), (GordianKey.Left, InputAction.MenuLeft, InputAction.CameraYawLeft),
+        })
+        {
+            Assert.Equal((key, menu), (key, Action(key, true)));
+            Assert.Equal((key, camera), (key, Action(key, false)));
+        }
+        foreach (var (key, action) in new[]
+        {
+            (GordianKey.R, InputAction.ToggleAutorun), (GordianKey.Z, InputAction.ToggleWalkRun), (GordianKey.H, InputAction.Heal),
+            (GordianKey.OemPeriod, InputAction.CameraZoomIn), (GordianKey.OemComma, InputAction.CameraZoomOut), (GordianKey.PageUp, InputAction.CameraZoomIn),
+            (GordianKey.OemCloseBracket, InputAction.ToggleWindows), (GordianKey.OemOpenBracket, InputAction.Screenshot),
+        })
+            Assert.Equal((key, action), (key, Action(key, false)));
+        Assert.Equal(mode == KeyboardMode.Compact2, p.TryGetAction(new InputChord(GordianKey.Q), false, out _));
+        Assert.Equal(mode == KeyboardMode.Compact2, p.TryGetAction(new InputChord(GordianKey.E), false, out _));
+
+        InputAction? Action(GordianKey key, bool menuOpen) => p.TryGetAction(new InputChord(key), menuOpen, out var action) ? action : null;
+    }
+
     [Fact]
     public void KeyboardResolution_DoesNotReorderExistingControllerCollisions()
     {

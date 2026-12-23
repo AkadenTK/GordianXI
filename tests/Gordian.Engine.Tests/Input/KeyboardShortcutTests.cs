@@ -200,8 +200,8 @@ public class KeyboardShortcutTests
     public void DisplayShortcuts_PreserveVisibilityOwners_UseExistingScreenshotHandler(KeyboardMode mode)
     {
         var (controller, input, service, _) = Harness(mode);
-        var hide = mode == KeyboardMode.Compact2 ? GordianKey.OemCloseBracket : GordianKey.ScrollLock;
-        Assert.True(Enum.TryParse<GordianKey>(mode == KeyboardMode.Compact2 ? "OemOpenBracket" : "PrintScreen", out var shot));
+        var hide = mode != KeyboardMode.Full ? GordianKey.OemCloseBracket : GordianKey.ScrollLock;
+        Assert.True(Enum.TryParse<GordianKey>(mode != KeyboardMode.Full ? "OemOpenBracket" : "PrintScreen", out var shot));
         service.UiVisibility.Hide("addon", StockUiElement.Party);
         service.UiVisibility.Hide(StockUiVisibilityState.UserOwner, StockUiElement.Buffs);
         var before = service.UiVisibility.Hidden;

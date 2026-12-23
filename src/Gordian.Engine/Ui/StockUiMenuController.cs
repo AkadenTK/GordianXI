@@ -245,6 +245,9 @@ namespace Gordian.Engine.Ui
         /// <summary>The config page this menu draws, if it is one (<see cref="StockUiConfigPages"/>).</summary>
         public StockUiConfigPage? ConfigPage { get; }
 
+        /// <summary>Misc. 2: the keys on the Compact 1 diagram's caps, by the caps' button id in <c>keylayou</c> (#1543).</summary>
+        public IReadOnlyDictionary<int, string>? KeyDiagram { get; internal set; }
+
         /// <summary>Whether this is the Chat Filters list (client-drawn rows over invisible hit buttons).</summary>
         public bool IsChatFilterList => ListKind == StockUiListKind.ChatFilters;
 
@@ -460,6 +463,8 @@ namespace Gordian.Engine.Ui
             // stays drawn with the item under it while a sale's fee or "Place ... ?" question is up (retail on local LSB,
             // 2026-12-10, #948).
             if (other.AuctionBidConfirm || other.AuctionSaleConfirm) return false;
+            // Misc. 2 stays drawn while Default's question is up on the log (retail on local LSB, 2026-12-22, #1544).
+            if (IsPrompt && other.ConfigPage != null) return false;
             // A shop list stays drawn under its Buy / Cancel window, which stands where the Buy / Sell window was (#1011).
             if (IsShopConfirm && other.IsShopList) return false;
             // A set's options lie 17 px over the Equipment Sets list's frame, and the list stays drawn beside them (#385, retail
@@ -1543,6 +1548,7 @@ namespace Gordian.Engine.Ui
                 menu.SetGreyed(greyed);
                 menu.SliderFractions = sliders;
                 if (values != null) menu.SideTexts = values;
+                if (page.Menu == StockUiConfigPages.Misc2Page) menu.KeyDiagram = KeyDiagram();
                 if (page.Menu.Equals(StockUiConfigPages.FontColorEditPage, StringComparison.OrdinalIgnoreCase))
                 {
                     // The colour editor shows the row being set in the colour of its sliders (provisional: where retail
@@ -1758,7 +1764,7 @@ namespace Gordian.Engine.Ui
         public bool ProcessInput(InputState input, TimeSpan elapsed)
         {
             if (ProcessGamepadCapture(input, elapsed)) return true;
-            if (ProcessKeyboardCapture(input, elapsed)) return true;
+            if (ProcessKeyboardCapture(input)) return true;
             if (CursorHasInput) return true;
             if (ProcessAuctionPrice(input)) return true; // the Auction House's Price Set (#90)
             if (ProcessMacroField(input)) return true; // a macro title or line being typed (#339)
