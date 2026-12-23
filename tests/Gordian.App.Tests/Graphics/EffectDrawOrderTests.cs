@@ -155,7 +155,7 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(-2.5f, ZoneTerrainRenderer.ParticleCentre(new Vector3(0.5f, 0f, 0f), Matrix4x4.Identity, 5f).X, 3);
 
         /// <summary>
-        /// #1575: a light's glow (updater 0x53) is depth-tested its whole negative z offset nearer the eye, so the beam in front
+        /// #1575: a light's glow (updater 0x53) is depth-tested its negative z offset nearer the eye, to at most a yalm from it, so the beam in front
         /// of a Whitegate lamp does not cut it; other zone particles take none, and an action's only up to a yalm (#581).
         /// </summary>
         [Theory]

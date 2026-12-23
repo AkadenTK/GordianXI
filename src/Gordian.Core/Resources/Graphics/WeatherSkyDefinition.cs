@@ -268,7 +268,7 @@ namespace Gordian.Core.Resources.Graphics
 
         /// <summary>
         /// Set for a light's glow, the size of its source in yalms (<see cref="ParticleGeneratorDefinition.GlowSourceSize"/>,
-        /// Section 3 op 0x53): it is drawn at the share of its source the eye can see, depth-tested its whole negative
+        /// Section 3 op 0x53): it is drawn at the share of its source the eye can see, depth-tested its negative
         /// <see cref="DepthOffset"/> nearer the eye, so the lamp and beams around the light do not cut it.
         /// </summary>
         public float? GlowSourceSize { get; set; }

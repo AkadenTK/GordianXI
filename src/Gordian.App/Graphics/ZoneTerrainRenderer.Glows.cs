@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
 using System.Threading.Tasks;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Engine.Graphics;
@@ -34,6 +35,9 @@ namespace Gordian.App.Graphics
 
         private Task<List<(object Glow, GlowSight Sight)>>? _glowCast;
 
+        /// <summary>Whether a failed cast was logged in this zone.</summary>
+        private bool _glowCastFailed;
+
         /// <summary>Whether a glow's rays must be cast again for this eye and source.</summary>
         internal static bool NeedsGlowCast(in GlowSight last, Vector3 eye, Vector3 source, long now) =>
             Vector3.DistanceSquared(last.Eye, eye) > GlowRecastDistance * GlowRecastDistance
@@ -47,6 +51,11 @@ namespace Gordian.App.Graphics
             if (_glowCast is { IsCompletedSuccessfully: true } done)
             {
                 foreach (var (glow, sight) in done.Result) _glowSights[glow] = sight;
+            }
+            if (_glowCast is { IsFaulted: true } failed && !_glowCastFailed)
+            {
+                _glowCastFailed = true;
+                GordianLog.Warn(LogCategories.Graphics, "Light glows: finding what hides them failed; they keep their last strength. " + failed.Exception.GetBaseException());
             }
             _glowCast = null;
             if (_glowsWanted.Count == 0 || LoadedZone is not { } zone) return;
@@ -76,7 +85,8 @@ namespace Gordian.App.Graphics
             var sets = new List<RayMeshSet> { new(zone.MeshGroups, _sceneryTransform, scenery) };
             foreach (int id in _shownSubAreas)
             {
-                if (_interiors.TryGetValue(id, out var interior) && interior != null) sets.Add(new(interior.RayGroups, _sceneryTransform, scenery));
+                // Drawn whole: the zone's culling tables list its own placements, not an interior's.
+                if (_interiors.TryGetValue(id, out var interior) && interior != null) sets.Add(new(interior.RayGroups, _sceneryTransform));
             }
             foreach (var (platformId, parts) in zone.MovingPlatformGroups)
             {
@@ -110,12 +120,14 @@ namespace Gordian.App.Graphics
                 if (IsInteriorShown(id)) hiddenExteriors.Add(id);
             }
             bool visibility = EnableZoneVisibility;
+            float? ceiling = HideSceneryAbove;
             var tables = EnableCullingTables ? LoadedZone?.CullingTables : null;
             int table = _cullingTable;
             float distance = _globalDrawDistance, multiplier = _drawDistanceMultiplier, lodScale = _lodDistanceScale;
             return group =>
             {
                 if (group.SubAreaLink != 0 && hiddenExteriors.Contains(group.SubAreaLink)) return false;
+                if (group.MinBounds.Y >= ceiling) return false;
                 if (group.Visibility.IsUnplaced) return true;
                 return visibility
                     ? ZoneVisibility.IsVisible(group.Visibility, eye, tables, table, distance, multiplier, lodScale)
@@ -135,6 +147,7 @@ namespace Gordian.App.Graphics
             _glowSights.Clear();
             _glowsWanted.Clear();
             _glowCast = null;
+            _glowCastFailed = false;
         }
     }
 }

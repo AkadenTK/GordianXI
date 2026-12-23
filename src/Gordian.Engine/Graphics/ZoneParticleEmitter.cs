@@ -12,7 +12,7 @@ namespace Gordian.Engine.Graphics
     /// <param name="CameraRawPosition">Camera position in raw DAT space.</param>
     /// <param name="DayFraction">Vana'diel time of day in [0, 1).</param>
     /// <param name="DaylightColor">The strongest of the model sun and moon light colors (daylight-based color).</param>
-    /// <param name="CameraRawForward">Camera view direction in raw DAT space (angular-distance rotation).</param>
+    /// <param name="CameraRawForward">Camera view direction in raw DAT space (axis billboards).</param>
     /// <param name="DayOfWeek">Vana'diel weekday index (0-7) for day-of-week tints.</param>
     /// <param name="MoonPhase">Moon phase index (0-11) for moon-phase tints.</param>
     /// <param name="ViewerInSubEnvironment">True while the floor under the camera links a sub-environment (a cave or
