@@ -37,6 +37,7 @@ namespace Gordian.Engine.Tests.World.Collision
                 Assert.True(lift.FromRecord);
                 Assert.Equal(1.962f, lift.LowerHeight, 3);
                 Assert.Equal(-9.983f, lift.UpperHeight, 3);
+                Assert.Equal(8.0f, lift.MoveSeconds, 3);
                 Assert.True(lift.Contains(-56.3f, -12.1f));
                 var other = platforms.Single(p => p.Id == "@6l1");
                 Assert.True(other.Contains(-56.0f, 12.0f));
@@ -54,13 +55,13 @@ namespace Gordian.Engine.Tests.World.Collision
         /// sit within 0.25 yalms of them.
         /// </summary>
         [Theory]
-        [InlineData(141, "@3x0", -52.186f, -28.007f)] // Fort Ghelsba (lever lift)
-        [InlineData(143, "@3z0", -32.117f, 1.028f)]   // Palborough Mines (lever lift)
-        [InlineData(149, "@450", -9.168f, -1.969f)]   // Davoi (lever lift; the car is authored at -8.19, between its stops)
-        [InlineData(9, "@090", -0.334f, 32.147f)]     // Pso'Xja (11 lifts)
-        [InlineData(9, "@093", -0.348f, 48.141f)]
-        [InlineData(9, "@097", -0.066f, 15.898f)]     // a lift room the landing heuristic sent to 48.0
-        public void ZoneLifts_TakeTheirStopsFromTheRecord(int zoneId, string id, float upper, float lower)
+        [InlineData(141, "@3x0", -52.186f, -28.007f, 400)] // Fort Ghelsba (lever lift)
+        [InlineData(143, "@3z0", -32.117f, 1.028f, 480)]   // Palborough Mines (lever lift)
+        [InlineData(149, "@450", -9.168f, -1.969f, 200)]   // Davoi (lever lift; the car is authored at -8.19, between its stops)
+        [InlineData(9, "@090", -0.334f, 32.147f, 480)]     // Pso'Xja (11 lifts)
+        [InlineData(9, "@093", -0.348f, 48.141f, 720)]
+        [InlineData(9, "@097", -0.066f, 15.898f, 480)]     // a lift room the landing heuristic sent to 48.0
+        public void ZoneLifts_TakeTheirStopsFromTheRecord(int zoneId, string id, float upper, float lower, int moveFrames)
         {
             RetailData.SkipIfMissing();
 
@@ -78,6 +79,7 @@ namespace Gordian.Engine.Tests.World.Collision
                 _output.WriteLine($"{zoneId} {lift.Id}: authored={lift.AuthoredHeight:F3} upper={lift.UpperHeight:F3} lower={lift.LowerHeight:F3} rest={lift.RestHeight:F3}");
                 Assert.Equal(upper, lift.UpperHeight, 2);
                 Assert.Equal(lower, lift.LowerHeight, 2);
+                Assert.Equal(moveFrames / 60.0f, lift.MoveSeconds, 3); // mv01 / mv10's op 0x1D (#1241)
             }
             if (zoneId == 9) Assert.Equal(11, headless.MovingPlatforms.Count);
         }
@@ -161,7 +163,7 @@ namespace Gordian.Engine.Tests.World.Collision
             var done = MovingPlatforms.Evaluate(world.Collision, world, 1010.0);
             Assert.Equal(1.962f, done.Single(h => h.Platform.Id == "@6l0").Height, 3);
             Assert.Equal(-9.983f, done.Single(h => h.Platform.Id == "@6l1").Height, 3);
-            var half = MovingPlatforms.Evaluate(world.Collision, world, 1000.0 + (11.945 / MovingPlatforms.LiftSpeed / 2));
+            var half = MovingPlatforms.Evaluate(world.Collision, world, 1004.0);
             Assert.Equal(half[0].Height, half[1].Height, 2); // crossing in the middle
         }
 
@@ -201,14 +203,20 @@ namespace Gordian.Engine.Tests.World.Collision
                 AnimationState = MovingPlatforms.AnimationUp,
             };
 
-            // 12 yalms at the retail 1.99 yalms/s: a 6.03-second climb inside the 8-second leg.
+            // No routines: the server's 8 seconds, at an even speed.
             Assert.Equal(2.0f, MovingPlatforms.HeightAt(Lift, elevator, 990.0), 3);                     // before the leg
-            Assert.Equal(2.0f - (1.99f * 3.0f), MovingPlatforms.HeightAt(Lift, elevator, 1003.0), 2);   // 3 s in
-            Assert.Equal(-10.0f, MovingPlatforms.HeightAt(Lift, elevator, 1006.1), 3);                  // arrived at 6 s
+            Assert.Equal(2.0f - 4.5f, MovingPlatforms.HeightAt(Lift, elevator, 1003.0), 2);             // 3 s in
+            Assert.Equal(-10.0f, MovingPlatforms.HeightAt(Lift, elevator, 1008.0), 3);                  // arrived at 8 s
 
             elevator.AnimationState = MovingPlatforms.AnimationDown;
-            Assert.Equal(-10.0f + (1.99f * 2.0f), MovingPlatforms.HeightAt(Lift, elevator, 1002.0), 2);
+            Assert.Equal(-10.0f + 3.0f, MovingPlatforms.HeightAt(Lift, elevator, 1002.0), 2);
             Assert.Equal(-10.0f, MovingPlatforms.HeightAt(Lift, null, 1002.0), 3); // no elevator: authored pose
+
+            // The car's own routine sets the time where there is one: Davoi's 200 frames, not the server's 4 seconds (#1241).
+            elevator.TransportTravelSeconds = 4;
+            var davoi = Lift with { MoveSeconds = 200 / 60.0f };
+            Assert.Equal(-4.0f, MovingPlatforms.HeightAt(davoi, elevator, 1000.0 + (100 / 60.0)), 3);
+            Assert.Equal(2.0f, MovingPlatforms.HeightAt(davoi, elevator, 1000.0 + (200 / 60.0)), 3);
         }
 
         [Fact]
@@ -291,7 +299,7 @@ namespace Gordian.Engine.Tests.World.Collision
             {
                 clock += 1.0 / 60.0;
                 controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
-                if (tick == 240) Assert.InRange(localEnt.Position.Y, -4.1f, -3.8f); // 3 s into the climb
+                if (tick == 240) Assert.InRange(localEnt.Position.Y, -2.7f, -2.4f); // 3 s into the climb
             }
             Assert.Equal(-10.0f, localEnt.Position.Y, 2);
         }
@@ -433,7 +441,7 @@ namespace Gordian.Engine.Tests.World.Collision
             elevator.TransportStartSeconds = 1000;
 
             Assert.Equal(2.0f, EntityGrounding.GetDisplayHeight(rider, mesh, MovingPlatforms.Evaluate(mesh, world, 999.0)), 2);
-            Assert.Equal(2.0f - (1.99f * 3.0f), EntityGrounding.GetDisplayHeight(rider, mesh, MovingPlatforms.Evaluate(mesh, world, 1003.0)), 2);
+            Assert.Equal(2.0f - 4.5f, EntityGrounding.GetDisplayHeight(rider, mesh, MovingPlatforms.Evaluate(mesh, world, 1003.0)), 2);
             Assert.Equal(-10.0f, EntityGrounding.GetDisplayHeight(rider, mesh, MovingPlatforms.Evaluate(mesh, world, 1010.0)), 2);
 
             // Stepping off the footprint ends the ride.
@@ -467,8 +475,8 @@ namespace Gordian.Engine.Tests.World.Collision
                 TransportObservedSeconds = 1000.9, // the update arrived 0.9 s after the whole-second stamp
             };
             Assert.Equal(2.0f, MovingPlatforms.HeightAt(Lift, elevator, 1000.9), 3);   // no opening jump
-            Assert.Equal(-10.0f, MovingPlatforms.HeightAt(Lift, elevator, 1007.0), 3); // the full climb from arrival
-            Assert.True(MovingPlatforms.HeightAt(Lift, elevator, 1006.7) > -10.0f);
+            Assert.Equal(-10.0f, MovingPlatforms.HeightAt(Lift, elevator, 1008.9), 3); // the full climb from arrival
+            Assert.True(MovingPlatforms.HeightAt(Lift, elevator, 1008.6) > -10.0f);
 
             // A leg seen arriving plays from its arrival however late the stamp says it is (a capture: 1.5-2.9 s).
             elevator.TransportObservedSeconds = 1002.9;
