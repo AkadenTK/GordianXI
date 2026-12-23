@@ -33,6 +33,8 @@ namespace Gordian.Engine.Graphics
     {
         private readonly IReadOnlyDictionary<string, string> _directories;
         private readonly Dictionary<string, bool> _open = new(StringComparer.Ordinal);
+        /// <summary>The doors seen before whose entity has left.</summary>
+        private readonly HashSet<string> _left = new(StringComparer.Ordinal);
         /// <summary>Refilled by <c>ZoneDoors.DoorEntities</c> on each update (#724).</summary>
         private readonly Dictionary<string, WorldEntity> _doorScratch = new(StringComparer.Ordinal);
 
@@ -47,14 +49,26 @@ namespace Gordian.Engine.Graphics
         /// <summary>The directory of a door's routines, or null when it has none.</summary>
         public string? DirectoryOf(string doorId) => doorId != null && _directories.TryGetValue(doorId, out var dir) ? dir : null;
 
-        /// <summary>Plays the routines of doors whose entity was first seen or changed status since the last update.</summary>
-        public void Update(WorldState world, ZoneRoutinePlayer player)
+        /// <summary>
+        /// Plays the routines of doors whose entity was first seen or changed status since the last update. A door whose
+        /// entity left and is back is first seen again (#1577): <paramref name="returned"/> hears its server id before its
+        /// <c>into</c> / <c>intc</c> plays, to drop what it ran before.
+        /// </summary>
+        public void Update(WorldState world, ZoneRoutinePlayer player, Action<uint>? returned = null)
         {
             ArgumentNullException.ThrowIfNull(world);
             ArgumentNullException.ThrowIfNull(player);
             if (_directories.Count == 0) return;
-            foreach (var (id, entity) in ZoneDoors.DoorEntities(world, _doorScratch))
+            var entities = ZoneDoors.DoorEntities(world, _doorScratch);
+            foreach (string id in _open.Keys)
             {
+                if (entities.ContainsKey(id)) continue;
+                _open.Remove(id);
+                _left.Add(id);
+            }
+            foreach (var (id, entity) in entities)
+            {
+                if (_left.Remove(id)) returned?.Invoke(entity.ServerId);
                 Observe(id, entity.ServerId, ZoneDoors.StatusOf(entity) == ZoneDoors.StatusOpen, player);
             }
         }
@@ -104,6 +118,10 @@ namespace Gordian.Engine.Graphics
         public static bool IsDoorRoutine(string routine) => routine is "open" or "clos" or "into" or "intc";
 
         /// <summary>Forgets every door's state (the entities left: a zone change).</summary>
-        public void Reset() => _open.Clear();
+        public void Reset()
+        {
+            _open.Clear();
+            _left.Clear();
+        }
     }
 }

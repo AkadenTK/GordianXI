@@ -43,6 +43,7 @@ namespace Gordian.App.Graphics
         private Dictionary<string, Matrix4x4> _doorFrames = new(StringComparer.Ordinal);
         private Action<ZoneParticleEmitter, ZoneRoutineActors>? _bindAttached;
         private Func<ZoneEmitterTemplate, uint, ZoneParticleEmitter?>? _resolveRoutineEmitter;
+        private Action<uint>? _restartDoor;
 
         /// <summary>Actor-attached zone emitters bound to an entity now (tests and the performance overlay).</summary>
         internal int BoundAttachedEmitters => _attachedBindings.Count;
@@ -57,7 +58,7 @@ namespace Gordian.App.Graphics
             if (doorServerId == 0) return shared;
             if (!_attachedLayers.ContainsKey(shared))
             {
-                _doorEmitters.AddPlaced(shared);
+                _doorEmitters.AddPlaced(shared, doorServerId);
                 return shared;
             }
             return _doorEmitters.Get(template, doorServerId);
@@ -72,12 +73,25 @@ namespace Gordian.App.Graphics
             _doorEffects?.Reset();
             World?.StopDoorSounds();
             _mapRoutines?.EndDoors();
-            foreach (var emitter in _doorEmitters.All)
-            {
-                _attachedLayers.Remove(emitter);
-                _attachedBindings.Remove(emitter);
-            }
+            foreach (var emitter in _doorEmitters.All) Detach(emitter);
             _doorEmitters.Clear();
+        }
+
+        /// <summary>
+        /// A door whose entity left and is back in range starts over, as <see cref="RestartDoorEffects"/> does all: what never
+        /// expires went with the entity and nothing would start it again (the orbs <c>g000</c>-<c>g009</c> of Alzadaal's seals, #1577).
+        /// </summary>
+        private void RestartDoorEffects(uint doorServerId)
+        {
+            World?.StopDoorSounds(doorServerId);
+            _mapRoutines?.EndDoor(doorServerId);
+            _doorEmitters.Clear(doorServerId, Detach);
+        }
+
+        private void Detach(ZoneParticleEmitter emitter)
+        {
+            _attachedLayers.Remove(emitter);
+            _attachedBindings.Remove(emitter);
         }
 
         /// <summary>Binds an emitter a routine started (and its children) to the entity its attach type picks.</summary>
@@ -160,7 +174,7 @@ namespace Gordian.App.Graphics
         private void UpdateDoorEffects()
         {
             if (World == null || _mapRoutines == null) return;
-            _doorEffects?.Update(World, _mapRoutines);
+            _doorEffects?.Update(World, _mapRoutines, _restartDoor ??= RestartDoorEffects);
             if (_attachedLayers.Count == 0) return;
             Dictionary<string, WorldEntity>? doors = null;
             foreach (var layer in _autoDoorLayers)
