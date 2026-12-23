@@ -188,6 +188,25 @@ namespace Gordian.App.Graphics
 
         private readonly Dictionary<uint, ActorAnchor> _actorAnchors = new();
 
+        /// <summary>
+        /// The opaque bodies drawn by the last <see cref="RenderEntities"/>, mounts and chairs among them: what can hide a
+        /// light's glow (#1575). See-through ones and models without a body are left out.
+        /// </summary>
+        public IReadOnlyList<DrawnBody> DrawnBodies => _drawnBodies;
+
+        private readonly List<DrawnBody> _drawnBodies = new();
+
+        /// <summary>For a frame that draws no entities (the title and lobby stages): the last one's bodies are not in it.</summary>
+        internal void ForgetDrawnBodies() => _drawnBodies.Clear();
+
+        /// <summary>Lists a body just drawn, in the box of its pose: an event's motion can carry it out of its cull box.</summary>
+        private void AddDrawnBody(EntityModel model, in SkeletonPoseEvaluator.EvaluatedPose pose, in Matrix4x4 world, int hiddenWeaponSlots)
+        {
+            if (model.Skeleton is not { Count: > 0 }) return;
+            var box = PosedBox(model, IdleMotionOf(model), pose).Transform(world);
+            _drawnBodies.Add(new DrawnBody(model, pose, world, hiddenWeaponSlots, box.Min, box.Max));
+        }
+
         /// <summary>The entities handed to <see cref="RenderEntities"/>, copied once per frame (render thread only, #724).</summary>
         private readonly List<WorldEntity> _frameEntities = new();
 
@@ -616,6 +635,7 @@ namespace Gordian.App.Graphics
             SubTargetAnchor = null;
             _overheadAnchors.Clear();
             _hiddenByRoutine.Clear();
+            _drawnBodies.Clear();
 
             float fogFar = (environment.FogEnabled && environment.FogEnd > environment.FogStart) ? environment.FogEnd : -1.0f;
             float fogRange = Math.Max(0.001f, fogFar - environment.FogStart);
@@ -1017,6 +1037,10 @@ namespace Gordian.App.Graphics
                 if (routineHidden || (HideLocalPlayer && entity.ServerId == localPlayerServerId)) continue;
 
                 draws += DrawSubmeshes(cl, gpuModel, hiddenWeapons, uniform);
+                if (!faded && paletteSet != null && entityModel is { HasNoBody: false })
+                {
+                    AddDrawnBody(entityModel, _actorAnchors[entity.ServerId].Pose, uniform.World, hiddenWeapons);
+                }
                 if (!faded && paletteSet != null && skinnedModel?.BlurAura is { } aura) QueueBlurAura(uniform, paletteSet, gpuModel, hiddenWeapons, aura, entity.ServerId, _actorAnchors[entity.ServerId].Pose);
                 // A model with no body (a Home Point, an invisible event NPC) casts no shadow (#577 round 2).
                 if (castsShadow && !isFallback && !entity.HidesShadow && entityModel?.HasNoBody != true)
