@@ -45,8 +45,8 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Confirm on a picker row: a greyed row says why; a row of which more than one can be picked asks the count ("No. of
-        /// Items", from 1 to the picker's room); otherwise one is picked at once.
+        /// Confirm on a picker row: a greyed row says why (a Mog House list's only when it has a reason); a row of which more
+        /// than one can be picked asks the count ("No. of Items", from 1 to the picker's room); otherwise one is picked at once.
         /// </summary>
         private void PickItem(StockUiOpenMenu list, StockUiItemRow row)
         {

@@ -1010,7 +1010,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Inventory.SetItemAttributes(ContainerId.MogSafe, 4, OakTable, 1, 0, ItemLockFlag.Normal, Ext(true, 4, 4, 0, secondFloor: true));
             h.Moogle(5);
             h.Menus.ConfirmLayoutCell();
-            h.Choose(upstairs && h.Menus.Top!.Name == StockUiMogHouse.LayoutFloorMenu ? 1 : 3);
+            h.Choose(3); // Layout
             h.Choose(1); // Mog Safe
             var list = h.Menus.Top!;
             Assert.Equal(listed.Order(), list.ItemRows.Select(r => r.ItemId).Order());
