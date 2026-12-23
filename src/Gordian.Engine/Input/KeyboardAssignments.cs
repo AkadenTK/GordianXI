@@ -185,8 +185,8 @@ namespace Gordian.Engine.Input
         /// The keys a function has in <paramref name="profile"/>: the keyboard chords every one of its actions has (a
         /// two-context function shows only the keys that drive both, and a one-action row leaves those to it: I is Menu Cursor
         /// &amp; Camera Up's, not Move Camera Up's) and the row owns (<see cref="KeyboardFunction.Owns"/>), in the order the first
-        /// action lists them. The compact sizes' fixed keys (<see cref="IsFixed"/>) are left out, but M, which a row can be given,
-        /// shows when it is the row's only key.
+        /// action lists them. The compact sizes' fixed keys (<see cref="IsFixed"/>) are left out, but one shows when it is
+        /// the row's only key (M given to Open Main Menu, or an arrow put back after a change at Full).
         /// </summary>
         public static IReadOnlyList<InputChord> KeysOf(InputProfile profile, KeyboardFunction function)
         {
@@ -197,13 +197,10 @@ namespace Gordian.Engine.Input
             foreach (var chord in profile.GetChords(function.Actions[0]))
             {
                 if (!IsKeyboard(chord) || !function.Owns(chord) || keys.Contains(chord)) continue;
-                if (IsFixed(profile, function.Actions[0], chord))
-                {
-                    if (IsCharacterKey(chord.Key)) alone = chord;
-                    continue;
-                }
                 if (function.Actions.Length == 1 && Movement.Any(f => f.Actions.Length > 1 && f.Actions.Contains(function.Actions[0]) && DrivesAll(f, chord))) continue;
-                if (DrivesAll(function, chord)) keys.Add(chord);
+                if (!DrivesAll(function, chord)) continue;
+                if (IsFixed(profile, function.Actions[0], chord)) alone ??= chord;
+                else keys.Add(chord);
             }
             if (keys.Count == 0 && alone is { } only) keys.Add(only);
             return keys;
@@ -271,7 +268,8 @@ namespace Gordian.Engine.Input
             if (!IsKeyboard(key)) throw new ArgumentException("Assign one keyboard key.", nameof(key));
 
             var keys = function.ChordsFor(key);
-            var previous = KeysOf(profile, function);
+            // A compact size's fixed key stays on its function, even where the row shows it as its only one; M, a letter, goes.
+            var previous = KeysOf(profile, function).Where(c => IsCharacterKey(c.Key) || !function.Actions.Any(a => IsFixed(profile, a, c))).ToList();
             var swapIn = previous.Where(c => c.Key == previous[0].Key && !keys.Contains(c)).ToList();
             // What the windows show before anything changes; the Turn rows show nothing at the sizes that leave them out.
             var movement = MovementOf(profile.KeyboardLayout?.Mode ?? KeyboardMode.Compact2);
@@ -373,13 +371,16 @@ namespace Gordian.Engine.Input
             && (function.Use != KeyboardKeyUse.CtrlAlt || !InputState.IsMacroPaletteKey(key, InputModifiers.Control));
 
         /// <summary>
-        /// Whether the function can take the key at a Keyboard Size: a compact size's fixed keys (the arrows, Enter, Page Up, the
-        /// keypad ones) keep their use without a modifier, as on retail, whose rows pass over them (local LSB, 2026-12-22, #1543).
-        /// M, a letter, can move.
+        /// Whether the function can take the key in <paramref name="profile"/>, resolved at its Keyboard Size: a compact size's
+        /// fixed keys (the arrows, Enter, Page Up, the keypad ones) keep their use without a modifier, as on retail, whose rows
+        /// pass over them (local LSB, 2026-12-22, #1543). M, a letter, can move, and so can a fixed key that lost its use to a
+        /// change at Full, since a changed key counts at every size.
         /// </summary>
-        public static bool IsAssignable(KeyboardFunction function, InputChord key, KeyboardMode mode) => IsAssignable(function, key.Key)
-            && (mode == KeyboardMode.Full || !CompactFixedKeys.ContainsKey(key.Key) || IsCharacterKey(key.Key)
-                || function.ChordsFor(key).All(c => c.Modifiers != InputModifiers.None));
+        public static bool IsAssignable(InputProfile profile, KeyboardFunction function, InputChord key) => IsAssignable(function, key.Key)
+            && (profile.KeyboardLayout is not { Mode: KeyboardMode.Compact1 or KeyboardMode.Compact2 }
+                || !CompactFixedKeys.TryGetValue(key.Key, out var actions) || IsCharacterKey(key.Key)
+                || function.ChordsFor(key).All(c => c.Modifiers != InputModifiers.None)
+                || !actions.All(a => profile.GetChords(a).Contains(new InputChord(key.Key))));
 
         /// <summary>
         /// The keys a row takes without Confirm, as retail's do: letters, digits and punctuation. Retail passed over the slash,

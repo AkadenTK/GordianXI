@@ -224,7 +224,10 @@ namespace Gordian.Engine.Ui
             var functions = KeyFunctionsOf(list);
             if (entry < 0 || entry >= functions.Count) return false;
             var function = functions[entry];
-            if (!KeyboardAssignments.IsAssignable(function, chord, SharedKeyboardMode)) return false;
+            if (GamepadProfile?.Invoke() is not { } current) return false;
+            var shown = KeyboardLayout.Resolve(current, SharedKeyboardMode);
+            if (shown.KeyboardLayout is { } layout) layout.Mode = SharedKeyboardMode;
+            if (!KeyboardAssignments.IsAssignable(shown, function, chord)) return false;
             GamepadProfileEdited?.Invoke(profile =>
             {
                 if (profile.Version != 1) return;

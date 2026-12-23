@@ -275,11 +275,35 @@ namespace Gordian.Engine.Tests.Ui
             profile.KeyboardLayout!.Mode = KeyboardMode.Compact1;
             Assert.Equal(new[] { "G" }, KeyboardAssignments.KeyNamesOf(profile, Move(label)));
             Assert.Contains(new InputChord(fixedKey), profile.GetChords(action));
-            Assert.False(KeyboardAssignments.IsAssignable(Move("Autorun"), new InputChord(fixedKey), KeyboardMode.Compact1));
+            Assert.False(KeyboardAssignments.IsAssignable(profile, Move("Autorun"), new InputChord(fixedKey)));
             // Ctrl is dropped for a Movement row Commands has too, kept for GordianXI's own rows.
-            Assert.False(KeyboardAssignments.IsAssignable(Move("Heal"), new InputChord(fixedKey, InputModifiers.Control), KeyboardMode.Compact1));
-            Assert.True(KeyboardAssignments.IsAssignable(Command("Lock On"), new InputChord(fixedKey, InputModifiers.Control), KeyboardMode.Compact1));
-            Assert.True(KeyboardAssignments.IsAssignable(Move("Autorun"), new InputChord(fixedKey), KeyboardMode.Full));
+            Assert.False(KeyboardAssignments.IsAssignable(profile, Move("Heal"), new InputChord(fixedKey, InputModifiers.Control)));
+            Assert.True(KeyboardAssignments.IsAssignable(profile, Command("Lock On"), new InputChord(fixedKey, InputModifiers.Control)));
+            profile.KeyboardLayout.Mode = KeyboardMode.Full;
+            Assert.True(KeyboardAssignments.IsAssignable(profile, Move("Autorun"), new InputChord(fixedKey)));
+        }
+
+        /// <summary>
+        /// A key changed at Full counts at every size, so it can take a compact size's fixed key away: the compact window then
+        /// takes that key again, shows it, and keeps it beside the next one (#1543).
+        /// </summary>
+        [Fact]
+        public void FixedKeyLostAtFull_CanBePutBackAtACompactSize()
+        {
+            var shared = InputProfile.CreateDefault();
+            var row = Move("Menu Cursor & Camera Up");
+            shared.KeyboardLayout!.Mode = KeyboardMode.Full;
+            KeyboardAssignments.Assign(shared, row, new InputChord(GordianKey.U));
+            shared.KeyboardLayout.Mode = KeyboardMode.Compact2;
+            Assert.True(KeyboardAssignments.IsAssignable(Resolved(), row, new InputChord(GordianKey.Up)));
+            KeyboardAssignments.Assign(shared, row, new InputChord(GordianKey.Up));
+            Assert.Equal("Up", KeyboardAssignments.Describe(Resolved(), row));
+            Assert.False(KeyboardAssignments.IsAssignable(Resolved(), Move("Autorun"), new InputChord(GordianKey.Up)));
+            KeyboardAssignments.Assign(shared, row, new InputChord(GordianKey.I));
+            Assert.Equal("I", KeyboardAssignments.Describe(Resolved(), row));
+            Assert.Contains(new InputChord(GordianKey.Up), Resolved().GetChords(InputAction.MenuUp));
+
+            InputProfile Resolved() => KeyboardLayout.Resolve(shared, KeyboardMode.Compact2);
         }
 
         /// <summary>The row that showed the key gets the swap, though a combined row shares its action (#1543).</summary>
