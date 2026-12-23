@@ -144,13 +144,19 @@ namespace Gordian.Engine.Tests.Actions
         public async Task Item_WithASubTargetPlaceholder_OpensTheCursor()
         {
             _world.TryGetByServerId(HareId, out var hare); _actions.SetTarget(hare);
-            await _actions.ExecuteCommandAsync("/item Potion <stpc>");
+            var opened = await _actions.ExecuteCommandAsync("/item Potion <stpc>");
+            Assert.Equal((true, string.Empty), (opened.Success, opened.Message)); // retail prints nothing (#1589)
             Assert.Empty(_sent);
             Assert.Equal(SelfId, _actions.SubTargeting!.Current.ServerId);
+            Assert.True(_actions.SubTargeting.IsTyped);
             Assert.True((await _actions.ConfirmSubTargetAsync()).Success);
             byte[] p = SentPacket(0x037);
             Assert.Equal(SelfId, BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4)));
             Assert.Equal(3, p[14]);
+
+            // The Items window's cursor keeps its help bar.
+            Assert.True(_actions.BeginItemSubTarget(ContainerId.Inventory, 3, Potion, StockUiItems.TargetSelf));
+            Assert.False(_actions.SubTargeting!.IsTyped);
         }
 
         [Fact]

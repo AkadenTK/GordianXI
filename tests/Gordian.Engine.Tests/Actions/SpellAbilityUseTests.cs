@@ -269,6 +269,10 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(before, SentCount);
             await _service.ConfirmSubTargetAsync();
             Assert.Equal((HareId, HareIndex, CliActionId.Shoot, 0u), LastAction());
+
+            // <stpt> opens on yourself, though a shot takes only monsters, and prints nothing.
+            var opened = await _service.ExecuteCommandAsync("/ra <stpt>");
+            Assert.Equal((true, string.Empty, SelfId), (opened.Success, opened.Message, _service.SubTargeting!.Current.ServerId));
         }
 
         /// <summary>

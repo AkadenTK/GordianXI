@@ -514,7 +514,7 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The help bar over the Magic and Abilities lists (the list's title and the selected action's help line) and over the
         /// sub-target cursor (the action's name and "Select target of spell."; the retail video, 2026-10-11), except a cursor over
-        /// menus left on screen, whose own help bar shows (Switch Target, #770).
+        /// menus left on screen, whose own help bar shows (Switch Target, #770), and one a typed command opened (#1589).
         /// </summary>
         private void DrawActionHelpBar(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, uint width, uint height)
         {
@@ -523,7 +523,8 @@ namespace Gordian.App.Graphics
             if (actions.SubTargeting is { } picking)
             {
                 // A cursor over menus left on screen (Switch Target, #770) keeps the menu's own help bar (retail, 2026-12-03).
-                if (picking.Menus == Gordian.Engine.Actions.SubTargetMenus.Stay) return;
+                // One a typed command opened has none (retail on local LSB, 2026-12-22, #1589).
+                if (picking.Menus == Gordian.Engine.Actions.SubTargetMenus.Stay || picking.IsTyped) return;
                 // All three lines confirmed as retail's (the maintainer's round 2 check, 2026-10-12); Trade brings its own
                 // "Select target to trade with." (retail on local LSB, 2026-12-03, #756), and an item from the Items windows
                 // "Items" / "Select target to use item on." (#1090).

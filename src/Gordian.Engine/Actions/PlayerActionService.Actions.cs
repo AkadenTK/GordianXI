@@ -256,8 +256,10 @@ namespace Gordian.Engine.Actions
             {
                 // The placeholder alone says what the target keys move through, whatever the action's bits (retail,
                 // #811); the bits still pick where the cursor starts and the area guide.
+                // <stpt> and <stal> open on yourself even for an action that takes only monsters (retail on local LSB,
+                // 2026-12-22, #1548: /ra <stpt>, /ja "Provoke" <stpt>).
                 var bits = typed.Bits is { } narrowed
-                    ? (flags == ActionTargetFlags.None ? narrowed : flags & (narrowed | ActionTargetFlags.NoTrust))
+                    ? ((flags & narrowed) == ActionTargetFlags.None ? narrowed : flags & (narrowed | ActionTargetFlags.NoTrust))
                     : (flags == ActionTargetFlags.None ? AnyKind : flags);
                 return StartSubTarget(label, bits, run, null, SubTargetMenus.Close, kind, id, container, slot,
                     picks: typed.Picks, placeholder: token, typed: true);
@@ -676,6 +678,7 @@ namespace Gordian.Engine.Actions
                 ItemContainer = container,
                 ItemSlot = slot,
                 PicksFromPartyList = placeholder is "stpt" or "stal",
+                IsTyped = typed,
             };
             // A typed self-only action (/ma "Stoneskin" <st>) starts unseen too (retail on local LSB, 2026-12-22, #1540).
             bool typedOnSelf = typed && allowed == ActionTargetFlags.Self;
@@ -686,7 +689,7 @@ namespace Gordian.Engine.Actions
             // targeted, nothing when it starts on the target you hold; #1073). One a menu Confirm opened adds nothing to that
             // Confirm's se2, whatever it starts on (retail, same day).
             if (typed && start.ServerId != CurrentTarget?.ServerId) Menus.RaiseSoundCue(StockUiSoundCue.TargetSwitch);
-            return PlayerActionResult.Ok(string.Empty); // retail prints nothing as the cursor opens (local LSB, 2026-12-22, #1548)
+            return PlayerActionResult.Ok(string.Empty); // retail prints nothing, typed or from a menu (local LSB, 2026-12-22, #1589)
         }
 
         /// <summary>
@@ -800,7 +803,8 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Item use through the sub-target cursor (Lane B's Items window, <c>/item ... &lt;st&gt;</c>): starts the cursor on
+        /// Item use through the sub-target cursor from the Items windows (a typed <c>/item ... &lt;st&gt;</c> opens it through
+        /// <see cref="RunOnPlaceholderAsync"/>): starts the cursor on
         /// the entities the item's <paramref name="validTargets"/> allow (the item DAT's bits, mapped by
         /// <see cref="ItemTargetFlags.ToActionTargets"/>), on <paramref name="preferred"/> (a command menu's target) when
         /// allowed; Confirm sends C2S 0x037 with count 0 (LandSandBoat rejects any other count) for the item at
@@ -816,26 +820,27 @@ namespace Gordian.Engine.Actions
             var allowed = ItemTargetFlags.ToActionTargets(validTargets);
             if (allowed == ActionTargetFlags.None) allowed = ActionTargetFlags.Self;
             string name = Menus.ItemLookup?.Invoke(itemId)?.Name is { Length: > 0 } itemName ? itemName : $"Item #{itemId}";
-            var result = StartSubTarget(name, allowed, entity => UseItemOnAsync(container, slot, itemId, entity), preferred,
+            var result = StartSubTarget(name, allowed, entity => SendItemAsync(container, slot, entity.ServerId, entity.TargetIndex), preferred,
                 SubTargetMenus.StepAside, ActionKind.Item, itemId, container, slot, onFinished, help: help, helpTitle: helpTitle);
             if (!result.Success) Menus.PostNotice(result.Message);
             return result.Success;
         }
 
-        /// <summary>Sends C2S 0x037 (use an item) on a target: count 0, the item's container and slot.</summary>
-        private async Task<PlayerActionResult> UseItemOnAsync(ContainerId container, byte slot, ushort itemId, WorldEntity target)
+        /// <summary>Sends C2S 0x037 (use an item) on a target: count 0, the item's container and slot. Prints nothing: the server's lines answer it (#1089).</summary>
+        private async Task<PlayerActionResult> SendItemAsync(ContainerId container, byte slot, uint targetId, ushort targetIndex)
         {
+            const ChatCommandResultKind Kind = ChatCommandResultKind.ItemUse;
             var inventory = InventoryModule;
-            if (inventory == null) return PlayerActionResult.Warn("Items are not available in this session.");
+            if (inventory == null) return PlayerActionResult.Warn("Items are not available in this session.", Kind);
             try
             {
-                await inventory.UseItemAsync(target.ServerId, target.TargetIndex, 0, slot, container).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Using item #{itemId} on {target.Name}.");
+                await inventory.UseItemAsync(targetId, targetIndex, 0, slot, container).ConfigureAwait(false);
+                return PlayerActionResult.Ok(string.Empty, Kind);
             }
             catch (Exception ex)
             {
                 GordianLog.Error(LogCategories.Action, $"Item use failed: {ex.Message}", ex);
-                return PlayerActionResult.Fail($"Item use failed: {ex.Message}");
+                return PlayerActionResult.Fail($"Item use failed: {ex.Message}", Kind);
             }
         }
 

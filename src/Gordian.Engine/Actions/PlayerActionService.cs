@@ -2330,8 +2330,7 @@ namespace Gordian.Engine.Actions
             var (name, targetText) = StockUiItems.SplitName(args);
             if (name.Length == 0) return PlayerActionResult.CommandError(ChatCommandResultKind.ItemUse); // retail: /item alone (#1064)
             var inventory = Menus.Inventory;
-            var module = InventoryModule;
-            if (inventory == null || module == null) return PlayerActionResult.Fail("/item is unavailable: no inventory.", ChatCommandResultKind.ItemUse);
+            if (inventory == null || InventoryModule == null) return PlayerActionResult.Fail("/item is unavailable: no inventory.", ChatCommandResultKind.ItemUse);
             var item = StockUiItems.FindItem(inventory, Menus.ItemLookup, name, StockUiItems.UsableContainers);
             if (item == null) return PlayerActionResult.CommandError(ChatCommandResultKind.ItemUse); // retail: /item "Fooxyz" (#1064)
             var record = StockUiShop.Lookup(Menus.ItemLookup, item.ItemId);
@@ -2340,24 +2339,10 @@ namespace Gordian.Engine.Actions
             if (ChatCommandRouter.IsTargetToken(targetText) && !IsSelfWord(targetText))
             {
                 return await RunOnPlaceholderAsync(targetText, record?.Name ?? name, ItemTargetFlags.ToActionTargets(record?.ValidTargets ?? 0), ActionKind.Item,
-                    item.ItemId, ChatCommandResultKind.ItemUse, entity => SendItemAsync(entity.ServerId, entity.TargetIndex), item.Container, item.Slot).ConfigureAwait(false);
+                    item.ItemId, ChatCommandResultKind.ItemUse, entity => SendItemAsync(item.Container, item.Slot, entity.ServerId, entity.TargetIndex), item.Container, item.Slot).ConfigureAwait(false);
             }
             if (ResolveItemTarget(targetText) is not { } t) return PlayerActionResult.CommandError(ChatCommandResultKind.ItemUse);
-            return await SendItemAsync(t.ServerId, t.TargetIndex).ConfigureAwait(false);
-
-            async Task<PlayerActionResult> SendItemAsync(uint targetId, ushort targetIndex)
-            {
-                try
-                {
-                    await module.UseItemAsync(targetId, targetIndex, 0, item.Slot, item.Container).ConfigureAwait(false);
-                    return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.ItemUse);
-                }
-                catch (Exception ex)
-                {
-                    GordianLog.Error(LogCategories.Action, $"/item failed: {ex.Message}", ex);
-                    return PlayerActionResult.Fail($"/item failed: {ex.Message}", ChatCommandResultKind.ItemUse);
-                }
-            }
+            return await SendItemAsync(item.Container, item.Slot, t.ServerId, t.TargetIndex).ConfigureAwait(false);
         }
 
         /// <summary>
