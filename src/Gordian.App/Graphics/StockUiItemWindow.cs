@@ -19,9 +19,9 @@ namespace Gordian.App.Graphics
     /// <item>the help bar at the top of the screen (<c>titlewin</c> "Items" with the fraction "29/30" after it, <c>helpwind</c>
     /// the help of the window taking input), as the check window's;</item>
     /// <item>the description window: at the bottom left (on the log's top edge, or the screen's bottom while the log is
-    /// hidden) while the list or Use / Drop takes input (retail, #1090), beside the count box at the bottom while a count
-    /// is chosen; under the grid at x 130 in the Equipment window; under a storage's list and the inventory beside it, the
-    /// empty box on an empty slot (#1150), but at the bottom left for a storage only viewed (its list alone);</item>
+    /// hidden) while the list or Use / Drop takes input (retail, #1090); under the grid at x 130 in the Equipment window;
+    /// under the lists of a storage and the Recycling Bin, the empty box on an empty slot (#1150), beside the count box while
+    /// a count is chosen (#1482, #1428), but at the bottom left for a storage only viewed (its list alone);</item>
     /// <item>the Equipment grid: the worn items' icons over the slots (the slot labels stay under them: weapon icons are
     /// transparent and show "Main" through them), the stats side (<c>persona</c>), the "Current Gil" window under it, the
     /// Attack / Defense values and the eight element marks drawn bright with their values, and the storage's equipment in
@@ -119,7 +119,10 @@ namespace Gordian.App.Graphics
             var definition = menu.Menu;
             var frame = definition.Frame;
             float first = StockUiMenuWindow.ScrolledFirstRow(menu, timestamp);
-            int picked = menu.ManualSortFrom ?? -1;
+            // The stack a storage's or the Recycling Bin's count box is for is lit as Manual sort's pick (retail on local LSB, 2026-12-22,
+            // #1482: peak (255, 161, 101)).
+            bool countsMove = menu.ShowsQuantity && menu.ItemListKind is StockUiItemListKind.Storage or StockUiItemListKind.RecycleBin;
+            int picked = countsMove ? menu.EntryIndex(menu.SelectedButtonId) : menu.ManualSortFrom ?? -1;
             int selected = menu.HidesTradeCursor || menu.HidesItemCursor ? -1 : menu.EntryIndex(menu.SelectedButtonId);
             DrawRows(renderer, library, font, logFont, menu, definition, placement, menu.ItemRows, first, selected, picked);
 
@@ -160,20 +163,20 @@ namespace Gordian.App.Graphics
                     menu.ShowsQuantity ? StockUiItems.EquipDescriptionX : StockUiSynthesis.DescriptionX, placement.Y + (DescriptionTop - frame.Y) * s,
                     emptyWhenNone: true);
             }
-            else if (menu.ShowsQuantity) DrawDescription(renderer, library, font, logFont, menu, placement,
-                StockUiItems.EquipDescriptionX, null, screen);
             // The sell list under the Auction House's fee or "Place ... ?" question: the item under the list, at the list's bottom
             // (retail on local LSB, 2026-12-10, #946, #948); browsing it, at the bottom left as the Items list's.
             else if (menu.AuctionSaleConfirm) DrawDescription(renderer, library, font, logFont, menu, placement, frame.X,
                 placement.Y + (DescriptionTop - frame.Y) * s);
-            // A storage's list with the inventory beside it (View House, the moogle's Storage): right under the lists, its left
-            // edge on the storage's, and the empty box with its bare slot on an empty slot (retail on local LSB, 2026-12-12,
-            // #1150). A storage only viewed here (its list alone, an expired Mog Locker in the Mog House too) keeps the Items
-            // list's place at the bottom left on the log (the maintainer's retail capture, PR #1167 review).
-            else if (menu.ItemListKind == StockUiItemListKind.Storage && menu.StoragePartner != null) DrawDescription(renderer, library, font, logFont, menu, placement, frame.X,
-                placement.Y + (DescriptionTop - frame.Y) * s, emptyWhenNone: true);
-            // With Use / Drop open too it stays at the bottom left (retail on local LSB, 2026-12-11, #1090).
-            else DrawDescription(renderer, library, font, logFont, menu, placement, frame.X, null, screen);
+            // A storage's list with the inventory beside it (View House, the moogle's Storage) and the Recycling Bin's: right under the
+            // lists, its left edge on the storage's, and the empty box with its bare slot on an empty slot (retail on local LSB,
+            // 2026-12-12, #1150, and 2026-12-19, #1428); beside the count box while that stands there (2026-12-22, #1482).
+            else if (menu.ItemListKind == StockUiItemListKind.RecycleBin || menu is { ItemListKind: StockUiItemListKind.Storage, StoragePartner: not null })
+                DrawDescription(renderer, library, font, logFont, menu, placement, menu.ShowsQuantity ? StockUiItems.EquipDescriptionX : frame.X,
+                    placement.Y + (DescriptionTop - frame.Y) * s, emptyWhenNone: true);
+            // A storage only viewed here (its list alone, an expired Mog Locker in the Mog House too) keeps the Items list's place at the
+            // bottom left on the log (the maintainer's retail capture, PR #1167 review), the empty box on an empty slot (2026-12-22,
+            // #1482). With Use / Drop open too it stays there (retail on local LSB, 2026-12-11, #1090).
+            else DrawDescription(renderer, library, font, logFont, menu, placement, frame.X, null, screen, emptyWhenNone: menu.ItemListKind == StockUiItemListKind.Storage);
         }
 
         /// <summary>Draws item rows over a list frame's row buttons (clipped to the rows, sliding while the list scrolls).</summary>
@@ -206,9 +209,10 @@ namespace Gordian.App.Graphics
                 bool grey = row.Greyed || (commandList && row.IsGreyedAt(now));
                 // A stack in a trade slot is orange and one in the synthesis grid salmon unless greyed, under the cursor too
                 // (retail on local LSB, 2026-12-21, #1488, and 2026-12-12, #1156). Greyed rows stay grey under the cursor in the
-                // synthesis lists and both Items lists (retail on local LSB, 2026-12-19, #1411), a worn piece not ready too.
+                // synthesis lists and both Items lists (retail on local LSB, 2026-12-19, #1411), a worn piece not ready too, and a
+                // storage's and the Recycling Bin's (2026-12-22, #1482).
                 bool staysGrey = grey && menu.ItemListKind is (StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials
-                    or StockUiItemListKind.Items or StockUiItemListKind.Usable);
+                    or StockUiItemListKind.Items or StockUiItemListKind.Usable or StockUiItemListKind.Storage or StockUiItemListKind.RecycleBin);
                 // A worn piece stays green under the cursor in the Equipment window's lists and a set's (retail on local LSB,
                 // 2026-12-21, #1480).
                 bool staysGreen = row.Equipped && menu.ItemListKind == StockUiItemListKind.Equipment;
@@ -502,8 +506,8 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The described item's page in the item info window (<see cref="StockUiItemInfoWindow"/>) at layout x
         /// <paramref name="layoutX"/>: at <paramref name="top"/> (screen px) when given, else with its bottom
-        /// <see cref="StockUiWindowPlacement.ItemInfoLogGap"/> above the log's top edge (level with the count prompt beside it
-        /// while one is open), or on the screen's bottom while the log is hidden (<see cref="StockUiWindowPlacement.ItemInfoTopOnLog"/>). <paramref name="emptyWhenNone"/> draws the empty window
+        /// <see cref="StockUiWindowPlacement.ItemInfoLogGap"/> above the log's top edge, or on the screen's bottom while the log is
+        /// hidden (<see cref="StockUiWindowPlacement.ItemInfoTopOnLog"/>). <paramref name="emptyWhenNone"/> draws the empty window
         /// off an item.
         /// </summary>
         internal static void DrawDescription(StockUiRenderer renderer, UiResourceLibrary library, UiFont font, StockUiLogFont? logFont, StockUiOpenMenu menu,
@@ -517,10 +521,7 @@ namespace Gordian.App.Graphics
             float h = StockUiItemInfoWindow.HeightOf(library, page, StockUiItemInfoWindow.ScaleOf(renderer, s));
             var at = StockUiWindowPlacement.Beside(placement, frame, layoutX, DescriptionTop);
             bool onLog = top == null && StockUiWindowPlacement.HasScreen(screen);
-            // Beside a count prompt the box stands level with it (retail's Recycle Bin restore, PR #1388 review).
-            float y = top ?? (!onLog ? at.Y
-                : menu.ShowsQuantity ? StockUiWindowPlacement.TopOnLog(screen, s, h, at.Y)
-                : StockUiWindowPlacement.ItemInfoTopOnLog(screen, s, h, at.Y));
+            float y = top ?? (onLog ? StockUiWindowPlacement.ItemInfoTopOnLog(screen, s, h, at.Y) : at.Y);
             StockUiItemInfoWindow.Draw(renderer, library, font, logFont, menu, at with { Y = Math.Max(0, y) }, emptyWhenNone,
                 onLog ? UiAnchor.BottomLeft : UiAnchor.TopLeft);
         }

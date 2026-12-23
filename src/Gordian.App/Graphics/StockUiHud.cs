@@ -514,7 +514,7 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// The help bar over the Magic and Abilities lists (the list's title and the selected action's help line) and over the
         /// sub-target cursor (the action's name and "Select target of spell."; the retail video, 2026-10-11), except a cursor over
-        /// menus left on screen, whose own help bar shows (Switch Target, #770).
+        /// menus left on screen, whose own help bar shows (Switch Target, #770), and one a typed command opened (#1589).
         /// </summary>
         private void DrawActionHelpBar(StockUiRenderer renderer, UiResourceLibrary library, CharacterSession session, uint width, uint height)
         {
@@ -523,7 +523,8 @@ namespace Gordian.App.Graphics
             if (actions.SubTargeting is { } picking)
             {
                 // A cursor over menus left on screen (Switch Target, #770) keeps the menu's own help bar (retail, 2026-12-03).
-                if (picking.Menus == Gordian.Engine.Actions.SubTargetMenus.Stay) return;
+                // One a typed command opened has none (retail on local LSB, 2026-12-22, #1589).
+                if (picking.Menus == Gordian.Engine.Actions.SubTargetMenus.Stay || picking.IsTyped) return;
                 // All three lines confirmed as retail's (the maintainer's round 2 check, 2026-10-12); Trade brings its own
                 // "Select target to trade with." (retail on local LSB, 2026-12-03, #756), and an item from the Items windows
                 // "Items" / "Select target to use item on." (#1090).
@@ -1107,8 +1108,11 @@ namespace Gordian.App.Graphics
                 // Weapon Skl. and Mount theirs where the Abilities window was; Pet Command's lists leave it empty (retail 2026-12-12, #1071).
                 for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].HidesActionCategories && (menu.Name.Equals(StockUiActionMenu.MagicCategoryMenu, StringComparison.OrdinalIgnoreCase)
                     || menu.Name.Equals(StockUiActionMenu.AbilityMenu, StringComparison.OrdinalIgnoreCase));
-                // A View House storage puts its Options window where the storage list was (#23, round 1 image-8).
-                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.Storage && menu.Name.Equals(StockUiViewHouse.MenuName, StringComparison.OrdinalIgnoreCase);
+                // A View House storage puts its Options window where the storage list was (#23, round 1 image-8); one only viewed
+                // has no options and leaves the list up (retail on local LSB, 2026-12-22, #1482).
+                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.Storage && menus.HasStorageOptions(open[j]) && StockUiViewHouse.IsStorageMenu(menu.Name);
+                // The Recycling Bin's list shows no options beside it (retail on local LSB, 2026-12-19, #1428).
+                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.RecycleBin && menu.IsItemOptions;
                 if (covered) continue;
 
                 StockUiPlacement placement;
@@ -1135,14 +1139,9 @@ namespace Gordian.App.Graphics
                         float lowest = Math.Max(0, height - frame.Height * root.Scale);
                         y = Math.Min(lowest, shopWindow || underHelp ? y + push : Math.Max(y, authored.Y + push));
                     }
-                    if (menu.ItemDropRow != null && menu.PickerRow == null && menu.SynthesisPickRow == null)
-                    {
-                        // A Drop / Recycling Bin count box sits at the bottom left, its description beside it (retail capture 2026-10-11).
-                        // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868),
-                        // and a synthesis material's under the grid (retail on local LSB, 2026-12-12, #1156).
-                        y = Math.Max(0, StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _logTop), root.Scale) - frame.Height * root.Scale);
-                    }
-                    else if (menu.Comment != null)
+                    // The count boxes keep their authored place: under the storage and Recycling Bin lists (retail on local LSB, 2026-12-22,
+                    // #1482, #1428), under the trade windows in Current Gil's (2026-12-07, #868) and under the synthesis grid (2026-12-12, #1156).
+                    if (menu.Comment != null)
                     {
                         // The search comment box stands on the log's top edge, or at the screen's bottom while the log is hidden
                         // (retail on local LSB, 2026-12-21, #1494); the DAT authors it for the eight-line log.
@@ -1172,13 +1171,15 @@ namespace Gordian.App.Graphics
                         x = Math.Max(0, listAt.X - (frame.Width + 4) * root.Scale);
                         y = Math.Clamp(listAt.Y + (bookRow.Y - 6) * root.Scale, 0, Math.Max(0, height - frame.Height * root.Scale));
                     }
-                    else if (StockUiWindowPlacement.PromptStandsOnLog(menu) && _logTop is { } promptLogTop)
+                    else if (StockUiWindowPlacement.PromptStandsOnLog(menu))
                     {
                         // The confirm windows (comyn, yesno) stand on the log's top edge whatever its line count, at their
                         // DAT offset from its left edge (round 1 of the 2026-11-03 test; authored for the eight-line log only),
-                        // at the prompts' own size (#621 round 2).
+                        // at the prompts' own size (#621 round 2); with no log up, near the screen's bottom (#1544).
                         promptScale = renderer.ScaleOf(StockUiWindowIds.Prompt, root.Scale);
-                        (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, promptLogTop, promptScale.Value, width, height);
+                        float promptBottom = StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _logTop), promptScale.Value);
+                        float logLeft = _window1Left.Scale > 0 ? _window1Left.X : StockUiWindowPlacement.LogAuthoredX * promptScale.Value;
+                        (x, y) = StockUiWindowPlacement.OnLog(frame, logLeft, promptBottom, promptScale.Value, width, height);
                     }
                     else if (StockUiWindowPlacement.SubMenuStandsOnLog(menu) && _logTop is { } roomLogTop)
                     {
@@ -1234,11 +1235,11 @@ namespace Gordian.App.Graphics
                     var f = spoils.Frame;
                     renderer.DrawMenu(spoils, AtOwnPlace(f, placement.Scale), bodyAlpha: StockUiBodyAlpha.Inactive);
                 }
-                if (menu.ItemListKind == StockUiItemListKind.Storage && i == open.Count - 1 && menus.HasStorageOptions(menu)
+                if (menu.ItemListKind == StockUiItemListKind.Storage && (i == open.Count - 1 || menu.ShowsQuantity) && menus.HasStorageOptions(menu)
                     && library.TryGetMenu(StockUiViewHouse.OptionsMenu, out var storageOptions))
                 {
-                    // A storage's options ("+ : Sort": Auto, Manual, Switch) stand at the top right while its list takes input (image-8);
-                    // a locked Mog Locker has none (#1200).
+                    // A storage's options ("+ : Sort": Auto, Manual, Switch) stand at the top right while its list or its count
+                    // box takes input (image-8; #1482); a storage only viewed has none (#1200, #1482).
                     var f = storageOptions.Frame;
                     renderer.DrawMenu(storageOptions, AtOwnPlace(f, placement.Scale), includeButtons: true, opaqueBody: true);
                 }

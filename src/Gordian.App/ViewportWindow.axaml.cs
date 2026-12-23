@@ -797,8 +797,11 @@ namespace Gordian.App
             var mods = AvaloniaInputMapper.ToInputModifiers(e.KeyModifiers);
 
             // Assignment owns the press before any chat shortcut or Full type-to-chat interpretation.
-            // IsCapturingKeyboard also covers the assigned key's repeats until every key is released.
-            if (session.ActionService.Menus.IsCapturingKeyboard)
+            // IsCapturingKeyboard also covers the assigned key's repeats until every key is released. A character key pressed alone
+            // over an assignment window is the pointed row's new key (#1543), unless the menus are hidden.
+            bool menusShown = !session.ActionService.UiVisibility.IsHidden(StockUiElement.Menus);
+            if (session.ActionService.Menus.IsCapturingKeyboard
+                || (menusShown && session.ActionService.Menus.TakesCharacterKeys && !session.Chat.Input.IsOpen && mods == InputModifiers.None && KeyboardAssignments.IsCharacterKey(gKey)))
             {
                 session.InputState.SetModifiers(mods);
                 session.InputState.SetKeyDown(AvaloniaInputMapper.ToGordianKey(e.Key, e.PhysicalKey));
@@ -873,7 +876,6 @@ namespace Gordian.App
             if (!chatHidden && typed && chat.TryOpenForTyping(gKey, mods, session.Locomotion.Profile)) return;
 
             // Escape locks an unlocked stock UI (once no menu is open for it to cancel first).
-            bool menusShown = !session.ActionService.UiVisibility.IsHidden(StockUiElement.Menus);
             if (e.Key == Key.Escape && !(menusShown && session.ActionService.Menus.IsOpen) && session.ActionService.UiDrag.Unlocked)
             {
                 session.ActionService.UiLayout.SetUnlocked(false);

@@ -31,7 +31,12 @@ namespace Gordian.Engine.Macros
         /// a removed <c>&lt;wait n&gt;</c> leaves stays (for a piece of a line between auto-translate phrases, #388, whose
         /// caller tidies the whole line).
         /// </summary>
-        public static string Expand(string text, Func<string, string?> resolve, bool tidy)
+        public static string Expand(string text, Func<string, string?> resolve, bool tidy) => Expand(text, resolve, tidy, keepWaits: false);
+
+        /// <summary>As <see cref="Expand(string, Func{string, string?})"/> for the echo of a refused line, which keeps <c>&lt;wait n&gt;</c> as typed (<c>&gt;&gt; /recast &lt;wait 1&gt;</c>, retail on local LSB, 2026-12-22, #1226).</summary>
+        public static string ExpandKeepingWaits(string text, Func<string, string?> resolve) => Expand(text, resolve, tidy: false, keepWaits: true);
+
+        private static string Expand(string text, Func<string, string?> resolve, bool tidy, bool keepWaits)
         {
             ArgumentNullException.ThrowIfNull(resolve);
             if (string.IsNullOrEmpty(text) || text.IndexOf('<') < 0) return text;
@@ -55,7 +60,7 @@ namespace Gordian.Engine.Macros
                 sb.Append(text, i, open - i);
                 string inner = text.Substring(open + 1, close - open - 1);
                 string word = NormalizeWord(inner);
-                bool wait = IsWait(word, out _);
+                bool wait = !keepWaits && IsWait(word, out _);
                 removedWait |= wait;
                 string? value = wait ? string.Empty : resolve(word);
                 if (value == null) sb.Append(text, open, close - open + 1);

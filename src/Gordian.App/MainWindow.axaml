@@ -1889,7 +1889,7 @@
 
                                 <TextBlock Text="Active Keyboard Layout:" Foreground="#A0A0A0" FontSize="12" Margin="0,4,0,0"/>
                                 <TextBlock Text="{Binding Controls.ActivePresetName}" Foreground="#4EC9B0" FontSize="13" FontWeight="Bold"/>
-                                <TextBlock Text="Every character uses the same layout. Switching layouts keeps keys you changed yourself; Restore default keys clears them. Compact 1's keys come from community guides and may not match the original game."
+                                <TextBlock Text="Every character uses the same layout. Switching layouts keeps keys you changed yourself; Restore default keys clears them."
                                            Foreground="#707585" FontSize="10" TextWrapping="Wrap"/>
 
                                 <Separator Background="#333337" Margin="0,4"/>

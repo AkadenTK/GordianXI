@@ -266,7 +266,8 @@ namespace Gordian.Engine.Macros
 
         /// <summary>
         /// A line: printable ASCII kept, each English fixed phrase kept with its code when <paramref name="catalog"/> is given,
-        /// every other phrase (and Shift-JIS character) left out.
+        /// every other phrase (and Shift-JIS character) left out. A line with nothing left is kept as one space: an empty line
+        /// would end the macro there, which retail doesn't do (#1593).
         /// </summary>
         private static ChatText DecodeLine(ReadOnlySpan<byte> field, AutoTranslateCatalog? catalog, ref int droppedPhrases)
         {
@@ -293,6 +294,7 @@ namespace Gordian.Engine.Macros
                 if (b is >= 0x20 and < 0x7F) text.Append((char)b);
                 else if (b >= 0x81 && i + 1 < field.Length && b is <= 0x9F or >= 0xE0) i++; // a Shift-JIS double-byte character
             }
+            if (text.Length == 0 && field[0] != 0) text.Append(' ');
             return new ChatText(text.ToString(), phrases);
         }
 

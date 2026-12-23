@@ -99,6 +99,13 @@ namespace Gordian.Engine.Input
         /// </summary>
         public bool SuppressKeyboardActions { get; set; }
 
+        /// <summary>
+        /// True while a keyboard key-assignment window is on top: a character key pressed alone is the pointed row's new key
+        /// there, so it drives no action; the arrows, Enter and Escape still do (#1543). Set as
+        /// <see cref="SuppressKeyboardActions"/> is.
+        /// </summary>
+        public bool SuppressCharacterKeys { get; set; }
+
         /// <summary>The keys that went down on the last <see cref="Update"/>, whatever they are bound to (#337).</summary>
         public IReadOnlyList<GordianKey> KeysPressed
         {
@@ -394,6 +401,7 @@ namespace Gordian.Engine.Input
                 {
                     if (SuppressKeyboardActions) break;
                     if (_layoutBlockedKeys.Contains(key)) continue;
+                    if (SuppressCharacterKeys && _modifiers == InputModifiers.None && KeyboardAssignments.IsCharacterKey(key)) continue;
                     // Chord with exact modifiers
                     var chord = new InputChord(key, _modifiers);
                     if (TryResolve(profile, chord, menuContext, out var act))

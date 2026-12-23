@@ -789,6 +789,7 @@ namespace Gordian.Engine.Input
             _inputState.SuppressGamepadActions = menus?.IsCapturingGamepad ?? false;
             // A keyboard key-assignment window is waiting for a key: the keyboard drives nothing until it is let go (#337).
             _inputState.SuppressKeyboardActions = menus?.IsCapturingKeyboard ?? false;
+            _inputState.SuppressCharacterKeys = menus?.TakesCharacterKeys ?? false;
             _inputState.Update(_profile, elapsed);
             UpdateLeftButton((float)elapsed.TotalSeconds, WorldTakesClick(menus, chat));
 

@@ -682,7 +682,7 @@ namespace Gordian.Engine.Tests.Ui
         {
             var chat = new StockUiChat
             {
-                ExpandTokens = line => line.Replace("<r>", "Needle", StringComparison.Ordinal),
+                ExpandRefused = (line, _) => line.Replace("<r>", "Needle", StringComparison.Ordinal),
                 Execute = (line, _) => Task.FromResult(line.StartsWith("/t ")
                     ? PlayerActionResult.CommandError()
                     : PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.Unrecognized)),
@@ -692,6 +692,21 @@ namespace Gordian.Engine.Tests.Ui
             await chat.SubmitAsync("/t <r>", ChatInputMode.Say);
 
             Assert.Equal(new[] { ">> /t Needle", "...A command error occurred." }, GetLines(chat.Log).Select(l => l.Text));
+        }
+
+        /// <summary>#1226: the echo is filled in by the refused command's kind, as the result names it.</summary>
+        [Fact]
+        public async Task Chat_CommandError_EchoIsFilledInByTheCommand()
+        {
+            var chat = new StockUiChat
+            {
+                ExpandRefused = (line, kind) => $"{kind} {line}",
+                Execute = (_, _) => Task.FromResult(PlayerActionResult.CommandError(ChatCommandResultKind.CombatCast)),
+            };
+
+            await chat.SubmitAsync("/ma \"Foox\" <me>", ChatInputMode.Say);
+
+            Assert.Equal(">> CombatCast /ma \"Foox\" <me>", GetLines(chat.Log)[0].Text);
         }
 
         /// <summary>#1064: retail's "Spelling of name is incorrect." comes before the echo of <c>/pcmd leader</c> with no name.</summary>

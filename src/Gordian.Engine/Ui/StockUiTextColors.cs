@@ -290,7 +290,9 @@ namespace Gordian.Engine.Ui
         /// water." draws the item's name green after a white "Obtained:"; "Obtained key item: Blue acidity tester." draws the
         /// key item's name lavender blue. The log adds its glyphs to the backdrop (#849), so the colours are retail's peaks
         /// less the backdrop under them, halved (local LSB 2026-12-11): the item (163, 255, 43) over (33, 28, 39), the key
-        /// items (166, 165, 255) over (37, 35, 58) and (176, 175, 255) over (46, 45, 85). Spell and ability names, entity
+        /// items (166, 165, 255) over (37, 35, 58) and (176, 175, 255) over (46, 45, 85). A Records of Eminence
+        /// objective's name is orange in the pale yellow basic messages (local LSB, 2026-12-22, #1584): the peak (255, 174, 125),
+        /// the salmon of <c>1E 08</c>, (208+, 128, 65), over a backdrop of about (46, 45, 60). Spell and ability names, entity
         /// names and numbers keep their line's colour ("Gemini casts Cure.", "Gemini uses Divine Seal.", "Gemini gains 3500
         /// limit points." are one colour each), so they have no entry.
         /// </summary>
@@ -298,6 +300,7 @@ namespace Gordian.Engine.Ui
         {
             [ChatLogRunCategory.Item] = new UiColor(0x41, 0x80, 0x02, 0x80),
             [ChatLogRunCategory.KeyItem] = new UiColor(0x41, 0x41, 0x80, 0x80),
+            [ChatLogRunCategory.Objective] = new UiColor(0x80, 0x40, 0x20, 0x80),
         };
     }
 }

@@ -305,7 +305,12 @@ namespace Gordian.App.Graphics
                         else renderer.DrawText(font, row.Text, areaX + FontColorRowTextInset * s, textY, s, row.Color);
                         continue;
                     }
-                    if (menu.ListKind is StockUiListKind.GamepadAssign or StockUiListKind.KeyAssign or StockUiListKind.MapAreas or StockUiListKind.StatusValues or StockUiListKind.People)
+                    if (menu.ListKind == StockUiListKind.KeyAssign)
+                    {
+                        DrawKeyAssignRow(renderer, font, logFont, row, placement, frame, ry, firstRow.Height);
+                        continue;
+                    }
+                    if (menu.ListKind is StockUiListKind.GamepadAssign or StockUiListKind.MapAreas or StockUiListKind.StatusValues or StockUiListKind.People)
                     {
                         // Gamepad key assignment (#21): the function from the row's origin, its buttons right-aligned
                         // before the scrollbar; no state ball (GordianXI's own list, retail has no in-game one). The Map
@@ -440,7 +445,124 @@ namespace Gordian.App.Graphics
                 || (menu.Naming is { } naming && (naming.Adjusting != null || menu.SocialField is { IsOpen: true }))
                 || (menu.MacroView == StockUiMacroView.Editor && menu.MacroFieldButton != 0 && menu.MacroField is { IsOpen: true });
             if (selected != null && !hidden) DrawMenuCursor(renderer, library, frame, selected, placement, timestamp, cursorGroup);
+            if (font != null && !hidden && menu.KeyDiagram is { } keys && selected?.ButtonId == StockUiMenuController.KeyDiagramButton)
+                DrawKeyDiagram(renderer, library, keys, placement);
         }
+
+        /// <summary>
+        /// A key-assignment row (<c>k1assign</c>, <c>k2assign</c>): the key between brackets, then the name, white in the log font,
+        /// the pointed row too; empty brackets without a key (retail on local LSB at UI 1:1, 2026-12-22, #1514). Retail's keys are
+        /// one character; a longer name (GordianXI's "Page Up") widens the brackets, and a row's other keys go at the right edge.
+        /// </summary>
+        private static void DrawKeyAssignRow(StockUiRenderer renderer, UiFont font, StockUiLogFont? logFont, StockUiListRow row, StockUiPlacement placement,
+            UiMenuFrame frame, float rowY, int rowHeight)
+        {
+            float s = placement.Scale;
+            float y = rowY + (rowHeight - (logFont != null ? StockUiLogFont.CellHeight : font.LineHeight)) * 0.5f * s;
+            string key = row.Value ?? string.Empty;
+            var (keyX, closeX, nameX) = KeyAssignColumns(Measure("["), Measure(key), Measure("]"));
+            Text("[", KeyBracketX);
+            Text(key, keyX);
+            Text("]", closeX);
+            Text(row.Text, nameX);
+            if (row.Note is { Length: > 0 } others) Text(others, frame.Width - AssignValueRightPad - Measure(others));
+
+            float Measure(string text) => logFont?.MeasureWidth(text) ?? font.MeasureWidth(text);
+            void Text(string text, float x)
+            {
+                if (logFont != null) logFont.Draw(renderer, text, placement.X + x * s, y, s, White);
+                else renderer.DrawText(font, text, placement.X + x * s, y, s);
+            }
+        }
+
+        /// <summary>
+        /// Where a key-assignment row's key, closing bracket and name start (layout px from the window's left edge): retail's
+        /// columns, moved right for a key too wide for its brackets.
+        /// </summary>
+        internal static (float KeyX, float CloseX, float NameX) KeyAssignColumns(float openWidth, float keyWidth, float closeWidth)
+        {
+            float keyX = Math.Max(KeyBracketX + openWidth, KeyCentreX - keyWidth * 0.5f);
+            float closeX = Math.Max(KeyCloseX, keyX + keyWidth);
+            return (keyX, closeX, Math.Max(KeyNameX, closeX + closeWidth + KeyNameGap));
+        }
+
+        /// <summary>The columns of <see cref="KeyAssignColumns"/>, and the least gap before the name.</summary>
+        private const float KeyBracketX = 38, KeyCentreX = 53, KeyCloseX = 59, KeyNameX = 98, KeyNameGap = 6;
+
+        /// <summary>
+        /// Retail's picture of Compact 1's keys beside the pointer on that button (<c>keylayou</c>): its labels, and each
+        /// function's key on its cap as the DAT's own cap image (<c>key1top</c>), blank where it has none. The DAT's parts are
+        /// placed from the authored frame's origin, not its corner. Retail adds the caps, their letters and "space" at full
+        /// strength and draws the labels and the space bar at 0.78 opacity, whatever alpha the parts author: least squares over
+        /// the pill's and three caps' texels, 0.6 levels rms (local LSB at UI 1:1, 2026-12-22, #1543).
+        /// </summary>
+        private static void DrawKeyDiagram(StockUiRenderer renderer, UiResourceLibrary library, IReadOnlyDictionary<int, string> keys, StockUiPlacement page)
+        {
+            if (!library.TryGetMenu(StockUiMenuController.KeyDiagramMenu, out var diagram)) return;
+            float s = page.Scale;
+            var frame = diagram.Frame;
+            float x = page.X + KeyDiagramX * s, y = page.Y + KeyDiagramY * s;
+            var origin = page with { X = x + frame.X * s, Y = y + frame.Y * s };
+            renderer.DrawMenu(diagram, origin, includeButtons: false, excludeFramePart: IsKeyDiagramContent, opaqueBody: true, border: false);
+            renderer.DrawWindowBorder(x, y, frame.Width, frame.Height, s);
+            foreach (var shape in frame.Shapes)
+            {
+                if (shape.Kind != 0 || !library.TryGetImage(shape, out var image)) continue;
+                foreach (var part in image.Parts)
+                    if (IsKeyDiagramContent(part)) DrawKeyDiagramPart(renderer, part, origin.X, origin.Y, s);
+            }
+            if (!library.TryGetGroup("key1top", out var caps)) return;
+            foreach (var cap in diagram.Buttons)
+            {
+                int index = KeyCapImage(keys.TryGetValue(cap.ButtonId, out var key) ? key : null);
+                if (index >= caps.Images.Count) continue;
+                foreach (var part in caps.Images[index].Parts) DrawKeyDiagramPart(renderer, part, origin.X + cap.X * s, origin.Y + cap.Y * s, s);
+            }
+        }
+
+        /// <summary>One part of the key diagram's labels or caps: added, or at the opacity retail gives it.</summary>
+        private static void DrawKeyDiagramPart(StockUiRenderer renderer, UiSpritePart part, float x, float y, float scale)
+        {
+            if (part.BlendMode != UiBlendMode.Alpha || part.ColorTopLeft.A == 0)
+            {
+                renderer.DrawPart(part, x, y, scale);
+                return;
+            }
+            bool added = ((part.TextureAttributes >> 16) & 0xFF) == KeyDiagramAddedAttribute;
+            int alpha = added ? 0x80 : KeyDiagramAlpha;
+            var tint = new UiColor(0x80, 0x80, 0x80, (byte)Math.Min(255, alpha * 0x80 / part.ColorTopLeft.A));
+            renderer.DrawPart(part, x, y, scale, tint, blend: added ? UiBlendMode.Add : null);
+        }
+
+        /// <summary>The key diagram's labels, space bar and "space": everything but its background and border parts.</summary>
+        private static bool IsKeyDiagramContent(UiSpritePart part) => part.TrimmedTextureName is "font" or "buttonto" or "keytop";
+
+        /// <summary>
+        /// The <c>key1top</c> image of a key's cap: letters, digits and <c>, . - [ ] ;</c> matched against retail's diagram with
+        /// those keys assigned (2026-12-22), <c>=</c> by its picture; the blank cap for any other key or none.
+        /// </summary>
+        internal static int KeyCapImage(string? key) => key is not { Length: 1 } ? BlankKeyCap : key[0] switch
+        {
+            >= 'A' and <= 'Z' => 66 + (key[0] - 'A'),
+            >= '1' and <= '9' => 23 + (key[0] - '1'),
+            '0' => 32,
+            ',' => 92,
+            '.' => 93,
+            '[' => 308,
+            ']' => 309,
+            '-' => 320,
+            '=' => 323,
+            ';' => 410,
+            _ => BlankKeyCap,
+        };
+
+        private const int BlankKeyCap = 21;
+
+        /// <summary>The key diagram's corner in the Misc. 2 window (layout px).</summary>
+        private const float KeyDiagramX = 94, KeyDiagramY = 177;
+
+        /// <summary>The labels' and space bar's alpha (half-scale), and the third attribute byte of the parts retail adds.</summary>
+        private const int KeyDiagramAlpha = 99, KeyDiagramAddedAttribute = 2;
 
         /// <summary>
         /// A title band the client draws over a frame whose band is empty (the Log page's lists, #1145): the band strip the
