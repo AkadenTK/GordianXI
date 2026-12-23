@@ -123,13 +123,17 @@ namespace Gordian.Core.Tests.Network
                 return timer;
             }
 
-            /// <summary>Waits (in real time, however long the machine takes) until the loop waits on this clock.</summary>
-            public async Task WaitUntilWaitingAsync()
+            /// <summary>
+            /// Waits (in real time, however long the machine takes) until the loop waits on this clock, or until
+            /// <paramref name="ended"/> says it never will again.
+            /// </summary>
+            public async Task WaitUntilWaitingAsync(Func<bool>? ended = null)
             {
                 var wait = Stopwatch.StartNew();
                 while (true)
                 {
                     lock (_gate) if (_pending.Count > 0) return;
+                    if (ended != null && ended()) return;
                     Assert.True(wait.Elapsed < TimeSpan.FromSeconds(60), "the send loop does not wait for its next cycle");
                     await Task.Delay(1, TestContext.Current.CancellationToken);
                 }
@@ -145,7 +149,7 @@ namespace Gordian.Core.Tests.Network
                 }
             }
 
-            public async Task StepAsync()
+            public async Task StepAsync(Func<bool>? ended = null)
             {
                 await WaitUntilWaitingAsync();
                 Timer next;
@@ -156,7 +160,7 @@ namespace Gordian.Core.Tests.Network
                     _ticks = Math.Max(_ticks, next.Due);
                 }
                 next.Fire();
-                await WaitUntilWaitingAsync();
+                await WaitUntilWaitingAsync(ended);
             }
         }
 
@@ -164,14 +168,14 @@ namespace Gordian.Core.Tests.Network
         /// Puts a session in the world on a stepped clock, zones it in (C2S 0x011) partway into a cycle and runs
         /// <paramref name="datagrams"/> more datagrams: the seconds from the 0x011 to each, and the harness.
         /// </summary>
-        private static async Task<double[]> DatagramsAfterTheZoneInAsync(Harness h, SteppedClock clock, int datagrams)
+        private static async Task<double[]> DatagramsAfterTheZoneInAsync(Harness h, SteppedClock clock, int datagrams, bool start = true)
         {
             var sentAt = new Dictionary<ushort, double>(); // by datagram sequence; the clock stands still while one is sent
             h.Session.PacketInspected += (_, e) =>
             {
                 if (e.Direction == PacketDirection.Outbound) lock (sentAt) sentAt.TryAdd(e.SequenceId, clock.Seconds);
             };
-            await h.StartAsync();
+            if (start) await h.StartAsync();
             await clock.StepAsync();
             await clock.StepAsync();
             clock.Advance(TimeSpan.FromSeconds(0.13));
@@ -179,7 +183,7 @@ namespace Gordian.Core.Tests.Network
             await h.Session.QueueChunkAsync(LifecycleOutboundPackets.BuildZoneTransition(), isHighPriority: true);
             await h.Session.QueueChunkAsync(LifecycleOutboundPackets.BuildGameOk(), isHighPriority: false);
             ushort zoneInSeq = h.SentPackets().Single(e => e.PacketId == 0x011).SequenceId;
-            for (int cycle = 0; cycle < 20; cycle++)
+            for (int cycle = 0; cycle < 40; cycle++)
             {
                 lock (sentAt) if (sentAt.Keys.Count(s => s > zoneInSeq) >= datagrams) break;
                 await clock.StepAsync();
@@ -195,7 +199,11 @@ namespace Gordian.Core.Tests.Network
             for (int i = 0; i < expected.Length; i++) Assert.True(since[i] >= expected[i] - 0.0001 && since[i] <= expected[i] + 0.0011, times);
         }
 
-        /// <summary>A session in the world whose datagrams arrive at a local socket, with their arrival times.</summary>
+        /// <summary>
+        /// A session in the world whose datagrams arrive at a local socket, with their arrival times. The socket answers each
+        /// with an empty datagram while <see cref="Answers"/> is on; on a stepped clock the session gets that answer as it
+        /// sends, so no test waits on the socket.
+        /// </summary>
         private sealed class Harness : IAsyncDisposable
         {
             private readonly UdpClient _server = new(new IPEndPoint(IPAddress.Loopback, 0));
@@ -205,6 +213,22 @@ namespace Gordian.Core.Tests.Network
             public readonly List<(double At, int Length)> Datagrams = new();
             public readonly List<PacketLogEntry> Outbound = new();
             public SessionNetworkManager Session { get; }
+            private volatile bool _answers = true;
+            private ushort _serverSeq;
+
+            /// <summary>Whether the server answers the session's datagrams.</summary>
+            public bool Answers { get => _answers; set => _answers = value; }
+
+            /// <summary>A server datagram with no sub-packets, unencrypted as the session has no key.</summary>
+            private byte[] EmptyAnswer()
+            {
+                byte[] compressed = new byte[64];
+                int length = FfxiCodec.Default.Compress(ReadOnlySpan<byte>.Empty, compressed);
+                byte[] datagram = new byte[28 + length + 16];
+                BinaryPrimitives.WriteUInt16LittleEndian(datagram, ++_serverSeq);
+                compressed.AsSpan(0, length).CopyTo(datagram.AsSpan(28));
+                return datagram;
+            }
 
             public Harness(SendCycle cycle, TimeProvider? clock = null)
             {
@@ -212,7 +236,14 @@ namespace Gordian.Core.Tests.Network
                 Session.Profile.SendCycle = cycle;
                 Session.PacketInspected += (_, e) =>
                 {
-                    if (e.Direction == PacketDirection.Outbound) lock (Outbound) Outbound.Add(e);
+                    if (e.Direction != PacketDirection.Outbound) return;
+                    bool newDatagram;
+                    lock (Outbound)
+                    {
+                        newDatagram = Outbound.Count == 0 || Outbound[^1].SequenceId != e.SequenceId;
+                        Outbound.Add(e);
+                    }
+                    if (clock != null && newDatagram && Answers) Session.ProcessInboundDatagram(EmptyAnswer());
                 };
                 _receive = Task.Run(async () =>
                 {
@@ -222,6 +253,7 @@ namespace Gordian.Core.Tests.Network
                         {
                             var r = await _server.ReceiveAsync(_cts.Token);
                             lock (Datagrams) Datagrams.Add((Now, r.Buffer.Length));
+                            if (clock == null && Answers) await _server.SendAsync(EmptyAnswer(), r.RemoteEndPoint, _cts.Token);
                         }
                     }
                     catch (OperationCanceledException) { }
@@ -372,6 +404,103 @@ namespace Gordian.Core.Tests.Network
             int positionsAtEnd = h.SentPackets().Count(e => e.PacketId == 0x015);
             await h.WaitForDatagramsAsync(h.Snapshot().Length + 2);
             Assert.True(h.SentPackets().Count(e => e.PacketId == 0x015) > positionsAtEnd);
+        }
+
+        // ---- A silent server (#1623) ----
+
+        /// <summary>The time of each datagram the session sends on <paramref name="clock"/>.</summary>
+        private static List<double> RecordSendTimes(Harness h, SteppedClock clock)
+        {
+            var times = new List<double>();
+            h.Session.PacketInspected += (_, e) =>
+            {
+                if (e.Direction == PacketDirection.Outbound && e.PacketId == 0x015) lock (times) times.Add(clock.Seconds);
+            };
+            return times;
+        }
+
+        private static async Task RunForAsync(SteppedClock clock, double seconds)
+        {
+            double end = clock.Seconds + seconds;
+            while (clock.Seconds < end) await clock.StepAsync();
+        }
+
+        /// <summary>The gap that was running <paramref name="at"/> seconds into the recording.</summary>
+        private static double GapAt(List<double> times, double at)
+        {
+            int next = times.FindIndex(t => t > at);
+            return times[next] - times[next - 1];
+        }
+
+        /// <summary>
+        /// Retail with its map server paused (2026-12-23): the gap grows from 0.41 s by about 0.05 s a datagram, to 1.3 s after
+        /// 15 s and 2.9 s after 80 s; once replies return each gap is about 0.4 s shorter, back to the normal cycle.
+        /// </summary>
+        [Fact]
+        public async Task RetailCycle_SlowsWhileTheServerIsSilent_AndSpeedsUpAsItAnswers()
+        {
+            var clock = new SteppedClock();
+            await using var h = new Harness(SendCycle.Retail, clock);
+            var times = RecordSendTimes(h, clock);
+            await h.StartAsync();
+            await RunForAsync(clock, 4);
+            Assert.InRange(GapAt(times, clock.Seconds - 1), 0.399, 0.402);
+
+            h.Answers = false;
+            double silentFrom = times[^1];
+            await RunForAsync(clock, 84);
+            Assert.InRange(GapAt(times, silentFrom + 15), 1.2, 1.4);
+            Assert.InRange(GapAt(times, silentFrom + 80), 2.8, 3.0);
+            Assert.True(h.Session.IsConnectionLost);
+
+            h.Answers = true;
+            int answeredFrom = times.Count;
+            await RunForAsync(clock, 16);
+            Assert.False(h.Session.IsConnectionLost);
+            var gaps = times.Skip(answeredFrom).Zip(times.Skip(answeredFrom + 1), (a, b) => b - a).ToArray();
+            for (int i = 1; i < gaps.Length; i++) Assert.InRange(gaps[i], Math.Max(0.4, gaps[i - 1] - 0.4) - 0.002, Math.Max(0.4, gaps[i - 1] - 0.4) + 0.002);
+            Assert.InRange(gaps[^1], 0.399, 0.402);
+        }
+
+        /// <summary>PacketFlow's rate is the player's choice and stays as it is.</summary>
+        [Fact]
+        public async Task PacketFlowCycle_KeepsItsRateWhileTheServerIsSilent()
+        {
+            var clock = new SteppedClock();
+            await using var h = new Harness(SendCycle.PacketFlow, clock) { Answers = false };
+            var times = RecordSendTimes(h, clock);
+            await h.StartAsync();
+            await RunForAsync(clock, 30);
+            Assert.InRange(times[^1] - times[^2], 0.249, 0.252);
+        }
+
+        /// <summary>The slowed cycle does not hold up the watchdog: the session still ends at 90 s, between two datagrams.</summary>
+        [Fact]
+        public async Task SilentServer_EndsTheSessionAt90SecondsThoughTheCycleHasSlowed()
+        {
+            var clock = new SteppedClock();
+            await using var h = new Harness(SendCycle.Retail, clock) { Answers = false };
+            double endedAt = 0;
+            h.Session.LoggedOut += _ => Volatile.Write(ref endedAt, clock.Seconds);
+            double start = clock.Seconds;
+            await h.StartAsync();
+            bool Ended() => Volatile.Read(ref endedAt) != 0;
+            while (!Ended() && clock.Seconds < start + 100) await clock.StepAsync(Ended);
+            Assert.InRange(endedAt - start, 90, 90.41);
+        }
+
+        /// <summary>A zone-in puts the cycle back to normal: the new map server has answered.</summary>
+        [Fact]
+        public async Task ZoneIn_ClearsTheSlowedCycle()
+        {
+            var clock = new SteppedClock();
+            await using var h = new Harness(SendCycle.Retail, clock) { Answers = false };
+            await h.StartAsync();
+            await RunForAsync(clock, 20);
+            h.Answers = true;
+
+            double[] since = await DatagramsAfterTheZoneInAsync(h, clock, datagrams: 5, start: false);
+            AssertSchedule([1.6, 2.8, 3.6, 4.0, 4.4], since);
         }
 
         [Fact]

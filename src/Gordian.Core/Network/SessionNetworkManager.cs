@@ -35,6 +35,19 @@ namespace Gordian.Core.Network
         internal static readonly TimeSpan PacketFlowSendInterval = TimeSpan.FromMilliseconds(250);
 
         /// <summary>
+        /// Retail slows its sending while the server is silent (#1623): each datagram sent with no server datagram since the
+        /// one before makes the next gap this much longer. Measured under Ashita on LSB with the map server paused
+        /// (2026-12-23): 0.41 s growing by about 0.05 s a datagram, 1.3 s after 15 s and 2.9 s after 80 s. 3 frames at 60 fps.
+        /// </summary>
+        internal static readonly TimeSpan SilentSendIntervalStep = TimeSpan.FromSeconds(3 / 60.0);
+
+        /// <summary>
+        /// How much shorter each gap gets once the server answers again, down to <see cref="RetailSendInterval"/> (#1623):
+        /// about 0.4 s in the same retail capture.
+        /// </summary>
+        internal static readonly TimeSpan AnsweredSendIntervalStep = TimeSpan.FromSeconds(24 / 60.0);
+
+        /// <summary>
         /// Retail's zone-in hold (#991): after the 0x011 that answers S2C 0x00A, the first datagram goes 4 cycles later,
         /// the next 3 cycles after that, then 2, then one every cycle. Measured 1.611 / 1.225 / 0.818 s, then 0.408 s, the
         /// same to the millisecond into Bastok Mines and back into Bastok Markets (retail under Ashita on LSB, 2026-12-12).
@@ -47,6 +60,16 @@ namespace Gordian.Core.Network
         /// <summary>The cycle's start: the 0x011 of a zone-in restarts it, as retail's frame count does. On <see cref="_time"/>.</summary>
         private long _cycleAnchor;
         private int _cycleRestarts;
+
+        /// <summary>
+        /// The time in seconds the slowed sending has added to the current gap, and to all gaps since
+        /// <see cref="_cycleAnchor"/>. Written under <see cref="_writeLock"/> (<see cref="NoteDatagramSentLocked"/>).
+        /// </summary>
+        private double _sendSlowdown;
+        private double _cycleDelay;
+
+        /// <summary>Whether a server datagram has verified and parsed since our last datagram.</summary>
+        private bool _answeredSinceSend = true;
 
         /// <summary>
         /// The zone-in hold (under <see cref="_writeLock"/>): the cycle, counted from the 0x011, before which nothing is sent,
@@ -454,12 +477,11 @@ namespace Gordian.Core.Network
         public static readonly TimeSpan DefaultConnectionLostAfter = TimeSpan.FromSeconds(10);
 
         /// <summary>
-        /// Default for <see cref="ServerSilenceTimeout"/>: 60 seconds without a server datagram. LandSandBoat clears a map
-        /// session after <c>map.MAX_TIME_LASTUPDATE</c> (60 s by default) without a client packet, and the maintainer's
-        /// 2026-10-03 test saw the server drop the session about a minute after it stopped answering (#235). The retail
-        /// client's own timeout is not measured yet.
+        /// Default for <see cref="ServerSilenceTimeout"/>: 90 seconds without a server datagram, as retail (#1623): under
+        /// Ashita on LSB with the map server paused (2026-12-23) it recovered from 80 s of silence and gave up after 89.6 s
+        /// (one run, "Error code: FFXI-4001").
         /// </summary>
-        public static readonly TimeSpan DefaultServerSilenceTimeout = TimeSpan.FromSeconds(60);
+        public static readonly TimeSpan DefaultServerSilenceTimeout = TimeSpan.FromSeconds(90);
 
         /// <summary>The clock of the send cycle and the server-silence watchdog: the system's, or one a test moves by hand (#1363).</summary>
         private readonly TimeProvider _time;
@@ -476,7 +498,7 @@ namespace Gordian.Core.Network
         /// Time since the last datagram from the map server that verified and parsed (or since the session connected),
         /// zero while disconnected. The LandSandBoat map server sends only in reply to a client datagram
         /// (<c>MapNetworking::parse</c> then <c>send_parse</c>), and the client sends a datagram every send cycle (0.4 s, or
-        /// 250 ms at PacketFlow's rate), so a healthy session hears from it several times a second. A server that has dropped the session's key (a second
+        /// 250 ms at PacketFlow's rate; slower only while nothing answers), so a healthy session hears from it several times a second. A server that has dropped the session's key (a second
         /// login on the account, #235) cannot decrypt the client's datagrams and answers none.
         /// </summary>
         public TimeSpan TimeSinceLastServerPacket => CurrentState == SessionState.Disconnected
@@ -507,11 +529,12 @@ namespace Gordian.Core.Network
         private void RecordServerTraffic()
         {
             Volatile.Write(ref _lastServerTrafficTimestamp, _time.GetTimestamp());
+            Volatile.Write(ref _answeredSinceSend, true);
             if (_connectionLost) SetConnectionLost(false);
         }
 
         /// <summary>
-        /// The session's server-silence watchdog, run on every send cycle: turns
+        /// The session's server-silence watchdog, run on every send cycle and at least every 0.4 s between slowed ones: turns
         /// <see cref="IsConnectionLost"/> on after <see cref="ConnectionLostAfter"/> without a server datagram, and after
         /// <see cref="ServerSilenceTimeout"/> ends the session as a logout with state Timeout (8,
         /// <c>GP_GAME_LOGOUT_STATE_TIMEOUT</c>, "the client has timed out", XiPackets https://github.com/atom0s/XiPackets
@@ -1076,6 +1099,8 @@ namespace Gordian.Core.Network
             Volatile.Write(ref _sessionEndingFlag, 0);
             _positionUpdatesSuspended = false;
             Volatile.Write(ref _lastServerTrafficTimestamp, _time.GetTimestamp());
+            Volatile.Write(ref _answeredSinceSend, true);
+            ClearSendSlowdown();
             SetConnectionLost(false);
             _parser.LifecycleModule.ClearPendingLogout();
 
@@ -1314,6 +1339,7 @@ namespace Gordian.Core.Network
                 );
 
                 // 6. Send datagram over UDP wire
+                NoteDatagramSentLocked();
                 ReadOnlyMemory<byte> datagramMemory = scratchBuffer.WritableMemory.Slice(0, datagramLength);
                 await socket.SendToAsync(datagramMemory, SocketFlags.None, remoteEndpoint, token).ConfigureAwait(false);
                 _performance.RecordOutboundDatagram(datagramLength);
@@ -1330,12 +1356,36 @@ namespace Gordian.Core.Network
         }
 
         /// <summary>
+        /// Sets the gap after the datagram being sent (#1623): longer by <see cref="SilentSendIntervalStep"/> when the server
+        /// has not answered since the one before, shorter by <see cref="AnsweredSendIntervalStep"/> when it has. Retail's
+        /// send cycle only: PacketFlow's keeps its rate. Call under <see cref="_writeLock"/>.
+        /// </summary>
+        private void NoteDatagramSentLocked()
+        {
+            bool answered = Volatile.Read(ref _answeredSinceSend);
+            Volatile.Write(ref _answeredSinceSend, false);
+            if (Profile.SendCycle != SendCycle.Retail) return;
+            _sendSlowdown = answered
+                ? Math.Max(0, _sendSlowdown - AnsweredSendIntervalStep.TotalSeconds)
+                : _sendSlowdown + SilentSendIntervalStep.TotalSeconds;
+            Volatile.Write(ref _cycleDelay, _cycleDelay + _sendSlowdown);
+        }
+
+        /// <summary>Puts the send cycle back at its normal rate.</summary>
+        private void ClearSendSlowdown()
+        {
+            _sendSlowdown = 0;
+            Volatile.Write(ref _cycleDelay, 0);
+        }
+
+        /// <summary>
         /// Restarts the cycle at the zone-in's 0x011 and holds the next datagrams back by <see cref="ZoneInHoldCycles"/>.
         /// Call under <see cref="_writeLock"/>.
         /// </summary>
         private void StartZoneInHoldLocked()
         {
             Volatile.Write(ref _cycleAnchor, _time.GetTimestamp());
+            ClearSendSlowdown(); // the 0x011 answers the new map server's 0x00A
             Interlocked.Increment(ref _cycleRestarts);
             _zoneInHoldStage = 0;
             _holdUntilCycle = ZoneInHoldCycles[0];
@@ -1358,8 +1408,9 @@ namespace Gordian.Core.Network
 
         /// <summary>
         /// Waits for the next cycle (<see cref="SendInterval"/>), counted from <see cref="_cycleAnchor"/> rather than from
-        /// the last wake, so the cadence does not drift by the flush's own time. Returns false when the cycle was restarted
-        /// meanwhile (the caller waits again).
+        /// the last wake, so the cadence does not drift by the flush's own time. A silent server pushes the cycles back by
+        /// <see cref="_cycleDelay"/>. Returns false when the cycle was restarted meanwhile, or after one interval of a longer
+        /// wait so the server-silence watchdog stays on time (the caller waits again).
         /// </summary>
         private async Task<bool> WaitForCycleAsync(CancellationToken token)
         {
@@ -1371,13 +1422,16 @@ namespace Gordian.Core.Network
             }
             long anchor = Volatile.Read(ref _cycleAnchor);
             double interval = SendInterval.TotalSeconds;
-            double elapsed = _time.GetElapsedTime(anchor).TotalSeconds;
+            double elapsed = _time.GetElapsedTime(anchor).TotalSeconds - Volatile.Read(ref _cycleDelay);
             // The next cycle after the last one sent and after now: a stall past several cycles sends once, not a burst, and
             // a timer that wakes a little early does not send the same cycle twice.
             long cycle = Math.Max(_loopCycle + 1, (long)Math.Floor(elapsed / interval) + 1);
             double wait = cycle * interval - elapsed;
+            // Half a millisecond over is rounding, not a slowed cycle.
+            bool slowed = wait > interval + 0.0005;
+            if (slowed) wait = interval;
             if (wait > 0) await Task.Delay(TimeSpan.FromMilliseconds(Math.Ceiling(wait * 1000)), _time, token).ConfigureAwait(false);
-            if (Volatile.Read(ref _cycleRestarts) != restarts) return false;
+            if (slowed || Volatile.Read(ref _cycleRestarts) != restarts) return false;
             _loopCycle = cycle;
             return true;
         }
@@ -1395,11 +1449,11 @@ namespace Gordian.Core.Network
                 {
                     try
                     {
-                        if (!await WaitForCycleAsync(token).ConfigureAwait(false)) continue;
+                        bool cycleDue = await WaitForCycleAsync(token).ConfigureAwait(false);
 
                         // May end the session (server silent past the timeout); the loop then stops on the cancelled token.
                         CheckServerSilence();
-                        if (SessionEnding || token.IsCancellationRequested) continue;
+                        if (!cycleDue || SessionEnding || token.IsCancellationRequested) continue;
 
                         if (_serverEndpoint == null) continue;
 
