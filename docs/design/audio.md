@@ -219,7 +219,7 @@ Zone sound sources are Section 0x05 generators whose linked data is a 0x3D sound
 
 | Op | Name (PS2) | Layout | Example |
 |---|---|---|---|
-| init 0x01 | standard setup | linked data id = the 0x3D section name, resolved in the generator's directory then its parents; base position (internal space) | San d'Oria `seso/se01` → `2003` |
+| init 0x01 | standard setup | linked data id = the 0x3D section name, resolved in the generator's directory then its parents, a lift's (`@...`) also beside its directory ([Lift sounds](#lift-sounds-1241)); base position (internal space) | San d'Oria `seso/se01` → `2003` |
 | init 0x4C | `InitSoundElemParam` (audio range) | `f32 far, f32 near, f32 ?` | Bibiki Bay `mina` 60 / 10, `gake` 80 / 40, `hama` 60 / 25; San d'Oria 8-30 / 0 |
 | init 0x6B | `InitPathSound` | arg 0: 0x4A path section name | `mina`, `gake`, `hama`, `kiji`, `choc` |
 | init 0x68 | `InitCorrectKeyTimeVolume` | arg 1: 0x19 key curve name | `tmvo` |

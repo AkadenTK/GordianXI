@@ -1,8 +1,8 @@
 // src/Gordian.Core/Resources/Graphics/LiftRoutineDecoder.cs
 using System;
-using System.Buffers.Binary;
 using System.Collections.Generic;
 using Gordian.Core.Resources.Containers;
+using Gordian.Core.Resources.Events;
 
 namespace Gordian.Core.Resources.Graphics
 {
@@ -12,7 +12,7 @@ namespace Gordian.Core.Resources.Graphics
     /// from floor 0 to floor 1 and <c>mv10</c> back; <c>mv00</c> / <c>mv11</c> hold it at a floor. Op 0x1D is the move, over its
     /// duration in 60 Hz frames (<b>Beyond xi-tools:</b> read from the five retail zones with lifts, 2026-12-22, #1241):
     /// Metalworks and Palborough Mines 480, Davoi 200, Fort Ghelsba 400, Pso'Xja 480 or 720, the same both ways.
-    /// Command layout as <see cref="EffectRoutineDecoder"/>; the floors are the Section 0x36 record's (xi-tools
+    /// Command layout as <see cref="SceneRoutine"/>; the floors are the Section 0x36 record's (xi-tools
     /// docs/zone/elevators.md, https://github.com/vekien/xi-tools).
     /// </summary>
     public static class LiftRoutineDecoder
@@ -23,7 +23,6 @@ namespace Gordian.Core.Resources.Graphics
         /// <summary>The routine that takes a lift from its record's floor 1 to its floor 0.</summary>
         public const string ToFloor0 = "mv10";
 
-        private const byte OpEnd = 0x00;
         private const byte OpLiftMove = 0x1D;
         private const float FramesPerSecond = 60.0f;
 
@@ -50,13 +49,12 @@ namespace Gordian.Core.Resources.Graphics
         /// <summary>The duration of a routine's lift move in 60 Hz frames, 0 when it has none.</summary>
         internal static int MoveFrames(ReadOnlySpan<byte> payload)
         {
-            if (payload.Length < 0x20) return 0;
-            int p = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(0x14)) - DatSectionHeader.HeaderSize;
-            while (p >= 0 && p + 8 <= payload.Length && payload[p] != OpEnd)
+            if (SceneRoutine.Decode(payload, string.Empty) is not { } routine) return 0;
+            foreach (SceneCommand command in routine.Commands)
             {
-                if (payload[p] == OpLiftMove) return BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 6));
-                p += Math.Max(1, BinaryPrimitives.ReadUInt16LittleEndian(payload.Slice(p + 1)) & 0x1F) * 4;
+                if (command.Opcode == OpLiftMove) return command.Duration;
             }
+
             return 0;
         }
     }

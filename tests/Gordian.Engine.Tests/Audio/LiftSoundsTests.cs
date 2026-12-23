@@ -122,61 +122,87 @@ namespace Gordian.Engine.Tests.Audio
             return DatDirectoryTree.Build(PresentationDatBuilder.Dat(dat.ToArray()));
         }
 
-        [Fact]
-        public void Tracker_ReportsALegThatStartsInView()
+        /// <summary>A world with lift <c>@6l0</c>, whose elevator is on a leg to floor 1 that arrived at 1000.6.</summary>
+        private static (WorldState World, WorldEntity Elevator) LiftWorld()
         {
             var platform = new MovingPlatform("@6l0", new Vector2(-59, -15), new Vector2(-53, -9), -10.0f, -10.0f, 2.0f, FromRecord: true, Floor0: 2.0f, Floor1: -10.0f);
             var world = new WorldState { Collision = new ZoneCollisionMesh(Array.Empty<CollisionTriangle>()) { MovingPlatforms = new[] { platform } } };
-            var elevator = new WorldEntity(1, 1, EntityType.Elevator)
-            {
-                TransportId = "@6l0",
-                TransportStartSeconds = 1000,
-                AnimationState = MovingPlatforms.AnimationDown,
-                IsSpawned = true,
-            };
+            var elevator = new WorldEntity(1, 1, EntityType.Elevator) { TransportId = "@6l0", IsSpawned = true };
+            SetOff(elevator, 1000, 1000.6, MovingPlatforms.AnimationDown);
             world.UpsertEntity(elevator);
-            var tracker = new LiftLegTracker();
+            return (world, elevator);
+        }
+
+        private static void SetOff(WorldEntity elevator, uint stamp, double arrival, byte animation)
+        {
+            elevator.TransportStartSeconds = stamp;
+            elevator.TransportObservedSeconds = arrival;
+            elevator.AnimationState = animation;
+        }
+
+        private static List<LiftLegTracker.Leg> Update(LiftLegTracker tracker, WorldState world, double now)
+        {
             var legs = new List<LiftLegTracker.Leg>();
-            double now = 1005.0;
-
-            tracker.Update(world, now, legs); // first seen, already under way
-            Assert.Empty(legs);
             tracker.Update(world, now, legs);
-            Assert.Empty(legs);
+            return legs;
+        }
 
-            elevator.TransportStartSeconds = 1018;
-            elevator.TransportObservedSeconds = 1018.6;
-            now = 1018.7;
-            elevator.AnimationState = MovingPlatforms.AnimationUp;
-            tracker.Update(world, now, legs);
-            Assert.Equal(("@6l0", "mv10"), (Assert.Single(legs).LiftId, legs[0].Routine));
-            tracker.Update(world, now, legs);
-            Assert.Empty(legs);
+        [Fact]
+        public void Tracker_ReportsEachNewLegOnce()
+        {
+            var (world, elevator) = LiftWorld();
+            var tracker = new LiftLegTracker();
+            Update(tracker, world, 1000.7);
 
-            elevator.TransportStartSeconds = 1036;
-            elevator.TransportObservedSeconds = 1036.6;
-            now = 1036.7;
-            elevator.AnimationState = MovingPlatforms.AnimationDown;
-            tracker.Update(world, now, legs);
-            Assert.Equal("mv01", Assert.Single(legs).Routine);
+            SetOff(elevator, 1018, 1018.6, MovingPlatforms.AnimationUp);
+            LiftLegTracker.Leg leg = Assert.Single(Update(tracker, world, 1018.7));
+            Assert.Equal(("@6l0", "mv10"), (leg.LiftId, leg.Routine));
+            Assert.Empty(Update(tracker, world, 1018.8));
 
-            // The window was minimised: the leg is well under way at the next update.
-            elevator.TransportStartSeconds = 1054;
-            elevator.TransportObservedSeconds = 1054.6;
-            now = 1059.0;
-            tracker.Update(world, now, legs);
-            Assert.Empty(legs);
+            SetOff(elevator, 1036, 1036.6, MovingPlatforms.AnimationDown);
+            Assert.Equal("mv01", Assert.Single(Update(tracker, world, 1036.7)).Routine);
+        }
 
-            // Out of view and back: the entity is new, so its leg was not seen arriving.
-            elevator.TransportStartSeconds = 1072;
-            elevator.TransportObservedSeconds = 0.0;
-            now = 1075.0;
-            tracker.Update(world, now, legs);
-            Assert.Empty(legs);
+        [Fact]
+        public void Tracker_ALiftFirstSeenStartsNothing()
+        {
+            var (world, _) = LiftWorld();
+            Assert.Empty(Update(new LiftLegTracker(), world, 1000.7)); // even one that has just set off
+        }
 
-            tracker.Clear();
-            tracker.Update(world, now, legs); // another character's view of it
-            Assert.Empty(legs);
+        [Fact]
+        public void Tracker_ClearForgetsTheLifts()
+        {
+            var (world, elevator) = LiftWorld();
+            var tracker = new LiftLegTracker();
+            Update(tracker, world, 1000.7);
+
+            tracker.Clear(); // another character's view, which first sees the lift on its next leg
+            SetOff(elevator, 1018, 1018.6, MovingPlatforms.AnimationUp);
+            Assert.Empty(Update(tracker, world, 1018.7));
+        }
+
+        [Fact]
+        public void Tracker_ALegFoundLateStartsNothing()
+        {
+            var (world, elevator) = LiftWorld();
+            var tracker = new LiftLegTracker();
+            Update(tracker, world, 1000.7);
+
+            SetOff(elevator, 1018, 1018.6, MovingPlatforms.AnimationUp);
+            Assert.Empty(Update(tracker, world, 1023.0)); // the window was minimised meanwhile
+            Assert.Empty(Update(tracker, world, 1023.1));
+        }
+
+        [Fact]
+        public void Tracker_ALiftSeenAgainStartsNothing()
+        {
+            var (world, elevator) = LiftWorld();
+            var tracker = new LiftLegTracker();
+            Update(tracker, world, 1000.7);
+
+            SetOff(elevator, 1018, 0.0, MovingPlatforms.AnimationUp); // out of view and back: its leg was not seen arriving
+            Assert.Empty(Update(tracker, world, 1018.7));
         }
     }
 }

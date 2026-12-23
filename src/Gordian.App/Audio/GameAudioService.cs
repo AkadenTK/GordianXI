@@ -543,7 +543,7 @@ namespace Gordian.App.Audio
         private sealed record LiftVoice(int Handle, LiftSound Sound, Vector3 Lift, long StartedAt);
 
         /// <summary>The sounds of each lift's move routines in the zone (<see cref="LiftSoundDecoder"/>).</summary>
-        private IReadOnlyDictionary<(string LiftId, string Routine), IReadOnlyList<LiftSound>> _liftSounds =
+        private volatile IReadOnlyDictionary<(string LiftId, string Routine), IReadOnlyList<LiftSound>> _liftSounds =
             new Dictionary<(string, string), IReadOnlyList<LiftSound>>();
         private readonly LiftLegTracker _liftLegs = new();
         private readonly List<LiftLegTracker.Leg> _liftLegsStarted = new();
