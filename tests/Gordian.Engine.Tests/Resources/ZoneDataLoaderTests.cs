@@ -358,6 +358,7 @@ namespace Gordian.Engine.Tests.Resources
             {
                 BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0x78, 4), 0xD0 + 16); // Section 3 stream
                 BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0xD0, 4), 0x53 | (3u << 8));
+                BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(0xD4, 4), 0.2f);
             }
             return payload;
         }
@@ -422,7 +423,7 @@ namespace Gordian.Engine.Tests.Resources
             Assert.Equal(expected, LoadEffects(SharedGlow(), null,
                 BuildChunk(DatSectionType.ParticleGenerator, BuildGlowGenerator(autoRun, lifeSpan: 0), "g004")).EffectLayers.Count);
 
-        /// <summary>#1575: updater 0x53 marks a light's glow, and its z offset reaches the layer for the depth test.</summary>
+        /// <summary>#1575: updater 0x53 marks a light's glow with its source's size, and its z offset reaches the layer for the depth test.</summary>
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
@@ -431,7 +432,7 @@ namespace Gordian.Engine.Tests.Resources
             var layer = Assert.Single(LoadEffects(SharedGlow(), null,
                 BuildChunk(DatSectionType.ParticleGenerator, BuildGlowGenerator(zOffset: -2f, probed: probed), "gw06")).EffectLayers);
 
-            Assert.Equal(probed, layer.OcclusionProbed);
+            Assert.Equal(probed ? 0.2f : null, layer.GlowSourceSize);
             Assert.Equal(-2f, layer.DepthOffset);
         }
 

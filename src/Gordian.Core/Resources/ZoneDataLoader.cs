@@ -111,7 +111,7 @@ namespace Gordian.Core.Resources
             layer.IgnoreTextureAlpha = (gen.Setup?.IgnoreTextureAlpha ?? false) || gen.IgnoreTextureAlpha;
             layer.AlphaOverride = gen.AlphaOverride;
             layer.GroundColored = gen.GroundColored;
-            layer.OcclusionProbed = gen.OcclusionProbed;
+            layer.GlowSourceSize = gen.GlowSourceSize;
             layer.AuthoredOrder = authoredOrder.TryGetValue(gen, out int order) ? order : int.MaxValue;
             layer.DepthOffset = gen.ProjectionBias;
             layer.DayOfWeekColors = gen.DayOfWeekColors;

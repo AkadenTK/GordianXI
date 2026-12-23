@@ -440,7 +440,7 @@ void main()
     // particle likewise stays behind its wearer (the Afterglow's +0.2, #8).
     // SkyLayerParams.w = -1 + d (d < 0): an action effect's negative z offset is depth-tested -d yalms nearer the eye, so
     // the level up text is drawn over the character it rises from (#581), and a light's glow over the lamp and beams in
-    // front of it (#1575). The pull stops short of the eye: a glow's offset can be longer than the way to it.
+    // front of it (#1575). Every pull stops a yalm short of the eye: a glow's offset can be longer than the way to it.
     if (SkyLayerParams.w > 1.5 || SkyLayerParams.w < -0.5)
     {
         float shift = SkyLayerParams.w > 1.5 ? SkyLayerParams.w - 2.0 : SkyLayerParams.w + 1.0;

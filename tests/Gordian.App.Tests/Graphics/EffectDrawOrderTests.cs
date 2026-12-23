@@ -164,9 +164,9 @@ namespace Gordian.App.Tests.Graphics
         [InlineData(false, false, -1f, false)]
         [InlineData(false, true, -1f, true)]
         [InlineData(false, true, -2f, false)]
-        public void OnlyGlowsAndActionEffects_ArePulledByTheirZOffset(bool probed, bool action, float offset, bool expected) =>
+        public void OnlyGlowsAndActionEffects_ArePulledByTheirZOffset(bool glow, bool action, float offset, bool expected) =>
             Assert.Equal(expected, ZoneTerrainRenderer.PullsDepth(
-                new WeatherSkyLayer { IsWorldEffect = true, OcclusionProbed = probed, DepthOffset = offset }, action));
+                new WeatherSkyLayer { IsWorldEffect = true, GlowSourceSize = glow ? 0.2f : null, DepthOffset = offset }, action));
 
         [Fact]
         public void StaticOverlayWithNegativeZOffset_IsPulledAFixedDistance_NotDecalBiased()

@@ -319,11 +319,11 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// True when <paramref name="layer"/> is depth-tested its negative z offset nearer the eye: an action effect's
-        /// particle up to <see cref="MaxPullDepth"/>, and a light's glow (<see cref="WeatherSkyLayer.OcclusionProbed"/>,
-        /// #1575) at any offset (0 to -10 yalms in the zones).
+        /// particle up to <see cref="MaxPullDepth"/>, and a light's glow (<see cref="WeatherSkyLayer.GlowSourceSize"/>,
+        /// #1575) at any offset (up to 12 yalms in the zones, but one).
         /// </summary>
         internal static bool PullsDepth(WeatherSkyLayer layer, bool pullDepth) =>
-            layer.DepthOffset < 0 && (layer.OcclusionProbed || (pullDepth && layer.DepthOffset >= -MaxPullDepth));
+            layer.DepthOffset < 0 && (layer.GlowSourceSize != null || (pullDepth && layer.DepthOffset >= -MaxPullDepth));
 
         /// <summary>
         /// The client's opaque snap: an alpha-blended particle mesh at half alpha or more draws fully opaque (xi-model-viewer,
@@ -1292,6 +1292,7 @@ namespace Gordian.App.Graphics
 
             _entityRenderer?.ResetEnvironmentProbes();
             _lightSourceVisibility.Clear();
+            ClearGlowVisibility();
             _actorEffects.Clear();
             _appearances.Clear();
             ClearWeaponEffects();
@@ -2537,6 +2538,7 @@ namespace Gordian.App.Graphics
                 _effectDrawList.Sort(EffectDrawOrder);
 
 
+                UpdateGlowVisibility(camera);
                 Pipeline? currentEffectPipeline = null;
                 foreach (var (effectMesh, _, emitter, anchor, onModel, _, action, spanLength, sizeScale, _) in _effectDrawList)
                 {
@@ -3114,6 +3116,7 @@ namespace Gordian.App.Graphics
                 {
                     textureFactor.W = 1.0f;
                 }
+                if (textureFactor.W > 0.001f && layer.GlowSourceSize is { } sourceSize) textureFactor.W *= GlowVisibility(layer, center, sourceSize);
                 if (textureFactor.W <= 0.001f) return false;
             }
 
@@ -3227,6 +3230,7 @@ namespace Gordian.App.Graphics
                     blended = _uploads.PushGeometry<MeshVertex>(morphVertices);
                 }
                 Vector3 position = ToDisplay(spanned);
+                float opacity = textureFactor.W;
                 var subOffsets = particle.SubOffsets;
                 int drawCount = subOffsets?.Length ?? 1;
                 for (int i = 0; i < drawCount; i++)
@@ -3240,6 +3244,12 @@ namespace Gordian.App.Graphics
                         world = worldFacing ? oriented * Matrix4x4.CreateTranslation(center) : world * actorFrame;
                     }
                     if (!frustum.IntersectsSphere(center, radius)) continue;
+                    if (layer.GlowSourceSize is { } sourceSize)
+                    {
+                        float seen = GlowVisibility(emitter, center, sourceSize);
+                        if (seen <= 0.0f) continue;
+                        textureFactor.W = opacity * seen;
+                    }
                     if (SubmitGeneratorDraw(skyMesh, world, particle.TexCoordTranslate, 3.0f, textureFactor, sceneUniform, ref currentPipeline, pushDepth: onModel, pullDepth: action, vertices: blended))
                     {
                         drawn++;

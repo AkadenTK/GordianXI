@@ -231,7 +231,7 @@ namespace Gordian.Engine.Graphics
     /// spherical spawn scatter, rotation/scale velocity and variance, incremental rotation, oscillation, dampening,
     /// velocity rotation, progress and clock curves for position/rotation/scale/color/UV/velocity, color transforms,
     /// constant and integrated UV scroll, single/double-range distance fades, birth and per-frame daylight tints, day-of-week and moon-phase tints,
-    /// occlusion probes, the repeat expiration handler and child generators). Weather generators follow or anchor to the
+    /// the repeat expiration handler and child generators). Weather generators follow or anchor to the
     /// camera, scatter camera-oriented spawn shells, and batch their particles as sub-particle offsets drawn with one
     /// particle's state. Specular opcodes are ignored.
     /// Generator semantics referenced from xi-model-viewer (https://github.com/vekien/xi-model-viewer,
@@ -1318,7 +1318,7 @@ namespace Gordian.Engine.Graphics
                     p.MoonPhaseTint = TintAt(op, 12, frame.MoonPhase);
                     break;
 
-                case 0x53: // OcclusionUpdater: the renderer's (WeatherSkyLayer.OcclusionProbed)
+                case 0x53: // OcclusionUpdater: the renderer's (WeatherSkyLayer.GlowSourceSize)
                     break;
 
                 case 0x54: if (Progress(p, slot, null, out v)) p.TexCoordTranslate += new Vector2(v * frames, 0f); break;

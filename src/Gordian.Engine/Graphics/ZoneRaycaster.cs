@@ -53,6 +53,72 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
+        /// How close to a light solid meshes are ignored by <see cref="VisibleShare"/> (yalms, chosen): the lamp or bracket
+        /// the light sits in.
+        /// </summary>
+        public const float LightHousing = 1.0f;
+
+        /// <summary>
+        /// The share (0 to 1) of a light of <paramref name="size"/> yalms at <paramref name="source"/> that is seen from
+        /// <paramref name="eye"/>: a ray to its centre and one to each side along <paramref name="right"/> and
+        /// <paramref name="up"/> (#1575). The backs of single-sided meshes, which are not drawn, hide nothing. Milliseconds
+        /// in a big zone, so not for the render thread.
+        /// </summary>
+        public static float VisibleShare(ZoneGeometry zone, Vector3 eye, Vector3 source, Vector3 right, Vector3 up, float size)
+        {
+            Vector3 toSource = source - eye;
+            float reach = toSource.Length() - LightHousing;
+            if (reach <= 0.0f) return 1.0f;
+            Vector3 along = Vector3.Normalize(toSource);
+            var inverse = new Vector3(1.0f / along.X, 1.0f / along.Y, 1.0f / along.Z);
+
+            Span<Vector3> rays = [toSource, toSource + right * size, toSource - right * size, toSource + up * size, toSource - up * size];
+            for (int i = 0; i < rays.Length; i++) rays[i] = Vector3.Normalize(rays[i]);
+            int open = rays.Length;
+            var margin = new Vector3(size);
+            var groups = zone.MeshGroups;
+            for (int g = 0; g < groups.Count && open > 0; g++)
+            {
+                var group = groups[g];
+                if (group.IsWater || group.IsBlend || !RayHitsBox(eye, inverse, group.MinBounds - margin, group.MaxBounds + margin, reach)) continue;
+
+                var vertices = group.Vertices;
+                var indices = group.Indices;
+                if (vertices.Length > 0 && indices.Length > 0)
+                {
+                    for (int i = 0; i + 2 < indices.Length && open > 0; i += 3)
+                    {
+                        open = CloseRays(rays, open, eye, vertices[indices[i]].Position, vertices[indices[i + 1]].Position, vertices[indices[i + 2]].Position, reach, group.NoCull);
+                    }
+                }
+                else if (group.RayPositions is { } positions && group.RayIndices is { } rayIndices)
+                {
+                    for (int i = 0; i + 2 < rayIndices.Length && open > 0; i += 3)
+                    {
+                        open = CloseRays(rays, open, eye, positions[rayIndices[i]], positions[rayIndices[i + 1]], positions[rayIndices[i + 2]], reach, group.NoCull);
+                    }
+                }
+            }
+            return open / (float)rays.Length;
+        }
+
+        /// <summary>
+        /// Moves the rays the triangle stops behind the first <paramref name="open"/> ones and returns how many are left. Zone
+        /// triangles wind with their normal opposite (b - a) x (c - a), so a ray along the cross product meets the front.
+        /// </summary>
+        private static int CloseRays(Span<Vector3> rays, int open, Vector3 origin, Vector3 a, Vector3 b, Vector3 c, float reach, bool noCull)
+        {
+            for (int i = open - 1; i >= 0; i--)
+            {
+                if (!RayHitsTriangle(origin, rays[i], a, b, c, reach)) continue;
+                if (!noCull && Vector3.Dot(rays[i], Vector3.Cross(b - a, c - a)) <= 0.0f) continue;
+                (rays[i], rays[open - 1]) = (rays[open - 1], rays[i]);
+                open--;
+            }
+            return open;
+        }
+
+        /// <summary>
         /// Finds the solid mesh group whose surface lies nearest straight below <paramref name="origin"/> (display space,
         /// +Y up) within <paramref name="maxDistance"/>, or null when there is none (e.g. over open water).
         /// </summary>
@@ -113,7 +179,6 @@ namespace Gordian.Engine.Graphics
             return exit >= MathF.Max(enter, 0.0f) && enter <= maxDistance;
         }
 
-        // Möller–Trumbore, double-sided (zone geometry is drawn without culling).
         private static bool RayHitsTriangle(Vector3 origin, Vector3 direction, Vector3 a, Vector3 b, Vector3 c, float maxDistance)
         {
             float t = RayTriangleDistance(origin, direction, a, b, c);
@@ -121,7 +186,7 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
-        /// Distance along the ray to the triangle, or -1 on a miss.
+        /// Distance along the ray to the triangle (Möller–Trumbore, either side), or -1 on a miss.
         /// </summary>
         private static float RayTriangleDistance(Vector3 origin, Vector3 direction, Vector3 a, Vector3 b, Vector3 c)
         {
