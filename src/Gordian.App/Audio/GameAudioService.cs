@@ -496,7 +496,6 @@ namespace Gordian.App.Audio
         /// character running straight away from a posed camera, step 107006 per ear against its file at 4.2 / 5.8 / 9.0 / 12.4
         /// / 15.8 / 19.2 / 22.6 / 24.2 yalms: -6.5 / -6.5 / -7.5 / -9.2 / -11.1 / -14.0 / -17.7 / -20.3 dB, the curve within
         /// 0.7 dB; a line through them is silent at 28.6. A second take was within 0.6 dB, a third 1.5-2 dB louder throughout.
-        /// GordianXI played them at the file's level to 4 yalms.
         /// </summary>
         public const float FootstepGain = 0.484f;
 

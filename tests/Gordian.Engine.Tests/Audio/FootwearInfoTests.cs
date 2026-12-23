@@ -1,4 +1,5 @@
 // tests/Gordian.Engine.Tests/Audio/FootwearInfoTests.cs
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -91,6 +92,12 @@ namespace Gordian.Engine.Tests.Audio
             Assert.Equal(130006, GrassStep());
 
             Assert.NotEqual('k', cache.Of(rider, rm).MovementChar);
+
+            // The step sounds ask for every actor nearby on every frame: a DAT already read costs no garbage.
+            cache.OfSteps(rider, rm);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++) cache.OfSteps(rider, rm);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
 
             // A worker reads the mount's DAT; until then its movement type is unset.
             int GrassStep()

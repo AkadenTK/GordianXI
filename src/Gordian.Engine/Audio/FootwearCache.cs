@@ -92,18 +92,21 @@ namespace Gordian.Engine.Audio
 
             if (!_byFile.TryGetValue(fileId, out FootwearInfo info) && _byFile.TryAdd(fileId, Unread))
             {
-                _ = Task.Run(() =>
-                {
-                    byte[]? dat = resources.LoadDatBytesByFileId(fileId);
-                    if (dat is not null && FootwearInfo.TryRead(dat, out FootwearInfo read))
-                    {
-                        _byFile[fileId] = read;
-                    }
-                });
+                StartRead(fileId, resources);
                 info = Unread;
             }
 
             return info;
         }
+
+        /// <summary>Reads a DAT on a worker. Apart from <see cref="Read"/>, whose hits run every frame, so those allocate no closure.</summary>
+        private void StartRead(int fileId, ResourceManager resources) => _ = Task.Run(() =>
+        {
+            byte[]? dat = resources.LoadDatBytesByFileId(fileId);
+            if (dat is not null && FootwearInfo.TryRead(dat, out FootwearInfo read))
+            {
+                _byFile[fileId] = read;
+            }
+        });
     }
 }
