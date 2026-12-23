@@ -58,7 +58,7 @@ namespace Gordian.Core.Resources.Vfs
         /// Writes the Mods settings page's switches and pack order to <c>vfs.json</c> (#382). With the saved
         /// <c>hotReload</c> on it reloads, as a hot reload of that save would; with it off the packs stay as they are
         /// until a reload (<see cref="IsReloadPending"/>), and only the hot reload watcher is stopped. False when there
-        /// is no resources folder or the file cannot be written; nothing changes then.
+        /// is no resources folder or the file cannot be read or written; nothing changes then.
         /// </summary>
         bool SaveSettings(VfsSettings settings);
 

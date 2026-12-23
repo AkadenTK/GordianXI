@@ -164,12 +164,10 @@ namespace Gordian.Core.Resources.Vfs
             string datsRoot = Path.Combine(_resourcesDirectory, "dats");
             string assetsRoot = Path.Combine(_resourcesDirectory, "assets");
 
-            var discoveredDats = DiscoverPacks(datsRoot);
-            var discoveredAssets = DiscoverPacks(assetsRoot);
-
-            bool configUpdated = _config.SyncDiscoveredPacks(discoveredDats, discoveredAssets);
+            bool configUpdated = SyncWithPackFolders(_config);
             bool saveFailed = usable && configUpdated && !SaveOwnConfig(_config, configPath);
-            if (saveFailed || load == VfsConfigLoad.Unreadable)
+            _configUnread = load == VfsConfigLoad.Unreadable;
+            if (saveFailed || _configUnread)
             {
                 ScheduleConfigRetry();
             }
@@ -221,6 +219,9 @@ namespace Gordian.Core.Resources.Vfs
         private Timer? _configRetryTimer;
         private int _configRetries;
 
+        /// <summary>True when the last reload could not read <c>vfs.json</c>, so a retry must reload and not only save.</summary>
+        private bool _configUnread;
+
         /// <summary>
         /// Looks at <c>vfs.json</c> again shortly, as another program had it open (#1621): on Windows a save fails while
         /// one reads the file, and nothing else would add a discovered pack to it. Called under <see cref="_lock"/>.
@@ -247,40 +248,48 @@ namespace Gordian.Core.Resources.Vfs
             _configRetryTimer = null;
         }
 
-        /// <summary>Reloads once <c>vfs.json</c> can be read and written again, which reads it afresh and saves what is missing.</summary>
+        /// <summary>
+        /// Tries again what failed. A file that could not be read is reloaded once it can be. A failed save is only saved
+        /// again, onto the file as it is now, so a file that can never be written does not re-mount the packs each time.
+        /// </summary>
         private void OnConfigRetry(object? state)
         {
             lock (_lock)
             {
                 if (_disposed || _configRetryTimer == null) return; // a reload or a Save got there first
-                if (!CanOpenConfig())
+
+                string configPath = Path.Combine(_resourcesDirectory, ConfigFileName);
+                var load = VfsConfig.Load(configPath, out var config, retry: true);
+                if (load == VfsConfigLoad.Unreadable)
                 {
                     ScheduleConfigRetry();
                     return;
                 }
+                StopConfigRetry();
+
+                if (!_configUnread)
+                {
+                    if (load != VfsConfigLoad.Invalid && SyncWithPackFolders(config) && !SaveOwnConfig(config, configPath, retry: true))
+                    {
+                        ScheduleConfigRetry();
+                        return;
+                    }
+                    // The player may have edited the file since it was mounted, so the watcher must not take this save for ours.
+                    _ownConfigText = null;
+                    _configRetries = 0;
+                    GordianLog.Info(LogCategories.Vfs, "vfs.json is free again: the packs found are in it.");
+                    return;
+                }
             }
 
-            GordianLog.Info(LogCategories.Vfs, "vfs.json is free again: re-mounting packs.");
+            GordianLog.Info(LogCategories.Vfs, "vfs.json can be read again: re-mounting packs.");
             Reload();
         }
 
-        /// <summary>True when <c>vfs.json</c> can be opened to read and write, or is not there. Leaves the file as it is.</summary>
-        private bool CanOpenConfig()
-        {
-            try
-            {
-                using var stream = new FileStream(Path.Combine(_resourcesDirectory, ConfigFileName), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
-                return true;
-            }
-            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
-            {
-                return true;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return false;
-            }
-        }
+        /// <summary>Adds the packs found in the resources folder to <paramref name="config"/>, switched off; true when it changed.</summary>
+        private bool SyncWithPackFolders(VfsConfig config) =>
+            config.SyncDiscoveredPacks(DiscoverPacks(Path.Combine(_resourcesDirectory, "dats")),
+                                       DiscoverPacks(Path.Combine(_resourcesDirectory, "assets")));
 
         private static List<string> DiscoverPacks(string rootDirectory)
         {
@@ -478,8 +487,7 @@ namespace Gordian.Core.Resources.Vfs
                 {
                     return false; // saving now would drop what the page does not show
                 }
-                config.SyncDiscoveredPacks(DiscoverPacks(Path.Combine(_resourcesDirectory, "dats")),
-                                           DiscoverPacks(Path.Combine(_resourcesDirectory, "assets")));
+                SyncWithPackFolders(config);
                 config.ApplySettings(settings);
                 if (!SaveOwnConfig(config, configPath))
                 {
@@ -539,10 +547,10 @@ namespace Gordian.Core.Resources.Vfs
         /// Writes vfs.json and remembers its text, so the watcher does not reload a second time for our own save. False
         /// when the file could not be written. Called under <see cref="_lock"/>.
         /// </summary>
-        private bool SaveOwnConfig(VfsConfig config, string configPath)
+        private bool SaveOwnConfig(VfsConfig config, string configPath, bool retry = false)
         {
             ConfigWriting?.Invoke();
-            bool saved = config.TrySave(configPath, out string text);
+            bool saved = config.TrySave(configPath, out string text, retry);
             _ownConfigText = saved ? text : null;
             if (saved) ConfigWritten?.Invoke();
             return saved;

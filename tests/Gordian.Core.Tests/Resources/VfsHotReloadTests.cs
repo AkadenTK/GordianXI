@@ -250,6 +250,28 @@ namespace Gordian.Core.Tests.Resources
             Assert.True(saved.Dats.Single(p => p.Id == "Other").Enabled);
         }
 
+        /// <summary>A vfs.json that can never be written is given up on, without re-mounting the packs at each try (#1621).</summary>
+        [Fact]
+        public async Task VfsJsonThatCanNeverBeSaved_IsGivenUpOn_WithoutReloading()
+        {
+            WriteConfig(hotReload: false);
+            using var vfs = new VirtualFileSystem(_game, _resources) { ConfigRetryDelay = TimeSpan.FromMilliseconds(1) };
+            File.SetAttributes(ConfigPath, FileAttributes.ReadOnly);
+            AddPack("NewPack", "new pack");
+            int saves = 0, reloads = 0;
+            vfs.ConfigWriting = () => Interlocked.Increment(ref saves);
+            vfs.OnReloaded += () => Interlocked.Increment(ref reloads);
+
+            vfs.Reload();
+            int expected = 1 + VirtualFileSystem.MaxConfigRetries;
+            Assert.True(await WaitUntilAsync(() => Volatile.Read(ref saves) >= expected), $"{Volatile.Read(ref saves)} saves tried, not {expected}");
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+            File.SetAttributes(ConfigPath, FileAttributes.Normal); // so Dispose can delete it on Windows
+
+            Assert.Equal(expected, Volatile.Read(ref saves));
+            Assert.Equal(1, Volatile.Read(ref reloads));
+        }
+
         /// <summary>A vfs.json that cannot be read keeps its text and the mounted packs, and is read once it is free (#1621).</summary>
         [Fact]
         public async Task VfsJsonThatCannotBeRead_IsNotOverwritten_AndIsReadOnceItIsFree()
