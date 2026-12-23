@@ -575,6 +575,10 @@ namespace Gordian.Core.Resources
                 {
                     GordianLog.Debug(LogCategories.Res, $"Moving platform {id} has no Section 0x36 lift record; its travel {platform.UpperHeight:F2} / {platform.LowerHeight:F2} is the landing heuristic's.");
                 }
+                if (platform is { MoveSeconds: <= 0.0f })
+                {
+                    GordianLog.Debug(LogCategories.Res, $"Moving platform {id} has no move routine; its legs last the server's travel time.");
+                }
             }
             return platforms;
         }

@@ -99,19 +99,26 @@ namespace Gordian.Engine.Audio
     }
 
     /// <summary>
-    /// Finds the lifts that set off since the last update: an elevator entity whose leg changed while it was in view. A lift
-    /// first seen, moving or not, starts nothing.
+    /// Finds the lifts that set off since the last update: an elevator entity whose new leg was seen arriving within the last
+    /// <see cref="LateSeconds"/>. A lift first seen (or seen again), moving or not, starts nothing, nor does a leg found late
+    /// (a window that was minimised draws nothing, so it hears nothing either).
     /// </summary>
     public sealed class LiftLegTracker
     {
         /// <summary>A lift that set off: its car's id, the routine it plays and its entity.</summary>
         public readonly record struct Leg(string LiftId, string Routine, WorldEntity Elevator);
 
+        /// <summary>A leg that arrived longer ago than this is not played: its sound would run behind the car (a guess).</summary>
+        public const double LateSeconds = 1.0;
+
         private readonly Dictionary<uint, uint> _legStarts = new();
         private readonly List<WorldEntity> _entities = new();
 
-        /// <summary>Writes the lifts that set off to <paramref name="into"/> (cleared first).</summary>
-        public void Update(WorldState world, List<Leg> into)
+        /// <summary>
+        /// Writes the lifts that set off to <paramref name="into"/> (cleared first). <paramref name="now"/> is the session's
+        /// clock (Earth seconds since the Vana'diel epoch), the one a leg's arrival is stamped with.
+        /// </summary>
+        public void Update(WorldState world, double now, List<Leg> into)
         {
             ArgumentNullException.ThrowIfNull(world);
             ArgumentNullException.ThrowIfNull(into);
@@ -124,7 +131,8 @@ namespace Gordian.Engine.Audio
                 bool seen = _legStarts.TryGetValue(entity.ServerId, out uint last);
                 uint start = entity.TransportStartSeconds;
                 _legStarts[entity.ServerId] = start;
-                if (!seen || last == start || MovingPlatforms.RoutineOf(entity) is not { } routine ||
+                if (!seen || last == start || entity.TransportObservedSeconds <= 0.0 ||
+                    now - entity.TransportObservedSeconds > LateSeconds || MovingPlatforms.RoutineOf(entity) is not { } routine ||
                     MovingPlatforms.PlatformOf(collision.MovingPlatforms, entity) is not { } platform) continue;
                 into.Add(new Leg(platform.Id, routine, entity));
             }

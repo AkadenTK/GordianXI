@@ -71,7 +71,8 @@ namespace Gordian.Core.World.Collision
     /// Elevator motion as the legacy client plays it. LandSandBoat sends each elevator as an NPC with the elevator look,
     /// its platform's FourCC, the Earth second (since the Vana'diel epoch) its current leg started, and the leg's travel
     /// time in seconds; the animation (10 / 11) names the stop the leg goes to (see <see cref="HeightAt"/>). The client moves
-    /// the platform itself at a constant speed, over its own routine's length (#1241), and carries whoever stands on it. Packet layout referenced from LandSandBoat (https://github.com/LandSandBoat/server,
+    /// the platform itself at a constant speed, over its own routine's length (#1241), and carries whoever stands on it.
+    /// Packet layout referenced from LandSandBoat (https://github.com/LandSandBoat/server,
     /// packets/entity_update.cpp getTransportNPCName, transports/elevator_handler.cpp).
     /// </summary>
     public static class MovingPlatforms

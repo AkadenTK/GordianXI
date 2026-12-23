@@ -564,14 +564,13 @@ namespace Gordian.App.Audio
         /// Plays a lift's own sounds as it sets off, from its move routine (#1241): Metalworks' rumble, which ends with the clunk
         /// of the stop. A generator's sound moves as authored, with the car, at <see cref="LiftSoundGain"/>; one its routine kills
         /// dies away as an action's does (<see cref="KilledSoundDecayRate"/>: Pso'Xja's 9120, life 480, falls about 7 dB a second
-        /// from the stop on retail). A sound command's (Davoi)
-        /// stays at the lift's entity and has an action sound's level and fall-off: retail plays Davoi's about 11.5 dB under the
-        /// file in the near ear 15 yalms away (from -10 to -12.4 a second, in combat noise), where that curve gives -10
-        /// (retail client on local LSB, 2026-12-22).
+        /// from the stop on retail). A sound command's (Davoi) stays at the lift's entity and has an action sound's level and
+        /// fall-off: retail plays Davoi's about 11.5 dB under the file in the near ear 15 yalms away (-10 to -12.4 dB from one
+        /// second to the next, in combat noise), where that curve gives -10 (retail client on local LSB, 2026-12-22).
         /// </summary>
         private void PlayLiftSounds(WorldState world)
         {
-            _liftLegs.Update(world, _liftLegsStarted);
+            _liftLegs.Update(world, world.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow), _liftLegsStarted);
             foreach (var leg in _liftLegsStarted)
             {
                 if (!_liftSounds.TryGetValue((leg.LiftId, leg.Routine), out var sounds)) continue;
@@ -1339,7 +1338,7 @@ namespace Gordian.App.Audio
                         _zoneSounds = table;
                         _liftSounds = liftSounds;
                         _pendingEmitters = emitters;
-                        GordianLog.Info(LogCategories.Audio, $"Zone {zone} sounds: {table.AmbientWeathers.Count} ambient weathers, {table.DrySteps.Count} footsteps ({table.WetSteps.Count} in the rain), {table.Doors.Count} doors, {emitters.Count} sound generators.");
+                        GordianLog.Info(LogCategories.Audio, $"Zone {zone} sounds: {table.AmbientWeathers.Count} ambient weathers, {table.DrySteps.Count} footsteps ({table.WetSteps.Count} in the rain), {table.Doors.Count} doors, {liftSounds.Count} lift routines, {emitters.Count} sound generators.");
                     }
                 }
                 catch (Exception ex)

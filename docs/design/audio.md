@@ -235,7 +235,7 @@ Provisional: the nearest-point reading of path sounds, the replay of one-shot fi
 
 ## Lift sounds (#1241)
 
-A lift's car sounds come from its own move routines, `mv01` (to floor 1) and `mv10` (to floor 0) in its `@` directory, the ones that also set its [travel time](../world/collision-and-physics.md). `LiftSoundDecoder` reads them, `LiftLegTracker` finds the lifts that set off (an elevator update with a new leg start; a lift first seen starts nothing), and `GameAudioService.PlayLiftSounds` plays them on the Zone bus:
+A lift's car sounds come from its own move routines, `mv01` (to floor 1) and `mv10` (to floor 0) in its `@` directory, the ones that also set its [travel time](../world/collision-and-physics.md). `LiftSoundDecoder` reads them, `LiftLegTracker` finds the lifts that set off (an elevator update with a new leg start, seen arriving within the last second; a lift first seen starts nothing, nor does one that set off while the window was minimised), and `GameAudioService.PlayLiftSounds` plays them on the Zone bus:
 
 | Zone | Sounds | Kind |
 |---|---|---|

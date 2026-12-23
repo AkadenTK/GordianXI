@@ -356,7 +356,7 @@ namespace Gordian.Engine.Tests.Resources
             Assert.Single(flare.MeshGroups);
         }
 
-        private static byte[] BuildLinkedGeneratorPayload(
+        internal static byte[] BuildLinkedGeneratorPayload(
             string linkedMeshId,
             float baseY,
             ParticleLinkedDataType linkedType = ParticleLinkedDataType.StaticMesh,
