@@ -20,7 +20,8 @@ namespace Gordian.Engine.Ui
     /// View House list gives way to <c>itmsortw</c> ("Options", "+ : Sort": Auto, Manual, Switch; image-8): + / Y puts the
     /// cursor on it, Switch (help 1067 "Display a different storage system.") returns to the View House list, as Cancel does.
     /// The Mog Safes, Storage and Mog Locker can only be viewed outside the Mog House (help 640-642: "Items can only be removed
-    /// or stored when inside your Mog House"): there they show their own list alone, without the inventory (round 2). A stack
+    /// or stored when inside your Mog House"): there they show their own list alone, without the inventory (round 2), but for the
+    /// Safes and Locker through a travelling moogle (#1482). A stack
     /// asks how many to move first (the quantity prompt, under the lists), and what cannot move is greyed on both sides
     /// (<see cref="GreyUnmovable"/>). With the cursor on the inventory the help bar reads "Items" and the inventory's count / size
     /// (round 2, retail).
@@ -147,9 +148,15 @@ namespace Gordian.Engine.Ui
         /// <summary>Whether the character is in its Mog House (S2C 0x00A); set by the session.</summary>
         public Func<bool>? InMogHouse { get; set; }
 
-        /// <summary>Whether a storage's items can be moved to the inventory here: never from a Mog Locker the server locked.</summary>
-        public bool CanMoveFromStorage(ContainerId container) =>
-            !IsLockedLocker(container) && (StockUiViewHouse.MovableAnywhere(container) || InMogHouse?.Invoke() == true);
+        /// <summary>
+        /// Whether a storage's items can be moved to the inventory here: never from a Mog Locker the server locked. Away from the Mog
+        /// House a travelling moogle's Storage (<paramref name="throughMoogle"/>) moves the Mog Safes' and Locker's items too, while the
+        /// main menu's View House beside that moogle only shows them (retail on local LSB, 2026-12-22, Rabao, #1482; LandSandBoat's
+        /// 0x029 handler takes them anywhere in such a zone).
+        /// </summary>
+        public bool CanMoveFromStorage(ContainerId container, bool throughMoogle = false) =>
+            !IsLockedLocker(container) && (StockUiViewHouse.MovableAnywhere(container) || InMogHouse?.Invoke() == true
+                || (throughMoogle && container is ContainerId.MogSafe or ContainerId.MogSafe2 or ContainerId.MogLocker));
 
         /// <summary>
         /// Whether a storage is the Mog Locker with no access (an expired lease; S2C 0x01C usable size 0). Retail still opens it, even
@@ -188,12 +195,13 @@ namespace Gordian.Engine.Ui
         {
             var library = _library;
             if (library == null || !library.TryGetMenu(StockUiItems.ListMenu, out var definition)) return null;
+            bool throughMoogle = from.Parent?.Name.Equals(StockUiMogHouse.AwayMoogleMenu, StringComparison.OrdinalIgnoreCase) == true;
             var menu = new StockUiOpenMenu(definition, from, Array.Empty<string>(), null, VisibleRowsOf(definition))
             {
                 ItemListKind = StockUiItemListKind.Storage,
                 ItemContainer = container,
                 // A storage that can only be viewed here shows its own list alone (round 2).
-                StoragePartner = CanMoveFromStorage(container) ? ContainerId.Inventory : null,
+                StoragePartner = CanMoveFromStorage(container, throughMoogle) ? ContainerId.Inventory : null,
                 ItemLookup = ItemLookup,
                 ItemOwner = this,
             };
