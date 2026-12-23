@@ -209,7 +209,7 @@ namespace Gordian.Engine.Tests.Ui
                 var taken = Convert.FromHexString("596F75206861766520756E64657274616B656E2087B2010541828080802E87B37F310007");
                 Assert.Equal("Your Max HP modification has risen to level 3.", Line(merit, 32, 3));
                 Assert.Equal("Your Mighty Strikes Effect modification has risen to level 3.", Line(jobPoint, 32, 3));
-                Assert.Equal("You have undertaken \"First Step Forward.\"", Line(taken, 1, 0));
+                Assert.Equal("You have undertaken “First Step Forward.”", Line(taken, 1, 0));
             }
             finally
             {

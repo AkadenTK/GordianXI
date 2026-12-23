@@ -18,10 +18,10 @@ namespace Gordian.App.Tests.Graphics
         /// <summary>A sheet of 64 cells to a row with <see cref="Glyph"/>'s cell filled by <paramref name="paint"/>.</summary>
         private static DecodedTexture Sheet(int cell, System.Action<System.Action<int, int, byte, byte>> paint) => Sheet(cell, Glyph - 0x20, paint);
 
-        /// <summary>A sheet of 64 cells to a row, up to the row of the accented letters, with cell <paramref name="index"/> filled.</summary>
+        /// <summary>A sheet of 64 cells to a row, up to the row of ∮, with cell <paramref name="index"/> filled.</summary>
         private static DecodedTexture Sheet(int cell, int index, System.Action<System.Action<int, int, byte, byte>> paint)
         {
-            int width = 64 * cell, height = 11 * cell;
+            int width = 64 * cell, height = 16 * cell;
             var rgba = new byte[width * height * 4];
             int sx = index % 64 * cell, sy = index / 64 * cell;
             paint((x, y, value, alpha) =>
@@ -164,6 +164,30 @@ namespace Gordian.App.Tests.Graphics
             var (x, y) = font.CellOrigin('é');
             Assert.Equal(0xFF, font.Atlas.RgbaPixels[((y + 6) * font.Atlas.Width + x + 6) * 4 + 3]);
             Assert.Equal((-1, -1), font.CellOrigin('ā'));     // U+0101 is past the run
+        }
+
+        /// <summary>
+        /// The curly quotes and the other Windows-1252 punctuation run from € in cell 704, so ’ is cell 722 (#1570); ∮ is cell 1009.
+        /// </summary>
+        [Theory]
+        [InlineData('€', 704)]
+        [InlineData('’', 722)]
+        [InlineData('“', 723)]
+        [InlineData('”', 724)]
+        [InlineData('—', 727)]
+        [InlineData('¿', 767)]
+        [InlineData('∮', 1009)]
+        public void Punctuation_ComesFromItsOwnCell(char c, int cell)
+        {
+            var sheet = Sheet(16, cell, set =>
+            {
+                for (int y = 2; y < 14; y++) for (int x = 1; x < 5; x++) set(x, y, 0xF0, 0xFF);
+            });
+            var font = StockUiLogFont.Build(sheet, "punctuation")!;
+            Assert.Equal(6, font.GetAdvance(c));              // rightmost ink 4 + 2
+            Assert.Equal(7, font.GetAdvance('‘'));            // an empty cell: a space's advance
+            Assert.Equal(0, font.GetAdvance('\0'));           // the unassigned codes have no glyph
+            Assert.Equal((-1, -1), font.CellOrigin('\u0081'));
         }
 
         [Fact]

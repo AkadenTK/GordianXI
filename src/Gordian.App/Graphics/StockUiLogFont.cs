@@ -1,6 +1,7 @@
 // src/Gordian.App/Graphics/StockUiLogFont.cs
 using System;
 using Gordian.Core.Resources.Graphics;
+using Gordian.Core.Resources.Tables;
 using Gordian.Core.Resources.Ui;
 using Gordian.Engine.Ui;
 
@@ -14,7 +15,7 @@ namespace Gordian.App.Graphics
     /// <para>
     /// Spacing is proportional (checked against a retail capture of every keyboard character, 2026-09-27): each
     /// cell is drawn at the pen and the pen moves to two pixels past the glyph's rightmost ink; a space is 7 px, and
-    /// every digit takes the widest digit's advance (retail spaces digits evenly, so timestamps line up). Fourteen glyphs
+    /// every digit takes the widest digit's advance (retail spaces digits evenly, so timestamps line up). Fifteen glyphs
     /// take retail's own advance instead, a pixel or two off the rule (<see cref="RetailAdvances"/>, #823).
     /// The atlas carries a dark outline, a one-pixel dilation of the mask under the glyph, for the windows that draw it
     /// alpha-blended. Retail's log draws its text additively with no outline at all (#849), and so does <see cref="Draw"/>
@@ -28,7 +29,8 @@ namespace Gordian.App.Graphics
     /// <para>
     /// After the ASCII the cells follow the CP932 (Shift-JIS) order from 0x8140 (cell 96; checked on the dump: 0x819F
     /// "◆" ends row 2, 0x81A1 "■" starts row 3). The few non-ASCII symbols the client writes itself are copied too
-    /// (<see cref="Symbols"/>), and the accented letters of the event text (<see cref="FirstAccented"/>).
+    /// (<see cref="Symbols"/>), and the accented letters and curly quotes of the client's text (<see cref="FirstAccented"/>,
+    /// <see cref="FirstPunctuationCell"/>).
     /// </para>
     /// <para>
     /// Font mods (#376): the cell size is taken from the sheet (its width / 64, 16 on the native sheet), so a higher-resolution
@@ -63,6 +65,9 @@ namespace Gordian.App.Graphics
         /// <summary>Transparent atlas texels around every cell, so a scaled glyph's filter never reads another cell (#621 round 3).</summary>
         internal const int Gutter = 1;
 
+        /// <summary>The cell of ∮, the last one copied from the sheet (<see cref="Symbols"/>).</summary>
+        private const int IntegralCell = 1009;
+
         /// <summary>
         /// Non-ASCII characters the log draws, with their <c>moji</c> cell: the arrow of an Auction House sale line
         /// (CP932 0x81A8, cell 96 + 0xA8 - 0x40 - 1 = 199, the sheet having no cell for CP932's unassigned 0x817F; round 2 N21,
@@ -78,26 +83,39 @@ namespace Gordian.App.Graphics
         /// shorthand (U+2642 ♂ CP932 0x8189, cell 168; U+2640 ♀ 0x818A, cell 169; "All ♂", "H♀", #893: checked on a dump of the
         /// English menu DAT's sheet, 2026-12-07), and the lenticular brackets of the auto-translate categories' titles (U+3010 【
         /// CP932 0x8179, cell 153; U+3011 】 0x817A, cell 154: the dictionary's "【Greetings】", which retail's auto-translate menu
-        /// draws with them; #845, checked on a dump of the sheet, 2026-12-08).
+        /// draws with them; #845, checked on a dump of the sheet, 2026-12-08), and the contour integral that marks the service and
+        /// campaign ribbons (U+222E ∮, CP932 0x8793, cell 1009: "Bronze Ribbon of Service ∮", retail on local LSB, 2026-12-22, #1570).
         /// </summary>
         private static readonly (char Char, int Cell)[] Symbols =
         {
             ('→', 199), ('♪', 238), ('※', 197), ('☆', 184), ('★', 185), ('○', 186), ('●', 187), ('◎', 188), ('◇', 189), ('◆', 190),
             ('□', 191), ('■', 192), ('△', 193), ('▲', 194), ('▽', 195), ('▼', 196), ('～', 128), ('♂', 168), ('♀', 169), ('【', 153), ('】', 154),
+            ('∮', IntegralCell),
         };
 
         /// <summary>
         /// The Latin-1 letters À to ÿ (U+00C0-U+00FF, × and ÷ among them), in one run of <c>moji</c> cells from
         /// <see cref="FirstAccentedCell"/>: À is cell 622, é 663, ÿ 685 (checked on a dump of the English menu DAT's sheet,
-        /// 2026-12-22). Event text writes them with the client's own codes from 0x8840
-        /// (<see cref="Gordian.Core.Resources.Tables.EventMessageDecoder"/>): "So, you're the new attaché." (#1532).
+        /// 2026-12-22). The client's text writes them with codes of its own from 0x8840 (<see cref="ClientText"/>): "So, you're the
+        /// new attaché." (#1532).
         /// </summary>
         private const char FirstAccented = 'À', LastAccented = 'ÿ';
         private const int FirstAccentedCell = 622;
         private const int AccentedCount = LastAccented - FirstAccented + 1;
 
-        /// <summary>Glyphs in the atlas: ASCII, then <see cref="Symbols"/>, then the accented letters.</summary>
-        private static readonly int SlotCount = AsciiCount + Symbols.Length + AccentedCount;
+        /// <summary>
+        /// The <c>moji</c> cell of the first of <see cref="ClientText.Punctuation"/>, whose characters stand in one run of cells
+        /// in the same order: € is cell 704, ’ 722, “ 723, ” 724 (checked on a dump of the English menu DAT's sheet, 2026-12-22;
+        /// #1570). CP932 has a few of these characters at codes of its own (’ is 0x8166 too), with a wider cell in the sheet's
+        /// second row; both codes decode to one character, which is drawn from this run.
+        /// </summary>
+        private const int FirstPunctuationCell = 704;
+
+        /// <summary>The slots before the accented letters', and before the punctuation's.</summary>
+        private static readonly int AccentedSlot = AsciiCount + Symbols.Length, PunctuationSlot = AccentedSlot + AccentedCount;
+
+        /// <summary>Glyphs in the atlas: ASCII, then <see cref="Symbols"/>, the accented letters and the punctuation.</summary>
+        private static readonly int SlotCount = PunctuationSlot + ClientText.Punctuation.Length;
 
         private readonly float[] _advances = new float[SlotCount];
         private readonly int _columns;
@@ -126,26 +144,28 @@ namespace Gordian.App.Graphics
             CacheKey = cacheKey;
         }
 
-        /// <summary>Pen advance of a character in layout pixels (printable ASCII, <see cref="Symbols"/> and accented letters; others advance 0).</summary>
+        /// <summary>Pen advance of a character in layout pixels (printable ASCII, <see cref="Symbols"/>, accented letters and punctuation; others advance 0).</summary>
         public float GetAdvance(char c) => SlotOf(c) is var i and >= 0 ? _advances[i] : 0;
 
-        /// <summary>The character's slot in the atlas (ASCII, <see cref="Symbols"/>, accented letters), or -1 without a glyph.</summary>
+        /// <summary>The character's slot in the atlas (ASCII, <see cref="Symbols"/>, accented letters, punctuation), or -1 without a glyph.</summary>
         private static int SlotOf(char c)
         {
             if (c >= FirstChar && c <= LastChar) return c - FirstChar;
-            if (c >= FirstAccented && c <= LastAccented) return AsciiCount + Symbols.Length + c - FirstAccented;
+            if (c >= FirstAccented && c <= LastAccented) return AccentedSlot + c - FirstAccented;
             for (int i = 0; i < Symbols.Length; i++)
             {
                 if (Symbols[i].Char == c) return AsciiCount + i;
             }
+            if (c != '\0' && ClientText.Punctuation.IndexOf(c) is var p and >= 0) return PunctuationSlot + p;
             return -1;
         }
 
         /// <summary>The <c>moji</c> cell a slot of the atlas is copied from.</summary>
         private static int SourceCellOf(int slot) =>
             slot < AsciiCount ? slot
-            : slot < AsciiCount + Symbols.Length ? Symbols[slot - AsciiCount].Cell
-            : FirstAccentedCell + slot - AsciiCount - Symbols.Length;
+            : slot < AccentedSlot ? Symbols[slot - AsciiCount].Cell
+            : slot < PunctuationSlot ? FirstAccentedCell + slot - AccentedSlot
+            : FirstPunctuationCell + slot - PunctuationSlot;
 
         public float MeasureWidth(ReadOnlySpan<char> text)
         {
@@ -205,12 +225,11 @@ namespace Gordian.App.Graphics
         {
             if (moji.Width < SourceColumns * NativeCell || moji.Width % SourceColumns != 0) return 0;
             int cell = moji.Width / SourceColumns;
-            const int lastCell = FirstAccentedCell + AccentedCount - 1;
-            return moji.Height >= (lastCell / SourceColumns + 1) * cell ? cell : 0;
+            return moji.Height >= (IntegralCell / SourceColumns + 1) * cell ? cell : 0;
         }
 
         /// <summary>
-        /// Copies the ASCII, <see cref="Symbols"/> and accented letters' cells of a <c>moji</c>-layout texture into an atlas and measures each glyph's
+        /// Copies the ASCII, <see cref="Symbols"/>, accented letters' and punctuation cells of a <c>moji</c>-layout texture into an atlas and measures each glyph's
         /// advance; null when the sheet's layout does not fit (<see cref="CellSizeOf"/>).
         /// </summary>
         public static StockUiLogFont? Build(DecodedTexture moji, string cacheKey)
@@ -308,25 +327,28 @@ namespace Gordian.App.Graphics
             {
                 foreach (var (c, inkAdvance, retailAdvance) in RetailAdvances)
                 {
-                    if (font._advances[c - FirstChar] == inkAdvance) font._advances[c - FirstChar] = retailAdvance;
+                    int slot = SlotOf(c);
+                    if (font._advances[slot] == inkAdvance) font._advances[slot] = retailAdvance;
                 }
             }
             return font;
         }
 
         /// <summary>
-        /// The ASCII glyphs whose retail advance is not the ink rule's (rightmost ink + 2), with the advance the native sheet's
+        /// The glyphs whose retail advance is not the ink rule's (rightmost ink + 2), with the advance the native sheet's
         /// ink gives and retail's (#823). Measured on the retail client under Ashita on local LSB (2026-12-10): every printable
         /// character echoed six times in a row (<c>/echo !!!!!!   """"""   ...</c>), the advance read as the period of each
-        /// run in the log, and the same lines in GordianXI, whose periods matched the ink rule for every glyph. These fourteen
+        /// run in the log, and the same lines in GordianXI, whose periods matched the ink rule for every glyph. Fourteen of these
         /// differ, the rest match; the space (7) and the digits (9) match too. With the ink rule the item info window's lines
         /// ran a few pixels longer than retail's (the Apkallufa's first line 5 px: one "w", three "r", one "l") and broke
-        /// where retail's fit.
+        /// where retail's fit. ∮ was measured on key item 927, whose name ends in four of them (#1570, 2026-12-22): the curly quotes
+        /// and apostrophe beside it match the ink rule.
         /// </summary>
         private static readonly (char Char, int InkAdvance, int RetailAdvance)[] RetailAdvances =
         {
             ('!', 6, 7), ('(', 7, 8), (')', 7, 8), ('.', 4, 5), ('[', 7, 8), ('\\', 7, 8), (']', 7, 8), ('`', 6, 7), ('|', 4, 6),
             ('l', 6, 5), ('r', 7, 6), ('V', 12, 11), ('W', 15, 14), ('w', 12, 11),
+            ('∮', 12, 14),
         };
 
         /// <summary>Whether any pixel of the sheet's ASCII cells has an alpha between 0 and 255 (an anti-aliased font mod).</summary>

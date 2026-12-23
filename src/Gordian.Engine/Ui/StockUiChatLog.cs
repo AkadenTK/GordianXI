@@ -145,6 +145,8 @@ namespace Gordian.Engine.Ui
         Item,
         /// <summary>A key item's name (0x01 kinds 0x33, 0x35, 0x36).</summary>
         KeyItem,
+        /// <summary>A Records of Eminence objective's name (0x01 kinds 0x40, 0x41).</summary>
+        Objective,
         /// <summary>A spell's name (0x10).</summary>
         Spell,
         /// <summary>A job ability, weapon skill or monster ability (0x16, 0x8F).</summary>

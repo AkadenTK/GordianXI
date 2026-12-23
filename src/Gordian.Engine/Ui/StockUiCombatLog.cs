@@ -26,7 +26,8 @@ namespace Gordian.Engine.Ui
         SkillUp,
         /// <summary>
         /// Experience, limit points, levels and gil (565, #1467): the Basic system messages row, retail's pale yellow (255,
-        /// 255, 217-231) over the log, the row's (255, 255, 160) plus the backdrop (local LSB, #849).
+        /// 255, 217-231) over the log, the row's (255, 255, 160) plus the backdrop (local LSB, #849). The Records of Eminence
+        /// lines too (#1584): every one that carries no colour code of its own printed on retail (local LSB, 2026-12-22).
         /// </summary>
         Experience,
         /// <summary>A monster check's result (<c>/check</c>): white in retail's log (local LSB, 2026-12-10, #1016).</summary>
@@ -116,6 +117,8 @@ namespace Gordian.Engine.Ui
             Add(CombatLogEffect.CallForHelp, 19);
             Add(CombatLogEffect.SkillUp, 38, 45, 53, 419);
             Add(CombatLogEffect.Experience, 8, 9, 11, 50, 253, 371, 372, 565);
+            // Records of Eminence (#1584): completed, repeatable, sparks, progress, new, undertaken, cleared, accolades, accepted.
+            Add(CombatLogEffect.Experience, 690, 691, 692, 697, 698, 699, 704, 705, 707, 710, 741, 742, 775, 829);
             Add(CombatLogEffect.Check, 170, 171, 172, 173, 174, 175, 176, 177, 178, CheckImpossibleMessageId);
             Add(CombatLogEffect.Defeat, DefeatMessageId, KnockedOutMessageId, DefeatedByMessageId);
             return d;

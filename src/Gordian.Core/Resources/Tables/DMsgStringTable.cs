@@ -10,7 +10,7 @@ namespace Gordian.Core.Resources.Tables
 {
     /// <summary>
     /// Clean-room binary parser for FFXI d_msg string table resource DAT files.
-    /// Handles XOR 0xFF decryption, fixed and variable stride indexing, CP932 text decoding,
+    /// Handles XOR 0xFF decryption, fixed and variable stride indexing, text decoding (<see cref="ClientText"/>),
     /// and client elemental glyph mapping.
     /// Derived from community research in xi-model-viewer (https://github.com/vekien/xi-model-viewer)
     /// and xi-tools (xi_database.py).
@@ -18,18 +18,6 @@ namespace Gordian.Core.Resources.Tables
     public sealed class DMsgStringTable
     {
         private const int DmsgMetaSize = 0x18;
-
-        static DMsgStringTable()
-        {
-            try
-            {
-                Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-            }
-            catch
-            {
-                // Fallback handled gracefully in decoding routine
-            }
-        }
 
         private readonly List<DMsgRecord> _records = new();
         private Dictionary<uint, DMsgRecord>? _byId;
@@ -224,7 +212,7 @@ namespace Gordian.Core.Resources.Tables
         }
 
         /// <summary>
-        /// Decodes null-terminated Shift-JIS/CP932 text while converting FFXI custom elemental glyph codes: to the element's
+        /// Decodes null-terminated client text (<see cref="ClientText"/>) while converting FFXI custom elemental glyph codes: to the element's
         /// word ("Fire"), or with <paramref name="elementIcons"/> to its icon character (<see cref="ElementGlyphs.IconChar"/>)
         /// for text the stock UI draws with the icons (item descriptions, #417).
         /// </summary>
@@ -254,7 +242,7 @@ namespace Gordian.Core.Resources.Tables
                     // Flush prior text
                     if (i > runStart)
                     {
-                        sb.Append(DecodeCp932(slice.Slice(runStart, i - runStart)));
+                        sb.Append(ClientText.Decode(slice.Slice(runStart, i - runStart)));
                     }
 
                     if (glyphIdx >= 0 && glyphIdx < ElementGlyphs.Names.Length)
@@ -271,7 +259,7 @@ namespace Gordian.Core.Resources.Tables
                     // Auto-translate bracket token (skip next 4 bytes id)
                     if (i > runStart)
                     {
-                        sb.Append(DecodeCp932(slice.Slice(runStart, i - runStart)));
+                        sb.Append(ClientText.Decode(slice.Slice(runStart, i - runStart)));
                     }
 
                     int skipLen = Math.Min(4, slice.Length - 1 - i);
@@ -282,33 +270,10 @@ namespace Gordian.Core.Resources.Tables
 
             if (runStart < slice.Length)
             {
-                sb.Append(DecodeCp932(slice.Slice(runStart)));
+                sb.Append(ClientText.Decode(slice.Slice(runStart)));
             }
 
             return sb.ToString().TrimEnd();
-        }
-
-        private static string DecodeCp932(ReadOnlySpan<byte> bytes)
-        {
-            if (bytes.IsEmpty) return string.Empty;
-
-            try
-            {
-                var enc = Encoding.GetEncoding(932);
-                return enc.GetString(bytes);
-            }
-            catch
-            {
-                // Fallback to ASCII printable characters
-                var sb = new StringBuilder(bytes.Length);
-                for (int i = 0; i < bytes.Length; i++)
-                {
-                    byte b = bytes[i];
-                    if (b >= 0x20 && b < 0x7F) sb.Append((char)b);
-                    else if (b == 0x0A) sb.Append('\n');
-                }
-                return sb.ToString();
-            }
         }
     }
 }
