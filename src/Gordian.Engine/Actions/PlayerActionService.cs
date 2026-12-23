@@ -4172,11 +4172,6 @@ namespace Gordian.Engine.Actions
                     return PlayerActionResult.Ok(string.Empty, cmd.Kind);
 
                 case ChatCommandResultKind.PartyInvite:
-                    if (cmd.TargetServerId != 0)
-                    {
-                        await _partyModule.SendInviteAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
-                        return PlayerActionResult.Ok(string.Empty, cmd.Kind);
-                    }
                     return await InviteAsync(cmd.TargetName, PartyKind.Party, cmd.Kind).ConfigureAwait(false);
 
                 case ChatCommandResultKind.PartyLeave:

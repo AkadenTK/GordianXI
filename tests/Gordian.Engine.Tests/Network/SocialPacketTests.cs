@@ -575,6 +575,7 @@ namespace Gordian.Engine.Tests.Network
         [InlineData("/pcmd add <t>", EntityType.Monster, null, PlayerActionService.CannotInviteText)]
         [InlineData("/acmd add", EntityType.Monster, null, PlayerActionService.CannotInviteText)]
         [InlineData("/pcmd add <bt>", EntityType.Player, null, "")]
+        [InlineData("/pcmd add <stpc>", EntityType.Player, null, "")]
         [InlineData("/acmd add <bt>", EntityType.Player, null, "")]
         [InlineData("/pcmd add", null, null, "")]
         [InlineData("/acmd add", null, null, "")]
@@ -624,6 +625,22 @@ namespace Gordian.Engine.Tests.Network
                 ? PartyPacketBuilder.BuildGroupChange2(name, kind, (byte)change, 0)
                 : PartyPacketBuilder.BuildGroupStrike(name, kind, 0);
             Assert.Equal(expected.Skip(4), Assert.Single(sent).Skip(4));
+        }
+
+        /// <summary>The Party menu's Distribution makes the member it picked the quartermaster: C2S 0x077 kind 0, change kind 4 (#489, #1563).</summary>
+        [Fact]
+        public async Task DistributionMenu_MakesTheMemberQuartermaster()
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out _, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            Task Send(ReadOnlyMemory<byte> chunk, bool urgent) { sent.Add(chunk.ToArray()); return Task.CompletedTask; }
+            var social = new Gordian.Engine.Ui.StockUiSocialActions(actions, parser.Party, new PartyPacketModule(parser.Party, Send),
+                new ChatPacketModule(Send), () => 1, () => "Cybin", () => 235);
+
+            Assert.Null(await social.RunAsync(Gordian.Engine.Ui.StockUiSocialCommand.SetQuartermaster, new Gordian.Engine.Ui.StockUiPerson("Gemini"), 0));
+
+            Assert.Equal(PartyPacketBuilder.BuildGroupChange2("Gemini", 0, 4, 0).Skip(4), Assert.Single(sent).Skip(4));
         }
 
         /// <summary>

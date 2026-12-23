@@ -114,6 +114,7 @@ namespace Gordian.Engine.Tests.Macros
         [InlineData("/acmd kick")]
         [InlineData("/pcmd leader <bt>")]
         [InlineData("/pcmd looter <bt>")]
+        [InlineData("/pcmd looter <stpt>")]
         [InlineData("/pcmd kick <bt>")]
         [InlineData("/acmd leader <bt>")]
         [InlineData("/acmd kick <bt>")]
