@@ -53,10 +53,11 @@ namespace Gordian.Engine.Animation
         /// <summary>
         /// Advances one actor (once per frame) and returns whether a foot landed this frame: the actor is in a stepping
         /// gait, not playing an action, and its clip's phase crossed a landing. The first frame an actor is seen never lands.
+        /// A rider's feet are its mount's (#1250): most mounts' riders hold a pose with no gait of its own.
         /// </summary>
         public bool Step(WorldEntity entity)
         {
-            EntityAnimationState animation = entity.Animation;
+            EntityAnimationState animation = entity.DrawnMount.IsMounted ? entity.MountAnimation : entity.Animation;
             var clip = animation.CurrentClip;
             if (!IsStepping(animation.Current) || clip is null || clip.DurationSeconds <= 0f || animation.IsPlayingAction)
             {

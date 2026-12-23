@@ -105,8 +105,8 @@ namespace Gordian.App.Tests.Audio
         }
 
         /// <summary>
-        /// #1027: engaging cuts the zone track within <see cref="MusicDirector.BattleFadeSeconds"/> and starts the battle track
-        /// <see cref="MusicDirector.BattleStartDelaySeconds"/> after the status change (retail, East Ronfaure: 109 down within
+        /// #1027: engaging cuts the zone track within <see cref="MusicDirector.CutFadeSeconds"/> and starts the battle track
+        /// <see cref="MusicDirector.CutStartDelaySeconds"/> after the status change (retail, East Ronfaure: 109 down within
         /// 0.3 s, 101 at +1.35 s).
         /// </summary>
         [Fact]
@@ -119,9 +119,9 @@ namespace Gordian.App.Tests.Audio
             mixer.Mix(new short[64]);
 
             director.Update(music, new MusicContext(1, false, 12f), 0.016);
-            mixer.Mix(new short[2 * (int)(1000 * (MusicDirector.BattleFadeSeconds + 0.02f))]);
+            mixer.Mix(new short[2 * (int)(1000 * (MusicDirector.CutFadeSeconds + 0.02f))]);
             Assert.Equal(0, mixer.ActiveVoices); // the zone track is gone
-            director.Update(music, new MusicContext(1, false, 12f), MusicDirector.BattleStartDelaySeconds - 0.1);
+            director.Update(music, new MusicContext(1, false, 12f), MusicDirector.CutStartDelaySeconds - 0.1);
             Assert.Equal(new[] { 107 }, opened); // not yet
             director.Update(music, new MusicContext(1, false, 12f), 0.15);
             Assert.Equal(new[] { 107, 101 }, opened);
@@ -135,7 +135,7 @@ namespace Gordian.App.Tests.Audio
             ZoneMusicState music = Zone(0, 0, 101, 103);
             director.Update(music, new MusicContext(0, false, 12f), 0.016);
             director.Update(music, new MusicContext(1, false, 12f), 0.016);
-            director.Update(music, new MusicContext(1, false, 12f), MusicDirector.BattleStartDelaySeconds - 0.1);
+            director.Update(music, new MusicContext(1, false, 12f), MusicDirector.CutStartDelaySeconds - 0.1);
             Assert.Empty(opened);
             director.Update(music, new MusicContext(1, false, 12f), 0.15);
             Assert.Equal(new[] { 101 }, opened);
@@ -148,14 +148,14 @@ namespace Gordian.App.Tests.Audio
             var (director, opened, mixer) = Make();
             ZoneMusicState music = Zone(107, 108, 101, 103);
             director.Update(music, new MusicContext(1, false, 12f), 0.016);
-            director.Update(music, new MusicContext(1, false, 12f), MusicDirector.BattleStartDelaySeconds + 0.1);
+            director.Update(music, new MusicContext(1, false, 12f), MusicDirector.CutStartDelaySeconds + 0.1);
             Assert.Equal(new[] { 101 }, opened);
             mixer.Mix(new short[64]);
 
             director.Update(music, new MusicContext(0, false, 12f), 0.016);
-            mixer.Mix(new short[2 * (int)(1000 * (MusicDirector.BattleFadeSeconds + 0.02f))]);
+            mixer.Mix(new short[2 * (int)(1000 * (MusicDirector.CutFadeSeconds + 0.02f))]);
             Assert.Equal(0, mixer.ActiveVoices);
-            director.Update(music, new MusicContext(0, false, 12f), MusicDirector.BattleStartDelaySeconds - 0.1);
+            director.Update(music, new MusicContext(0, false, 12f), MusicDirector.CutStartDelaySeconds - 0.1);
             Assert.Equal(new[] { 101 }, opened);
             director.Update(music, new MusicContext(0, false, 12f), 0.15);
             Assert.Equal(new[] { 101, 107 }, opened);
@@ -171,7 +171,7 @@ namespace Gordian.App.Tests.Audio
             var (director, opened, _) = Make();
             ZoneMusicState music = Zone(109, 109, 101, 103, 0);
             director.Update(music, new MusicContext(1, false, 12f), 0.016);
-            director.Update(music, new MusicContext(1, false, 12f), MusicDirector.BattleStartDelaySeconds + 0.1);
+            director.Update(music, new MusicContext(1, false, 12f), MusicDirector.CutStartDelaySeconds + 0.1);
             Assert.Equal(new[] { 101 }, opened);
 
             director.Update(music, new MusicContext(3, false, 12f), 0.016);
@@ -190,12 +190,98 @@ namespace Gordian.App.Tests.Audio
             director.Update(music, new MusicContext(0, false, 17.9f), 0.016);
             mixer.Mix(new short[64]);
             director.Update(music, new MusicContext(0, false, 18f), 0.016);
-            mixer.Mix(new short[2 * (int)(1000 * (MusicDirector.BattleFadeSeconds + 0.02f))]);
+            mixer.Mix(new short[2 * (int)(1000 * (MusicDirector.CutFadeSeconds + 0.02f))]);
             Assert.Equal(1, mixer.ActiveVoices); // still fading
             director.Update(music, new MusicContext(0, false, 18f), MusicDirector.TrackFadeSeconds - 0.1);
             Assert.Equal(new[] { 109 }, opened);
             director.Update(music, new MusicContext(0, false, 18f), 0.15);
             Assert.Equal(new[] { 109, 112 }, opened);
+        }
+
+        private static readonly MountAppearance Chocobo = MountAppearance.FromWire(MountAppearance.StatusChocobo, 0);
+        private static readonly MountAppearance Raptor = MountAppearance.FromWire(MountAppearance.StatusMount, 2);
+
+        private static MusicContext Riding(in MountAppearance mount, ushort zone = 100) =>
+            new(mount.RidesChocobo ? MountAppearance.StatusChocobo : MountAppearance.StatusMount, false, 12f, Mount: mount, ZoneId: zone);
+
+        /// <summary>A director whose player has ridden <paramref name="mount"/> long enough for its track (212) to play.</summary>
+        private static (MusicDirector Director, List<int> Opened, AudioMixer Mixer, ZoneMusicState Music) MakeRiding(in MountAppearance mount)
+        {
+            var (director, opened, mixer) = Make();
+            ZoneMusicState music = Zone(109, 109, 101, 103, 212);
+            director.Update(music, Riding(mount), 0.016);
+            Assert.Equal(new[] { 212 }, opened);
+            mixer.Mix(new short[64]);
+            return (director, opened, mixer, music);
+        }
+
+        /// <summary>#1247: mounting takes the battle timing (retail: the mount track 1.34-1.37 s after the 0x037).</summary>
+        [Fact]
+        public void Mounting_CutsTheZoneTrackThenStartsTheMountTrackAfterTheDelay()
+        {
+            var (director, opened, mixer) = Make();
+            ZoneMusicState music = Zone(109, 109, 101, 103, 212);
+            director.Update(music, new MusicContext(0, false, 12f, ZoneId: 100), 0.016);
+            mixer.Mix(new short[64]);
+
+            director.Update(music, Riding(Chocobo), 0.016);
+            mixer.Mix(new short[2 * (int)(1000 * (MusicDirector.CutFadeSeconds + 0.02f))]);
+            Assert.Equal(0, mixer.ActiveVoices);
+            director.Update(music, Riding(Chocobo), MusicDirector.CutStartDelaySeconds - 0.1);
+            Assert.Equal(new[] { 109 }, opened);
+            director.Update(music, Riding(Chocobo), 0.15);
+            Assert.Equal(new[] { 109, 212 }, opened);
+        }
+
+        /// <summary>
+        /// #1247: the mount track plays on while the rider gets off (3 s from a chocobo, 1.33 s from a raptor), then is cut, and
+        /// the zone track follows after the delay (retail: 4.5 s and 2.8 s after the 0x037).
+        /// </summary>
+        [Theory]
+        [InlineData(true, 3.0)]
+        [InlineData(false, 80 / 60.0)]
+        public void Dismounting_HoldsTheMountTrackUntilTheRiderIsOff(bool chocobo, double getOffSeconds)
+        {
+            var (director, opened, mixer, music) = MakeRiding(chocobo ? Chocobo : Raptor);
+            var onFoot = new MusicContext(0, false, 12f, ZoneId: 100);
+
+            director.Update(music, onFoot, getOffSeconds - 0.1);
+            Assert.Equal(212, director.AudibleTrack);
+            Assert.Equal(MusicSlot.Mount, director.CurrentSlot);
+
+            director.Update(music, onFoot, 0.15);
+            Assert.Equal(0, director.AudibleTrack);
+            mixer.Mix(new short[2 * (int)(1000 * (MusicDirector.CutFadeSeconds + 0.02f))]);
+            Assert.Equal(0, mixer.ActiveVoices);
+            director.Update(music, onFoot, MusicDirector.CutStartDelaySeconds - 0.1);
+            Assert.Equal(new[] { 212 }, opened);
+            director.Update(music, onFoot, 0.15);
+            Assert.Equal(new[] { 212, 109 }, opened);
+        }
+
+        /// <summary>#1247: a fight, a KO or another zone doesn't wait for the dismount.</summary>
+        [Theory]
+        [InlineData(1, 100, MusicSlot.BattleSolo)]
+        [InlineData(3, 100, MusicSlot.Dead)]
+        [InlineData(0, 230, MusicSlot.ZoneDay)]
+        public void Dismounting_IntoAnotherSituationOrZone_ChangesAtOnce(byte status, int zone, MusicSlot expected)
+        {
+            var (director, _, _, music) = MakeRiding(Chocobo);
+            director.Update(music, new MusicContext(status, false, 12f, ZoneId: (ushort)zone), 0.016);
+            Assert.Equal(expected, director.CurrentSlot);
+            Assert.Equal(0, director.AudibleTrack);
+        }
+
+        /// <summary>#1247: getting back on while the rider is still getting off keeps the mount track playing.</summary>
+        [Fact]
+        public void Remounting_DuringTheDismount_KeepsTheMountTrack()
+        {
+            var (director, opened, _, music) = MakeRiding(Chocobo);
+            director.Update(music, new MusicContext(0, false, 12f, ZoneId: 100), 2);
+            director.Update(music, Riding(Chocobo), 2);
+            director.Update(music, new MusicContext(0, false, 12f, ZoneId: 100), 2);
+            Assert.Equal(212, director.AudibleTrack);
+            Assert.Equal(new[] { 212 }, opened);
         }
 
         [Fact]

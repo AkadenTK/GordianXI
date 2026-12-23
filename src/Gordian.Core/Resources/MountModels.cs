@@ -127,6 +127,13 @@ namespace Gordian.Core.Resources
         public static int MountFileId(byte mountId) =>
             mountId is 0 or MountAppearance.NobleChocoboId ? -1 : MountFileBase + mountId;
 
+        /// <summary>
+        /// The file whose Info section names <paramref name="mount"/>'s step sounds (#1250): the chocobo race's skeleton
+        /// (<see cref="ChocoboSkeletonPath"/>, the same under every colour) or the mount's own model; -1 when not mounted.
+        /// </summary>
+        public static int StepFileId(in MountAppearance mount) =>
+            !mount.IsMounted ? -1 : mount.RidesChocobo ? ChocoboFileBase : MountFileId(mount.MountId);
+
         /// <summary>A personal chocobo's colour (LandSandBoat <c>ChocoboCustomProperties.color</c>, bits 9-11); yellow otherwise.</summary>
         public static ChocoboColor ChocoboColorOf(in MountAppearance mount)
         {

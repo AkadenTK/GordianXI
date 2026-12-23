@@ -471,7 +471,7 @@ namespace Gordian.App.Audio
 
                 WorldState world = s.World;
                 var context = new MusicContext(MusicStatus(s.LocalPlayer.ServerStatus, s.LocalPlayer.IsDead, s.Combat.IsEngaged), s.Party.Members.Count > 1,
-                    world.GetTimeOfDayHours(now));
+                    world.GetTimeOfDayHours(now), Mount: s.LocalPlayer.Mount, ZoneId: s.LocalPlayer.ZoneId);
                 director.Update(world.Music, context, deltaSeconds);
             }
         }
@@ -490,14 +490,28 @@ namespace Gordian.App.Audio
             _musicPool.SetAudible(0, fadeSeconds, 0f);
         }
 
-        /// <summary>Near / far range of footsteps (provisional).</summary>
-        public static readonly (float Near, float Far) FootstepRange = (4f, FootstepTracker.HearingRange);
+        /// <summary>
+        /// The level of a footstep near the camera (-6.3 dB): 3.0 dB under an action sound (<see cref="ActionSoundGain"/>), on
+        /// the curve of <see cref="FootstepRange"/>. Retail on LandSandBoat, West Ronfaure's grass, 2026-12-23 (#1250): the own
+        /// character running straight away from a posed camera, step 107006 per ear against its file at 4.2 / 5.8 / 9.0 / 12.4
+        /// / 15.8 / 19.2 / 22.6 / 24.2 yalms: -6.5 / -6.5 / -7.5 / -9.2 / -11.1 / -14.0 / -17.7 / -20.3 dB, the curve within
+        /// 0.7 dB; a line through them is silent at 28.6. A second take was within 0.6 dB, a third 1.5-2 dB louder throughout.
+        /// GordianXI played them at the file's level to 4 yalms.
+        /// </summary>
+        public const float FootstepGain = 0.484f;
 
         /// <summary>
-        /// The footstep digits of an actor: a character's feet item, else a creature's own model DAT (xi-tools
-        /// <c>docs/sounds/footsteps.md</c> §3), shared with the footprints (<see cref="FootwearCache"/>).
+        /// Near / far range of footsteps: that of a sound command with a range of 30 yalms (<see cref="ActionSoundRangeFor"/>,
+        /// #1160; <see cref="FootstepGain"/> has the evidence).
         /// </summary>
-        private FootwearInfo FootwearOf(WorldEntity entity) => FootwearCache.Shared.Of(entity, _resources);
+        public static readonly (float Near, float Far) FootstepRange = (ShortRangeNearFactor * ShortRangeLimit, ShortRangeFarFactor * ShortRangeLimit);
+
+        /// <summary>
+        /// The footstep digits of an actor: its mount's model DAT while it rides (#1250), a character's feet item, else a
+        /// creature's own model DAT (xi-tools <c>docs/sounds/footsteps.md</c> §3), in the cache the footprints share
+        /// (<see cref="FootwearCache"/>).
+        /// </summary>
+        private FootwearInfo FootwearOf(WorldEntity entity) => FootwearCache.Shared.OfSteps(entity, _resources);
 
         /// <summary>Range of a cutscene sound command played at its actor (provisional; generators carry their own range).</summary>
         public static readonly (float Near, float Far) SceneSoundRange = (15f, 60f);
@@ -970,7 +984,7 @@ namespace Gordian.App.Audio
                 wet: ZoneSoundTable.IsWetWeather(world.WeatherId));
             foreach (FootstepEvent step in _steps)
             {
-                PlayEffect(step.SoundId, AudioCategory.Effects, 1f, new AudioEmitter(step.Position, FootstepRange.Near, FootstepRange.Far));
+                PlayEffect(step.SoundId, AudioCategory.Effects, FootstepGain, new AudioEmitter(step.Position, FootstepRange.Near, FootstepRange.Far));
             }
         }
 

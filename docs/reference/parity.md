@@ -283,7 +283,7 @@ A verb the command router does not know prints nothing, as retail does for an un
 | Chocobo raising | partial | Beta | #1133, #1259, #1132 | Coloured chocobo (0x7E subs 3 / 6) not drawn, stable scenes film from under the floor (#1132, wrong). LSB: implemented (`hobbies/chocobo_raising`) | #1009, #1042 closed (Zopago name / sex) |
 | Chocobo Circuit racing | missing | Beta | #95 | S2C 0x069 / 0x074 dropped, 0x073 unused, C2S 0x09B unused, opcode 0xBF stepped. LSB: implemented (`hobbies/chocobo_racing`, Chocobo_Circuit NPCs) | packets.md rows; opcodes.md 0xBF |
 | Chocobo riding game (quest "Full Speed Ahead") | partial | Beta | #1309 | LSB puts a countdown up with `player:countdown()` (S2C 0x075), which is dropped; unverified otherwise | LSB `quests/full_speed_ahead.lua` |
-| Mounts | partial | Beta | #1247, #1248, #1250 | Music, pop-in and footsteps differ (cosmetic) | #87, #499, #768 closed; packets.md S2C 0x0AE |
+| Mounts | partial | Beta | #1248 | Pop-in differs (cosmetic) | #87, #499, #768 closed; packets.md S2C 0x0AE |
 | Trusts | done | | #476 | Cosmetic #1253 | #240, #373, #476, #757, #793, #1067 closed; session-and-packets.md Trust release |
 | Level Sync and level restrictions | done | | - | Party menu Level Sync, name plate and party marks; restrictions are server-side (status and level from S2C 0x061 / 0x067) | `StockUiPartyWindow` LevelSyncTarget, `StockUiNamePlates` LevelSyncNameFlag; stock-ui.md Party menu |
 | Merit points | done | | #491 | | #487, #491 closed; captures `Merits_*.png`; packets.md S2C 0x08C, C2S 0x0BE |
