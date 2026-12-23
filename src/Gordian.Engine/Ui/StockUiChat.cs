@@ -228,11 +228,11 @@ namespace Gordian.Engine.Ui
         /// line's, not the character's): Space in every layout, or a key the profile binds to
         /// <see cref="InputAction.OpenChat"/> (the slash key, and Space in the Full layout). The character the chat
         /// key types (<paramref name="keySymbol"/>, the slash) starts the new line; Space's is not typed.
-        /// Space opens the line whatever else is up: a target, the engaged command menu or any other menu, the
+        /// Space opens the line whatever else is up: a target, the engaged command menu or any other menu (the caller does
+        /// not ask over Key Assignment, #1612), the
         /// sub-target cursor, an event dialog, a selected log or the full-screen log all stay as they were under it
         /// (retail Compact layout on LSB, 2026-12-03, #780). The Compact layouts' Space Confirm is reached only while the
-        /// stock chat is hidden or an event's message mode hides the log (the caller does not ask then, nor over Key
-        /// Assignment, #1612). Enter never opens
+        /// stock chat is hidden or an event's message mode hides the log (the caller does not ask then). Enter never opens
         /// the line: in every layout it is Confirm, which targets the closest thing when nothing is targeted (retail,
         /// #673).
         /// A layout that overrides <see cref="InputAction.OpenChat"/>, or the action the pressed key carries, turns the

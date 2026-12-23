@@ -632,7 +632,7 @@ keys for gameplay until chat is explicitly opened. Function/navigation/keypad ke
 and Ctrl, Alt or Super shortcuts never count as plain typing. Explicit gameplay
 overrides take priority over Full type-to-chat. Space's opening character is
 swallowed. Space opens the line over Confirm targets, menus, dialogs and selected
-logs (retail, #780); text editors and the hidden-chat rule retain priority. A
+logs (retail, #780), but does nothing over Key Assignment (#1612); text editors and the hidden-chat rule retain priority. A
 migrated Compact map with untouched character settings keeps W as walking rather than
 inheriting the old per-character Full chat default.
 
