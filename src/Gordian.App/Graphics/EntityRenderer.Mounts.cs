@@ -96,7 +96,7 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>Advances a mount's motion by its rider's <paramref name="frameSeconds"/>, on screen or off.</summary>
-        internal static void StepMountMotion(WorldEntity entity, in MountFrame frame, EntityModel mount, bool engaged, bool isLocalPlayer, float frameSeconds)
+        private static void StepMountMotion(WorldEntity entity, in MountFrame frame, EntityModel mount, bool engaged, bool isLocalPlayer, float frameSeconds)
         {
             // A leaving mount plays its coff whatever its former rider does (#437).
             var category = frame.Departing ? AnimationCategory.Idle : AnimationStateClassifier.Classify(entity, engaged, isLocalPlayer);

@@ -182,7 +182,7 @@ namespace Gordian.Engine.Tests.Animation
 
         /// <summary>
         /// The retail data the profiles are read from: the chocobo rider pack's chor (168) and coff (180), the chocobo's own
-        /// chor and coff, and the raptor's coff; a dig starts chor on the rider and the chocobo.
+        /// chor and coff, the raptor's coff and its rider's (80); a dig starts chor on the rider and the chocobo.
         /// </summary>
         [Fact]
         public void Retail_RidersAndMountsCarryTheirRoutines_AndDiggingPlaysChor()
@@ -200,6 +200,8 @@ namespace Gordian.Engine.Tests.Animation
             Assert.True(rm.TryLoadMountModel(Raptor, out var raptor));
             Assert.Contains("coff", raptor!.MotionRoutines.Keys);
             Assert.DoesNotContain("chor", raptor.MotionRoutines.Keys);
+            Assert.True(rm.TryGetPoseRiderModel(character, CharacterRace.HumeMale, MountSeating.StraddlePose, out var straddler));
+            Assert.Equal(MountTransitions.OtherRiderDismountTicks, EntityAnimationState.OnePassTicks(straddler!.MotionRoutines["coff"]));
 
             var player = new PlayerEntity(1, 1) { Mount = Chocobo };
             MountTransitions.PlayDig(player);

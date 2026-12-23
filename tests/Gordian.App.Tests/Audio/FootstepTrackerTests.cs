@@ -1,8 +1,14 @@
 // tests/Gordian.App.Tests/Audio/FootstepTrackerTests.cs
+using System.Collections.Generic;
+using Gordian.App.Audio;
 using Gordian.Core.Animation;
+using Gordian.Core.Resources;
+using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Models;
+using Gordian.Core.Resources.Tables;
 using Gordian.Core.World;
 using Gordian.Engine.Animation;
+using Gordian.Engine.Audio;
 using Xunit;
 
 namespace Gordian.App.Tests.Audio
@@ -52,6 +58,30 @@ namespace Gordian.App.Tests.Audio
             rider.Mount = MountAppearance.None; // on foot, its own animation counts, and it stands
             rider.MountAnimation.Advance(cycle / 2, AnimationCategory.Run, 0, raptor);
             Assert.False(footfalls.Step(rider));
+        }
+
+        /// <summary>#1250: a standing actor's footwear is asked for already, so a mount's DAT is read by its first step.</summary>
+        [Fact]
+        public void Retail_AsksForTheFootwearBeforeTheFirstStep()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new ResourceManager(RetailData.GameDirectory!);
+            rm.InitializeFileTable();
+            byte[] zoneDat = rm.LoadDatBytesByFileId(ZoneDataLoader.GetZoneModelFileId(100))!;
+            var sounds = ZoneSoundTable.Read(DatDirectoryTree.Build(zoneDat));
+            Assert.NotEmpty(sounds.DrySteps);
+            var standing = new PlayerEntity(1, 1);
+            var asked = new List<WorldEntity>();
+            var steps = new List<FootstepEvent>();
+
+            new FootstepTracker().Update(new[] { standing }, 1, standing.Position, null, sounds, steps, entity =>
+            {
+                asked.Add(entity);
+                return FootwearInfo.Default;
+            });
+
+            Assert.Equal(new WorldEntity[] { standing }, asked);
+            Assert.Empty(steps);
         }
     }
 }
