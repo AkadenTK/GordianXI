@@ -212,14 +212,15 @@ namespace Gordian.Engine.Macros
         /// <summary>The number row's key for a macro key: 1..9 then 0.</summary>
         public static GordianKey DigitKey(int key) => key == 9 ? GordianKey.D0 : (GordianKey)((int)GordianKey.D1 + key);
 
-        /// <summary>Runs a key of the current set. A blank key stops the macro still running, as on retail (#1593).</summary>
+        /// <summary>Runs a key of the current set. A key whose first line is empty only stops the macro still running, as on retail (#1593).</summary>
         public void RunKey(MacroPalette palette, int key)
         {
             if (palette == MacroPalette.None) return;
             var slot = Library.CurrentSlot(palette, key);
             var macro = Library.Get(slot);
-            if (macro.IsEmpty)
+            if (macro.Lines[0].Length == 0)
             {
+                if (Runner.IsRunning) GordianLog.Info(LogCategories.Macro, $"{slot.KeyLabel} has nothing to run; stopping \"{Runner.RunningTitle}\".");
                 Runner.Stop();
                 return;
             }

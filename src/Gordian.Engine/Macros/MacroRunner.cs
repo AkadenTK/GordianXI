@@ -70,15 +70,10 @@ namespace Gordian.Engine.Macros
             get { lock (_sync) return _task; }
         }
 
-        /// <summary>Starts a macro, stopping one still running. A macro whose first line is empty only does the stopping (#1593).</summary>
+        /// <summary>Starts a macro, stopping one still running. A macro whose first line is empty sends nothing (#1593).</summary>
         public Task Run(Macro macro)
         {
             ArgumentNullException.ThrowIfNull(macro);
-            if (macro.Lines[0].Length == 0)
-            {
-                Stop();
-                return Task.CompletedTask;
-            }
             var cts = new CancellationTokenSource();
             Task task;
             lock (_sync)

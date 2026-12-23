@@ -158,10 +158,10 @@ namespace Gordian.Engine.Tests.Macros
         }
 
         [Fact]
-        public void Run_EmptyMacroDoesNothing()
+        public async Task Run_EmptyMacroDoesNothing()
         {
             var runner = new MacroRunner { SubmitLine = _ => throw new InvalidOperationException() };
-            Assert.True(runner.Run(Macro.Empty).IsCompleted);
+            await runner.Run(Macro.Empty);
             Assert.False(runner.IsRunning);
         }
 
