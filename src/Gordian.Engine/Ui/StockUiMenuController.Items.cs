@@ -765,7 +765,8 @@ namespace Gordian.Engine.Ui
                 // The History's rows are recipes, not inventory slots (#1457).
                 int index = menu.ItemListKind == StockUiItemListKind.SynthesisHistory
                     ? HistoryIndexOf(menu.Parent?.SynthesisRecipe)
-                    : rows.FindIndex(r => r.IsStorageOptions == previous.IsStorageOptions && r.Container == previous.Container && r.Slot == previous.Slot);
+                    : rows.FindIndex(r => r.IsStorageOptions == previous.IsStorageOptions && r.SetAction == previous.SetAction
+                        && r.Container == previous.Container && r.Slot == previous.Slot);
                 if (index >= 0 && (index < menu.FirstRow || index >= menu.FirstRow + menu.VisibleRows))
                 {
                     menu.FirstRow = Math.Clamp(index - menu.SelectedButtonId + 1, 0, maxFirst);

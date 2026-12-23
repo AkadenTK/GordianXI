@@ -717,6 +717,33 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
+        /// #1566: an item arriving leaves the cursor on "Remove piece." or "Keep same piece.", whether or not it fits the slot,
+        /// and on the same item in the list.
+        /// </summary>
+        [Theory]
+        [InlineData(2, HomeRing)]
+        [InlineData(3, HomeRing)]
+        [InlineData(3, BronzeCap)]
+        [InlineData(4, BronzeCap)]
+        public void EquipSets_AnItemArrivingLeavesTheCursorWhereItWas(int row, ushort arriving)
+        {
+            var h = new SetHarness();
+            h.Inventory.SetItem(ContainerId.Inventory, 6, HomeRing, 1, ItemLockFlag.Normal);
+            h.OpenOptions(1);
+            h.Choose(StockUiEquipSets.EditButton);
+            h.Choose(StockUiCheck.ButtonOf(EquipSlotId.Ring1));
+            var list = h.Menus.Top!;
+            list.SelectedButtonId = row;
+            string name = list.SelectedItemRow!.Value.Name;
+
+            h.Inventory.SetItem(ContainerId.Inventory, 7, arriving, 1, ItemLockFlag.Normal);
+            h.Menus.OnItemsChanged();
+
+            Assert.Equal(row, list.SelectedButtonId);
+            Assert.Equal(name, list.SelectedItemRow!.Value.Name);
+        }
+
+        /// <summary>
         /// #1480 (retail, 2026-12-21): the grid starts on the inventory wherever the set's items are; a slot's list opens on
         /// Storage Options, in its item's storage or the inventory for a slot without one; what is worn now is marked, not
         /// what the set holds; the grid's list keeps the last slot's storage; and Esc from the grid goes to the set list.
@@ -930,6 +957,7 @@ namespace Gordian.Engine.Tests.Ui
                 Service.InventoryModule = new InventoryPacketModule(Inventory, LocalPlayer, Capture);
                 Service.Menus.ItemLookup = id => Records.TryGetValue(id, out var r) ? r : null;
                 Inventory.SetItem(ContainerId.Inventory, 4, BronzeCap, 1, ItemLockFlag.Normal);
+                Inventory.SetContainerSizes(ContainerId.Wardrobe, 80, 80);
                 Inventory.SetItem(ContainerId.Wardrobe, 7, BronzeSword, 1, ItemLockFlag.Normal);
                 Inventory.SetItem(ContainerId.Wardrobe, 8, HomeRing, 1, ItemLockFlag.Normal);
                 Inventory.SetItem(ContainerId.Wardrobe, 9, HomeRing, 1, ItemLockFlag.Normal);
@@ -1002,6 +1030,35 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(h.Sent);
         }
 
+        /// <summary>
+        /// #1579 (retail, 2026-12-23): a piece recorded where gear can't be worn from is left out, or replaced by the same item in
+        /// a container it can be worn from, and the rest of the set goes on. LandSandBoat refuses a 0x051 with such an entry.
+        /// </summary>
+        [Theory]
+        [InlineData(ContainerId.MogSatchel)]
+        [InlineData(ContainerId.MogSack)]
+        [InlineData(ContainerId.MogCase)]
+        [InlineData(ContainerId.MogSafe)]
+        [InlineData(ContainerId.Wardrobe3)] // a wardrobe the character does not have
+        public async Task Equipset_LeavesOutAPieceWhereGearCannotBeWornFrom(ContainerId container)
+        {
+            var h = new ServiceHarness();
+            if (container != ContainerId.Wardrobe3) h.Inventory.SetContainerSizes(container, 80, 80);
+            h.Inventory.SetItem(container, 1, Shield, 1, ItemLockFlag.Normal);
+            h.Inventory.SetItem(container, 2, HomeRing, 1, ItemLockFlag.Normal);
+            h.Service.EquipmentSets.Set(1, new EquipmentSet("Mixed")
+                .WithPiece(EquipSlotId.Main, EquipmentSetPiece.Item(ContainerId.Wardrobe, 7, BronzeSword))
+                .WithPiece(EquipSlotId.Sub, EquipmentSetPiece.Item(container, 1, Shield))
+                .WithPiece(EquipSlotId.Ring1, EquipmentSetPiece.Item(container, 2, HomeRing)));
+
+            Assert.Equal(new[] { Shield }, await h.Service.SendEquipsetAsync(1)); // the menu's Equip names it
+
+            byte[] p = h.Single(0x051);
+            Assert.Equal(2, p[4]); // Count
+            Assert.Equal((7, (int)EquipSlotId.Main, (int)ContainerId.Wardrobe), (p[8], p[9], p[10]));
+            Assert.Equal((8, (int)EquipSlotId.Ring1, (int)ContainerId.Wardrobe), (p[12], p[13], p[14]));
+        }
+
         /// <summary>An empty set sends and prints nothing (retail, 2026-12-22, #1480).</summary>
         [Theory]
         [InlineData("/equipset 50")]
@@ -1040,28 +1097,32 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(EquipmentSetPiece.Item(ContainerId.Wardrobe, 1, BronzeSword), StockUiEquipSets.FromWorn(saved, inventory)[EquipSlotId.Main]);
         }
 
+        /// <summary>
+        /// #1579 (retail, 2026-12-23): the style lock sends Main to Feet as the set recorded them, wherever the items are now;
+        /// "Remove piece" goes with item 0 and "Keep same piece" is left out.
+        /// </summary>
         [Fact]
-        public async Task LockstyleSet_Sends0x053SetWithAllSixteenSlots_AndTheEchoFlag()
+        public async Task LockstyleSet_Sends0x053SetWithTheSlotsThatShow_AndTheEchoFlag()
         {
             var h = new ServiceHarness();
             h.Service.EquipmentSets.Set(7, new EquipmentSet("Look")
                 .WithPiece(EquipSlotId.Main, EquipmentSetPiece.Item(ContainerId.Wardrobe, 7, BronzeSword))
-                .WithPiece(EquipSlotId.Head, EquipmentSetPiece.Item(ContainerId.Inventory, 30, BronzeCap)));
+                .WithPiece(EquipSlotId.Sub, EquipmentSetPiece.Remove)
+                .WithPiece(EquipSlotId.Head, EquipmentSetPiece.Item(ContainerId.MogCase, 30, BronzeCap))
+                .WithPiece(EquipSlotId.Ring1, EquipmentSetPiece.Item(ContainerId.Wardrobe, 8, HomeRing)));
 
             var result = await h.Service.ExecuteCommandAsync("/lockstyleset 7 echo");
 
             Assert.True(result.Success);
             Assert.Equal("Appearance locked to equipment set 7.", result.Message);
             byte[] p = h.Single(0x053);
-            Assert.Equal(16, p[4]); // Count
+            Assert.Equal(3, p[4]); // Count
             Assert.Equal((byte)LockstyleMode.Set, p[5]);
             Assert.Equal(1, p[6]); // echo
             // Items[i] at 8 + 8 i: ItemIndex, EquipKind, Category, pad, ItemNo.
             Assert.Equal((7, (int)EquipSlotId.Main, (int)ContainerId.Wardrobe, BronzeSword), (p[8], p[9], p[10], BitConverter.ToUInt16(p, 12)));
-            int head = 8 + 8 * (int)EquipSlotId.Head;
-            Assert.Equal((4, (int)EquipSlotId.Head, (int)ContainerId.Inventory, BronzeCap), (p[head], p[head + 1], p[head + 2], BitConverter.ToUInt16(p, head + 4)));
-            int feet = 8 + 8 * (int)EquipSlotId.Feet;
-            Assert.Equal(((int)EquipSlotId.Feet, 0), (p[feet + 1], BitConverter.ToUInt16(p, feet + 4)));
+            Assert.Equal((0, (int)EquipSlotId.Sub, 0, 0), (p[16], p[17], p[18], BitConverter.ToUInt16(p, 20)));
+            Assert.Equal((30, (int)EquipSlotId.Head, (int)ContainerId.MogCase, BronzeCap), (p[24], p[25], p[26], BitConverter.ToUInt16(p, 28)));
             Assert.Equal(StyleLockStatus.On, h.Service.StyleLock);
 
             h.Sent.Clear();
