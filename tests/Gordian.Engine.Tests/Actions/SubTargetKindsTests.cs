@@ -289,6 +289,7 @@ namespace Gordian.Engine.Tests.Actions
             _service.CancelSubTarget();
 
             await _service.ExecuteCommandAsync("/ma \"Raise\" <stpt>");
+            Assert.Equal(SelfId, _service.SubTargeting!.Current.ServerId); // retail: on yourself, whom Raise doesn't take (#1548)
             Assert.True(_service.MoveSubTarget(FriendId));
             Assert.False(_service.MoveSubTarget(OwnTrustId));
         }

@@ -256,10 +256,10 @@ namespace Gordian.Engine.Actions
             {
                 // The placeholder alone says what the target keys move through, whatever the action's bits (retail,
                 // #811); the bits still pick where the cursor starts and the area guide.
-                // <stpt> and <stal> open on yourself even for an action that takes only monsters (retail on local LSB,
-                // 2026-12-22, #1548: /ra <stpt>, /ja "Provoke" <stpt>).
+                // <stpt> and <stal> open on yourself even for an action that takes only monsters or other members (retail on
+                // local LSB, 2026-12-22, #1548: /ra <stpt>, /ja "Provoke" <stpt>, /ma "Raise" <stpt>, all solo).
                 var bits = typed.Bits is { } narrowed
-                    ? ((flags & narrowed) == ActionTargetFlags.None ? narrowed : flags & (narrowed | ActionTargetFlags.NoTrust))
+                    ? ((flags & narrowed) == ActionTargetFlags.None ? narrowed : ActionTargetFlags.Self | (flags & (narrowed | ActionTargetFlags.NoTrust)))
                     : (flags == ActionTargetFlags.None ? AnyKind : flags);
                 return StartSubTarget(label, bits, run, null, SubTargetMenus.Close, kind, id, container, slot,
                     picks: typed.Picks, placeholder: token, typed: true);
@@ -268,6 +268,13 @@ namespace Gordian.Engine.Actions
             GordianLog.Info(LogCategories.Action, $"Not sending {label}: {placeholder} stands for nobody ({problem}) (retail's command error).");
             return PlayerActionResult.CommandError(resultKind);
         }
+
+        /// <summary>
+        /// Retail's line, in the error pink and with no echo, for a sub-target placeholder with nobody to put the cursor on
+        /// (<c>/ra &lt;stnpc&gt;</c> and <c>/ma "Dia" &lt;stnpc&gt;</c> with no monster or NPC around, retail on local LSB,
+        /// 2026-12-22, #1548). PROVISIONAL: the same for a cursor opened from a menu.
+        /// </summary>
+        public const string NoValidTargetText = "You must specify a valid target.";
 
         /// <summary>
         /// Retail's line for a weapon skill typed out of battle, with a target or without, in place of its command error (retail
@@ -356,11 +363,13 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// A typed sub-target placeholder (without its brackets): what its cursor's target keys move through, whatever the
         /// action's bits (<c>Picks</c>), or for <c>stpt</c> and <c>stal</c> the kinds the action's bits are narrowed to
-        /// (<c>Bits</c>); null for other tokens. Retail on local LandSandBoat (#811, 2026-12-06 and -07): <c>/ma "Curaga"
+        /// (<c>Bits</c>), always with yourself, and all of them when the action takes none (#1548); null for
+        /// other tokens. Retail on local LandSandBoat (#811, 2026-12-06 and -07): <c>/ma "Curaga"
         /// &lt;st&gt;</c> offers everyone and everything targetable, NPCs and monsters too (so do Cure, Protect, Regen,
         /// Raise, Protectra and Dia); <c>/ma "Curaga" &lt;stpc&gt;</c> offers players outside the party and every pet;
         /// <c>/ma "Cure" &lt;stnpc&gt;</c> offers monsters and your pet, not players. Trusts follow <c>stpc</c> and stay
-        /// out of <c>stnpc</c> (PROVISIONAL); <c>stpt</c> and <c>stal</c> are not checked.
+        /// out of <c>stnpc</c> (PROVISIONAL). <c>stpt</c> is checked solo only, where it opens on you; <c>stal</c> is not
+        /// checked.
         /// </summary>
         private (ActionTargetFlags? Bits, Func<WorldEntity, bool>? Picks)? TypedSubTarget(string token) => token switch
         {
@@ -612,7 +621,7 @@ namespace Gordian.Engine.Actions
         /// entity; a monster is passed over when the action may land on yourself (#562). <paramref name="menus"/> says what
         /// the open menus do meanwhile: close, step aside (<see cref="StockUiMenuController.Suspended"/>) and come back when
         /// the cursor ends, as retail's do for an action chosen in them, or stay on screen without input
-        /// (<see cref="StockUiMenuController.InputHeld"/>). Warns when nothing around may be the target.
+        /// (<see cref="StockUiMenuController.InputHeld"/>). Warns when nothing around may be the target (<see cref="NoValidTargetText"/>).
         /// <paramref name="startOnPreferred"/> starts the cursor on <paramref name="preferred"/> even when the action
         /// may not land on it: retail's Trade starts on yourself, whom the target keys then leave and Confirm refuses (#756).
         /// <paramref name="help"/> replaces the help bar's "Select target of spell." line. <paramref name="filter"/> narrows
@@ -647,7 +656,11 @@ namespace Gordian.Engine.Actions
                 start = Nearest(self, Starts);
                 if (start == null && picks != null) start = Nearest(self, picks);
             }
-            if (start == null) return PlayerActionResult.Warn($"{name}: there is no one here it can be used on.");
+            if (start == null)
+            {
+                GordianLog.Info(LogCategories.Action, $"No sub-target cursor for {name}: nobody here to put it on.");
+                return PlayerActionResult.Warn(NoValidTargetText);
+            }
 
             // A monster is not where an action that may land on yourself starts, even one that may land on monsters too
             // (Cure, which hurts the undead): retail starts Cure on yourself with a mob targeted, also from that mob's

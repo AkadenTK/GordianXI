@@ -275,6 +275,18 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal((true, string.Empty, SelfId), (opened.Success, opened.Message, _service.SubTargeting!.Current.ServerId));
         }
 
+        /// <summary>#1548: a cursor with nobody to land on is retail's "You must specify a valid target.", and sends nothing.</summary>
+        [Fact]
+        public async Task SubTargetPlaceholder_WithNobodyAround_IsRetailsLine()
+        {
+            foreach (var entity in _world.GetEntitiesInRadius(Vector3.Zero, 10000f).Where(e => e.ServerId != SelfId).ToList()) _world.RemoveEntity(entity.ServerId);
+            int before = SentCount;
+            var refused = await _service.ExecuteCommandAsync("/ra <stnpc>");
+            Assert.Equal((PlayerActionResultKind.Warning, PlayerActionService.NoValidTargetText), (refused.Kind, refused.Message));
+            Assert.Null(_service.SubTargeting);
+            Assert.Equal(before, SentCount);
+        }
+
         /// <summary>
         /// #1226: the echo of a refused line keeps the target of a command that takes one, and fills in party slots and values;
         /// any other command's placeholders are all filled in. Pauses stay (retail on local LSB, 2026-12-22).

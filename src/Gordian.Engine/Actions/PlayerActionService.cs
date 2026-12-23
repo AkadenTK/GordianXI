@@ -86,7 +86,7 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// The log lines of a refused command, as retail prints them, all white: <paramref name="preface"/> when there is one,
-        /// the typed line with its placeholders filled in after "&gt;&gt; ", then <see cref="CommandErrorText"/> (#1015, #1064).
+        /// the typed line as <see cref="PlayerActionService.ExpandRefusedLine"/> echoes it after "&gt;&gt; ", then <see cref="CommandErrorText"/> (#1015, #1064).
         /// </summary>
         public static IEnumerable<string> CommandErrorLines(string preface, string echoedLine)
         {
