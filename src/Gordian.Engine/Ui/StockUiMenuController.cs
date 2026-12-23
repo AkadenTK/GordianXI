@@ -1104,6 +1104,7 @@ namespace Gordian.Engine.Ui
             if (shop) EndShopSession();
             if (trade != null)
             {
+                _closeMenusAfterTrade = false; // this trade has ended, and the menus with it
                 _ = SendTradeCancelAsync(trade);
                 // Retail prints the line itself here: the server answers only the partner (KO on local LSB, 2026-12-23, #1581).
                 PostTradeLine(StockUiTrade.ResultMessage(TradeResultKind.Cancel), trade.TradePartner.Name);

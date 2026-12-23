@@ -1291,11 +1291,7 @@ namespace Gordian.Engine.Actions
                     await _partyModule.SendInviteAsync(entity.ServerId, entity.TargetIndex).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.PartyInvite);
                 case StockUiMenuCommand.Check:
-                    var check = await CheckAsync(entity.ServerId, entity.TargetIndex).ConfigureAwait(false);
-                    // A monster's check leaves the menu open (#580), so this only re-opens the engaged list after a
-                    // player's check closed it (it does not open over a menu).
-                    if (Combat is { IsEngaged: true }) OpenTargetCommandMenu();
-                    return check;
+                    return await CheckAsync(entity.ServerId, entity.TargetIndex).ConfigureAwait(false);
                 case StockUiMenuCommand.ReleaseTrust:
                 {
                     // The command error is for a typed /refa; the menu names what it can't release (#1064).

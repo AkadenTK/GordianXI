@@ -150,8 +150,15 @@ namespace Gordian.Engine.Tests.Ui
             payload[4] = 127; // 127.0.0.1, port 54231: nothing answers there
             payload[7] = 1;
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(8), 54231);
-            session.NetworkManager.Parser.Dispatcher.Dispatch(new PacketHeader(0x00B, 28, 1), payload);
+            void Receive() => session.NetworkManager.Parser.Dispatcher.Dispatch(new PacketHeader(0x00B, 28, 1), payload);
+            Receive();
             Assert.Equal(open, menus.IsOpen);
+
+            // The server resends it until the client has moved: a menu opened meanwhile stays.
+            menus.CloseAll();
+            Assert.True(menus.OpenMainMenu());
+            Receive();
+            Assert.True(menus.IsOpen);
         }
 
         [Fact]

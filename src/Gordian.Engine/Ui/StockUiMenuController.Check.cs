@@ -51,6 +51,8 @@ namespace Gordian.Engine.Ui
                 GordianLog.Info(LogCategories.Ui, $"The check of {data.Name} came during a trade; its window stays closed.");
                 return null;
             }
+            // A second answer (Check pressed again before the first came) replaces the window, over the same menu.
+            if (Array.Find(_open, m => m.IsCheck) is { } earlier) CloseMenu(earlier);
             if (HasWindowOpen) CloseAll();
             data = data with { JobText = StockUiCheck.FormatJobs(data.Info, JobName) };
             StockUiOpenMenu menu;

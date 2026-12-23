@@ -376,6 +376,7 @@ namespace Gordian.Engine.Tests.Network
             Assert.True(controller.Open(name));
             Assert.Equal(!kept, controller.HasWindowOpen);
             controller.OpenCheck(Data(bazaar: false));
+            controller.OpenCheck(Data(bazaar: false)); // Check pressed twice before the first answer
             Assert.True(controller.Top!.IsCheck);
             Assert.True(controller.HasWindowOpen);
             controller.CloseTop();

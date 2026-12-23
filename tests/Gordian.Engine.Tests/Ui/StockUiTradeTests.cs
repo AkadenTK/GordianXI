@@ -894,6 +894,22 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("You cannot trade with Cybin at this time.", h.Errors.Single()); // the server answers only the partner
         }
 
+        [Fact]
+        public void ATradeClosedAfterItsTargetLeft_DoesNotCloseTheMenusOfTheNextTrade()
+        {
+            var h = new Harness();
+            h.CommandMenuTrade(StockUiTargetKind.Player, PartnerId);
+            h.Open();
+            h.Menus.CloseCommandMenu(); // the target went away: the menus are to close with the trade
+            h.Menus.CloseAll();
+            Assert.True(h.Menus.OpenMainMenu());
+            var main = h.Menus.Top;
+            var npc = h.Menus.OpenNpcTrade(main, h.Known[NpcId])!;
+            npc.SelectedButtonId = StockUiTrade.CancelButton;
+            h.Menus.Activate();
+            Assert.Same(main, h.Menus.Top);
+        }
+
         [Theory]
         [InlineData(TradeResultKind.Cancel)]
         [InlineData(TradeResultKind.End)]
