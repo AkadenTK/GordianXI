@@ -373,6 +373,31 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.Single(other.Particles);
         }
 
+        /// <summary>A door an event opens in the frame it comes back still plays <c>into</c>: the event's run goes with what the door ran before (#1577).</summary>
+        [Fact]
+        public void DoorBackInRange_PlaysItsState_WhenAnEventNamedItsRoutineFirst()
+        {
+            var (player, trigger, ring) = Streams();
+            var emitters = new DoorEmitters();
+            var world = new WorldState();
+            void Arrive(byte status) => world.UpsertEntity(new WorldEntity(8, 8, EntityType.Door) { TransportId = "_0g8", AnimationState = status });
+            void Update()
+            {
+                trigger.Update(world, player, id => { player.EndDoor(id); emitters.Clear(id); });
+                RunDoors(player, emitters, 3);
+            }
+            Arrive(ZoneDoors.StatusClosed);
+            Update();
+            world.RemoveEntity(8);
+            Update();
+
+            Arrive(ZoneDoors.StatusOpen);
+            Assert.True(trigger.Play("_0g8", 8, "open", player));
+            Update();
+            Assert.NotEmpty(emitters.Get(ring, 8).Particles);
+            Assert.True(player.IsPlaying("lpa1"));
+        }
+
         /// <summary>A door that starts over puts out the placed light it named last and drops its own emitters, not another door's (#1577).</summary>
         [Fact]
         public void DoorEmitters_ClearOneDoor_LeavesTheOthers()

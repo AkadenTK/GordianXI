@@ -68,7 +68,12 @@ namespace Gordian.Engine.Graphics
             }
             foreach (var (id, entity) in entities)
             {
-                if (_left.Remove(id)) returned?.Invoke(entity.ServerId);
+                if (_left.Remove(id))
+                {
+                    // An event may have named its open / clos since it came back: that run is dropped with the rest.
+                    _open.Remove(id);
+                    returned?.Invoke(entity.ServerId);
+                }
                 Observe(id, entity.ServerId, ZoneDoors.StatusOf(entity) == ZoneDoors.StatusOpen, player);
             }
         }
