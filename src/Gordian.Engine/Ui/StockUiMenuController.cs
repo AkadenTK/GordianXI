@@ -3385,8 +3385,8 @@ namespace Gordian.Engine.Ui
         #region Mouse
 
         /// <summary>
-        /// Whether the chat line is open. The menus under it then ignore clicks and hovering, as retail's do (local LSB,
-        /// 2026-12-23, #1612).
+        /// Whether the chat line is open. The menus under it then ignore clicks, hovering and the wheel, as retail's do
+        /// (local LSB, 2026-12-23, #1612).
         /// </summary>
         public Func<bool>? ChatLineOpen { get; set; }
 
@@ -3567,15 +3567,17 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The mouse wheel turned over the screen (<paramref name="delta"/> in notches, positive away from the
         /// player). Over a scrolling list it scrolls by one entry a notch (no wrap); over any other menu it is only
-        /// swallowed (not the camera's zoom). Returns true when the pointer is over an open menu.
+        /// swallowed (not the camera's zoom), as over any menu while the chat line is open. Returns true when the pointer is over an open menu.
         /// </summary>
         public bool OnMouseWheel(float x, float y, float delta)
         {
             if (CursorHasInput) return false;
             bool changed = false;
+            bool chatOpen = ChatLineOpen?.Invoke() == true;
             lock (_sync)
             {
                 if (!TryHit(x, y, out var menu, out _, out _)) return false;
+                if (chatOpen) return true;
                 if (menu is { IsQuantity: true } && delta != 0)
                 {
                     int steps = Math.Max(1, (int)Math.Round(Math.Abs(delta)));
@@ -3598,11 +3600,12 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Whether a screen point is over an entry the pointer can click (retail then shows its hover pointer).
+        /// Whether a screen point is over an entry the pointer can click (retail then shows its hover pointer); none is while
+        /// the chat line is open.
         /// </summary>
         public bool IsOverEntry(float x, float y)
         {
-            if (_open.Length == 0) return false;
+            if (_open.Length == 0 || ChatLineOpen?.Invoke() == true) return false;
             lock (_sync) return TryHit(x, y, out _, out var button, out _) && button != null;
         }
 

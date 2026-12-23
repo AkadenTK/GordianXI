@@ -325,6 +325,9 @@ public class ViewportKeyboardRoutingTests
 
         session.Chat.Input.Open();
         Assert.True(menus.OnMouseMove(10, 24)); // the second row
+        Assert.False(menus.IsOverEntry(10, 24));
+        Assert.True(menus.OnMouseWheel(10, 24, -1));
+        Assert.Equal(0, list.FirstRow);
         Click(Gordian.Engine.Input.MouseButton.Left);
         Click(Gordian.Engine.Input.MouseButton.Right);
         Assert.Same(list, menus.Top);
@@ -340,6 +343,9 @@ public class ViewportKeyboardRoutingTests
         Assert.False(session.Chat.Input.IsOpen);
         Assert.Same(list, menus.Top);
 
+        Assert.True(menus.IsOverEntry(10, 24));
+        menus.OnMouseWheel(10, 24, -1);
+        Assert.Equal(1, list.FirstRow);
         Click(Gordian.Engine.Input.MouseButton.Left);
         Assert.Equal(2, list.SelectedButtonId);
         Assert.True(menus.IsCapturingKeyboard);
