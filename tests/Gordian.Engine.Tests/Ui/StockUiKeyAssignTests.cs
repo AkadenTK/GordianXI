@@ -197,6 +197,28 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(("U", "Move Up"), (list.Rows[0].Value, list.Rows[0].Text));
         }
 
+        /// <summary>Without a time limit the gamepad's Cancel is a pad player's way out of the wait (#1544); the window stays.</summary>
+        [Fact]
+        public void WaitingRow_GivesUpOnTheGamepadsCancel()
+        {
+            var (menus, hub) = Controller();
+            var input = new InputState();
+            var list = OpenMovement(menus);
+            Keys(input, hub.Profile, menus, GordianKey.Enter);
+            Keys(input, hub.Profile, menus);
+            Pad(GamepadButton.B);
+            Assert.Equal(("W", "Move Up"), (list.Rows[0].Value, list.Rows[0].Text));
+            Pad(GamepadButton.None);
+            Assert.False(menus.IsCapturingKeyboard);
+            Assert.Same(list, menus.Top);
+
+            void Pad(GamepadButton buttons)
+            {
+                input.SetGamepadState(new GamepadState(true, buttons, System.Numerics.Vector2.Zero, System.Numerics.Vector2.Zero, 0f, 0f, 1));
+                Keys(input, hub.Profile, menus);
+            }
+        }
+
         /// <summary>The Compact 1 diagram's caps carry that size's keys, reassigned ones too, whatever size is selected (#1543).</summary>
         [Fact]
         public void KeyDiagram_ShowsCompactOnesKeys_AtAnySize()
@@ -277,6 +299,21 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal("R", KeyboardAssignments.Describe(profile, Move(row)));
         }
 
+        /// <summary>M opens the main menu beside its row's key, and shows there once it is the row's own (#1543).</summary>
+        [Fact]
+        public void MOnOpenMainMenu_ShowsOnlyAsItsOneKey()
+        {
+            var shared = InputProfile.CreateDefault();
+            shared.KeyboardLayout!.Mode = KeyboardMode.Compact2;
+            Assert.Equal("-", Shown());
+            KeyboardAssignments.Assign(shared, Move("Open Main Menu"), new InputChord(GordianKey.M));
+            Assert.Equal("M", Shown());
+            KeyboardAssignments.Assign(shared, Move("Autorun"), new InputChord(GordianKey.M)); // a swap: Autorun's R
+            Assert.Equal("R", Shown());
+
+            string Shown() => KeyboardAssignments.Describe(KeyboardLayout.Resolve(shared, KeyboardMode.Compact2), Move("Open Main Menu"));
+        }
+
         /// <summary>A size without the Turn rows gives them no key a player couldn't see (#1543).</summary>
         [Fact]
         public void KeyTakenFromAHiddenTurnRow_IsNotSwapped()
@@ -291,13 +328,27 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(profile.GetChords(InputAction.CameraPanLeft).Where(c => !c.IsGamepadChord));
         }
 
-        /// <summary>The Config list under a page, and a page under its question, keep no pointer (retail on local LSB, 2026-12-22, #1544).</summary>
+        /// <summary>
+        /// Default's question leaves Misc. 2 drawn, and it and the Config list keep no pointer under what is over them (retail
+        /// on local LSB, 2026-12-22, #1544).
+        /// </summary>
         [Fact]
-        public void ConfigPage_HidesItsPointerUnderTheQuestion()
+        public void Question_LeavesMisc2DrawnWithoutItsPointer()
         {
-            var (menus, _) = Controller();
+            var (menus, hub) = Controller();
+            hub.SetProfile(InputProfile.CreateDefault());
             Assert.True(menus.Open(StockUiConfigPages.Misc2Page));
-            Assert.True(menus.Top!.HidesPointerUnderChild);
+            var page = menus.Top!;
+            page.SelectedButtonId = StockUiMenuController.KeyAssignDefaultButton;
+            menus.Activate();
+            Assert.True(menus.Top!.IsPrompt);
+            Assert.False(menus.Top.OverlapsAuthored(page));
+            Assert.True(page.HidesPointerUnderChild);
+
+            var (config, _) = Controller();
+            config.Library = UiResourceLibrary.FromDefinitions(new[] { Menu(StockUiMenuEntries.ConfigMenu, 112, 220, new[] { Button(1, 18, 4, 80, 1, 1) }) });
+            Assert.True(config.Open(StockUiMenuEntries.ConfigMenu));
+            Assert.True(config.Top!.HidesPointerUnderChild);
         }
 
         private static KeyboardFunction Command(string label) => KeyboardAssignments.Commands.Single(f => f.Label == label);
@@ -463,6 +514,8 @@ namespace Gordian.Engine.Tests.Ui
             var (menus, hub) = Controller();
             hub.SetProfile(InputProfile.CreateDefault());
             var input = new InputState();
+            var notices = new List<string>();
+            menus.NoticePosted += notices.Add;
             hub.Edit(p => KeyboardAssignments.Assign(p, KeyboardAssignments.Movement[0], new InputChord(GordianKey.U)));
             Assert.True(menus.Open(StockUiConfigPages.Misc2Page));
             menus.Top!.SelectedButtonId = StockUiMenuController.KeyAssignDefaultButton;
@@ -477,6 +530,7 @@ namespace Gordian.Engine.Tests.Ui
                 Keys(input, hub.Profile, menus);
             }
             Assert.Contains(new InputChord(GordianKey.NumPad8), KeyboardLayout.Resolve(hub.Profile, KeyboardMode.Full).GetChords(InputAction.MoveForward));
+            Assert.Empty(notices); // retail prints nothing (#1544)
         }
     }
 }

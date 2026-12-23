@@ -161,7 +161,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Runs before the menus take the tick's input. While a window waits, the first assignable key pressed (with the
-        /// modifiers held) is assigned; Escape or closing the window give up. Returns true while it owns the
+        /// modifiers held) is assigned; Escape, the gamepad's Cancel or closing the window give up. Returns true while it owns the
         /// input (until the assigned key is let go).
         /// </summary>
         private bool ProcessKeyboardCapture(InputState input)
@@ -188,6 +188,12 @@ namespace Gordian.Engine.Ui
                 return false;
             }
 
+            if (input.WasActionTriggeredByGamepad(InputAction.Cancel))
+            {
+                SoundCue?.Invoke(StockUiSoundCue.MenuCancel);
+                EndKeyCapture(list, release: true);
+                return true;
+            }
             foreach (var key in input.KeysPressed)
             {
                 if (key == GordianKey.Escape)

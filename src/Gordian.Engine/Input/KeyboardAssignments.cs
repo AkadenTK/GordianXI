@@ -185,19 +185,27 @@ namespace Gordian.Engine.Input
         /// The keys a function has in <paramref name="profile"/>: the keyboard chords every one of its actions has (a
         /// two-context function shows only the keys that drive both, and a one-action row leaves those to it: I is Menu Cursor
         /// &amp; Camera Up's, not Move Camera Up's) and the row owns (<see cref="KeyboardFunction.Owns"/>), in the order the first
-        /// action lists them. The compact sizes' fixed keys (<see cref="IsFixed"/>) are left out.
+        /// action lists them. The compact sizes' fixed keys (<see cref="IsFixed"/>) are left out, but M, which a row can be given,
+        /// shows when it is the row's only key.
         /// </summary>
         public static IReadOnlyList<InputChord> KeysOf(InputProfile profile, KeyboardFunction function)
         {
             ArgumentNullException.ThrowIfNull(profile);
             ArgumentNullException.ThrowIfNull(function);
             var keys = new List<InputChord>();
+            InputChord? alone = null;
             foreach (var chord in profile.GetChords(function.Actions[0]))
             {
-                if (!IsKeyboard(chord) || !function.Owns(chord) || keys.Contains(chord) || IsFixed(profile, function.Actions[0], chord)) continue;
+                if (!IsKeyboard(chord) || !function.Owns(chord) || keys.Contains(chord)) continue;
+                if (IsFixed(profile, function.Actions[0], chord))
+                {
+                    if (IsCharacterKey(chord.Key)) alone = chord;
+                    continue;
+                }
                 if (function.Actions.Length == 1 && Movement.Any(f => f.Actions.Length > 1 && f.Actions.Contains(function.Actions[0]) && DrivesAll(f, chord))) continue;
                 if (DrivesAll(function, chord)) keys.Add(chord);
             }
+            if (keys.Count == 0 && alone is { } only) keys.Add(only);
             return keys;
 
             bool DrivesAll(KeyboardFunction f, InputChord chord) => f.Actions.All(a => profile.GetChords(a).Contains(chord));
