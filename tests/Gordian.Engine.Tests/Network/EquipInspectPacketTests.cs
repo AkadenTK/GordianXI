@@ -363,6 +363,44 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(StockUiCheck.ViewWaresButton, again.SelectedButtonId); // the cursor can still rest there
         }
 
+        /// <summary>#1567: the check window opens over the main menu and Magic, which come back; any other window closes.</summary>
+        [Theory]
+        [InlineData(StockUiMenuEntries.MainMenu, true)]
+        [InlineData(StockUiActionMenu.MagicCategoryMenu, true)]
+        [InlineData(StockUiActionMenu.CommandAbilityMenu, true)]
+        [InlineData("statcom2", false)]
+        public void Controller_OpensOverTheMenusRetailKeeps(string name, bool kept)
+        {
+            var controller = Controller();
+            controller.Library = UiResourceLibrary.FromDefinitions(new[] { InspectMenu(), Named(name) });
+            Assert.True(controller.Open(name));
+            Assert.Equal(!kept, controller.HasWindowOpen);
+            controller.OpenCheck(Data(bazaar: false));
+            Assert.True(controller.Top!.IsCheck);
+            Assert.True(controller.HasWindowOpen);
+            controller.CloseTop();
+            Assert.Equal(kept ? name : null, controller.Top?.Name);
+        }
+
+        /// <summary>#1567: a check answered during a player trade leaves the trade window alone.</summary>
+        [Fact]
+        public void Controller_DoesNotOpenOverAPlayerTrade()
+        {
+            var controller = Controller();
+            controller.Library = UiResourceLibrary.FromDefinitions(new[] { InspectMenu(), Named(StockUiTrade.Menu) });
+            controller.OnTradeResult(TradeResultKind.Start, 7, 0x405);
+            var trade = controller.TradeWindow;
+            Assert.NotNull(trade);
+            Assert.Null(controller.OpenCheck(Data(bazaar: false)));
+            Assert.Same(trade, controller.Top);
+        }
+
+        private static UiMenuDefinition Named(string name)
+        {
+            var frame = InspectMenu();
+            return new UiMenuDefinition { Name = name, Frame = frame.Frame, Buttons = frame.Buttons };
+        }
+
         [Fact]
         public void Controller_GreyedViewWaresDoesNothingAndCancelCloses()
         {

@@ -210,9 +210,10 @@ namespace Gordian.App.Graphics
                 // A stack in a trade slot is orange and one in the synthesis grid salmon unless greyed, under the cursor too
                 // (retail on local LSB, 2026-12-21, #1488, and 2026-12-12, #1156). Greyed rows stay grey under the cursor in the
                 // synthesis lists and both Items lists (retail on local LSB, 2026-12-19, #1411), a worn piece not ready too, and a
-                // storage's and the Recycling Bin's (2026-12-22, #1482).
+                // storage's and the Recycling Bin's (2026-12-22, #1482), and in a trade's list (2026-12-22, #1588).
                 bool staysGrey = grey && menu.ItemListKind is (StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials
-                    or StockUiItemListKind.Items or StockUiItemListKind.Usable or StockUiItemListKind.Storage or StockUiItemListKind.RecycleBin);
+                    or StockUiItemListKind.Items or StockUiItemListKind.Usable or StockUiItemListKind.Storage or StockUiItemListKind.RecycleBin
+                    or StockUiItemListKind.Picker);
                 // A worn piece stays green under the cursor in the Equipment window's lists and a set's (retail on local LSB,
                 // 2026-12-21, #1480).
                 bool staysGreen = row.Equipped && menu.ItemListKind == StockUiItemListKind.Equipment;

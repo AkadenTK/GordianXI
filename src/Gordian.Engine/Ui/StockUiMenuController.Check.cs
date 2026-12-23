@@ -1,6 +1,7 @@
 // src/Gordian.Engine/Ui/StockUiMenuController.Check.cs
 using System;
 using System.Collections.Generic;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Resources.Ui;
 
 namespace Gordian.Engine.Ui
@@ -32,8 +33,10 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Opens the check window for a checked player (S2C 0x0C9's general block, #64), closing the menus that were open
-        /// (the command menu that sent the check has closed already; a pinned window stays under it). The cursor starts on
+        /// Opens the check window for a checked player (S2C 0x0C9's general block, #64) over the main menu, the command menu or
+        /// Magic / Abilities, which take the keys again when it closes (retail on local LSB, 2026-12-23, #1567). Any other window,
+        /// opened since the check was sent, closes, except a player trade: it stays and the check window does not open, as
+        /// <c>/check</c> is refused over it (PROVISIONAL, a check answered as the trade starts). The cursor starts on
         /// View Wares, where the bazaar message shows (retail screenshot, 2026-10-07); View Wares is greyed, though the
         /// cursor can still rest on it, when the character has nothing for sale. Returns the window, or null when the UI is
         /// not loaded.
@@ -43,7 +46,12 @@ namespace Gordian.Engine.Ui
             ArgumentNullException.ThrowIfNull(data);
             var library = _library;
             if (library == null || !library.TryGetMenu(StockUiCheck.MenuName, out var definition)) return null;
-            CloseAll();
+            if (TradeWindow is { IsNpcTrade: false })
+            {
+                GordianLog.Info(LogCategories.Ui, $"The check of {data.Name} came during a trade; its window stays closed.");
+                return null;
+            }
+            if (HasWindowOpen) CloseAll();
             data = data with { JobText = StockUiCheck.FormatJobs(data.Info, JobName) };
             StockUiOpenMenu menu;
             lock (_sync)

@@ -653,10 +653,10 @@ namespace Gordian.Engine.Ui
         public bool IsOpen => _open.Length > 0;
 
         /// <summary>
-        /// Whether a window past the main menu and the target command menu is open, which makes retail refuse <c>/equip</c>
-        /// with "You must close the currently open window to use that command." (retail on local LSB, 2026-12-13, #1089: refused
-        /// over the Items list and its Use / Drop window, the Status list, the Equipment window and the command menu's Items;
-        /// carried out with the main menu or the command menu alone open).
+        /// Whether a window is open that makes retail refuse <c>/equip</c> and <c>/check</c> with "You must close the currently
+        /// open window to use that command." (retail on local LSB, 2026-12-13, #1089, and 2026-12-23, #1567: refused over Items and
+        /// its Use / Drop window, Status, Equipment, Synthesis, Party, Search, Linkshell, Region Info, Map, Macros, Config, a trade
+        /// and the check window; carried out over the main menu, the command menu, and Magic and Abilities with their lists).
         /// </summary>
         public bool HasWindowOpen
         {
@@ -664,7 +664,7 @@ namespace Gordian.Engine.Ui
             {
                 foreach (var menu in _open)
                 {
-                    if (menu is not ({ IsCommandMenu: true } or { Name: StockUiMenuEntries.MainMenu or StockUiMenuEntries.MainMenuPage2 })) return true;
+                    if (!menu.LetsCommandsThrough) return true;
                 }
                 return false;
             }
@@ -1081,15 +1081,33 @@ namespace Gordian.Engine.Ui
                 foreach (var menu in closed) Remember(menu);
                 _open = _open[..keep];
             }
+            FinishClosing(closed);
+        }
+
+        /// <summary>
+        /// Ends what windows just taken off <see cref="_open"/> were doing: prompts answer No, a query 255, a shop's session ends,
+        /// and a player trade is cancelled with the server (C2S 0x033 Cancel, #1581), which would otherwise keep it open for the
+        /// partner. <paramref name="ended"/> is a window whose own end the caller sees to.
+        /// </summary>
+        private void FinishClosing(StockUiOpenMenu[] closed, StockUiOpenMenu? ended = null)
+        {
             bool shop = false;
+            StockUiOpenMenu? trade = null;
             foreach (var menu in closed)
             {
                 menu.Cancelled = true;
                 menu.Prompt?.TrySetResult(false);
                 menu.QueryCompleted?.Invoke(255);
                 shop |= menu.IsShopMenu;
+                if (menu is { IsTradeWindow: true, IsNpcTrade: false } && !ReferenceEquals(menu, ended)) trade = menu;
             }
             if (shop) EndShopSession();
+            if (trade != null)
+            {
+                _ = SendTradeCancelAsync(trade);
+                // Retail prints the line itself here: the server answers only the partner (KO on local LSB, 2026-12-23, #1581).
+                PostTradeLine(StockUiTrade.ResultMessage(TradeResultKind.Cancel), trade.TradePartner.Name);
+            }
             Changed?.Invoke();
         }
 
@@ -1143,7 +1161,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Opens a <see cref="StockUiOpenMenu.Pinned"/> DAT window as the root, closing whatever was open (prompts
-        /// answer No): it stays until <see cref="CloseMenu"/>. Returns it, or null when the UI is not loaded.
+        /// answer No, a player trade is cancelled): it stays until <see cref="CloseMenu"/>. Returns it, or null when the UI is not loaded.
         /// </summary>
         public StockUiOpenMenu? OpenPinned(string menuName, Func<string?>? titleSuffix = null, float titleSuffixX = 0)
         {
@@ -1163,16 +1181,7 @@ namespace Gordian.Engine.Ui
                 foreach (var m in closed) Remember(m);
                 _open = new[] { menu };
             }
-            bool shop = false;
-            foreach (var m in closed)
-            {
-                m.Cancelled = true;
-                m.Prompt?.TrySetResult(false);
-                m.QueryCompleted?.Invoke(255);
-                shop |= m.IsShopMenu;
-            }
-            if (shop) EndShopSession();
-            Changed?.Invoke();
+            FinishClosing(closed);
             return menu;
         }
 
@@ -1191,16 +1200,7 @@ namespace Gordian.Engine.Ui
                 foreach (var m in closed) Remember(m);
                 _open = _open[..index];
             }
-            bool shop = false;
-            foreach (var m in closed)
-            {
-                m.Cancelled = true;
-                m.Prompt?.TrySetResult(false);
-                m.QueryCompleted?.Invoke(255);
-                shop |= m.IsShopMenu;
-            }
-            if (shop) EndShopSession();
-            Changed?.Invoke();
+            FinishClosing(closed, ended: menu);
         }
 
         /// <summary>The DAT window an event query is built from (bottom-left, three invisible 20 px rows authored).</summary>
@@ -2833,10 +2833,10 @@ namespace Gordian.Engine.Ui
                     else NoticePosted?.Invoke("Back to Home Point is not available in this session.");
                     break;
 
-                case StockUiMenuCommand.Check when CommandMenuTarget is { } checkTarget && !StockUiCheck.OpensWindow(checkTarget.Kind):
+                case StockUiMenuCommand.Check when CommandMenuTarget is { } checkTarget:
                     // Checking a monster prints the check lines and leaves the command menu open with the cursor
                     // still on Check, so it can check again or Attack at once (retail, #580). A player's check window
-                    // (S2C 0x0C9) closes the menus itself when it opens.
+                    // (S2C 0x0C9) opens over the menu, which comes back when it closes (#1567).
                     _ = RunTargetCommandAsync(entry, checkTarget);
                     break;
 
@@ -2849,7 +2849,6 @@ namespace Gordian.Engine.Ui
                 case StockUiMenuCommand.Disengage:
                 case StockUiMenuCommand.CallForHelp:
                 case StockUiMenuCommand.Invite:
-                case StockUiMenuCommand.Check:
                 case StockUiMenuCommand.ReleaseTrust:
                 case StockUiMenuCommand.ChocoboDig:
                     var target = CommandMenuTarget;

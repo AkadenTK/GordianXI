@@ -877,6 +877,70 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(h.Sent);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ClosingEveryWindow_CancelsAPlayerTrade_Once(bool pinned)
+        {
+            // #1581: the KO window (pinned) took the trade window's place and the partner was left in the trade.
+            var h = new Harness();
+            h.MainMenuTrade(null);
+            h.Open();
+            h.Sent.Clear();
+            if (pinned) Assert.NotNull(h.Menus.OpenPinned(StockUiMenuEntries.MessageYesNoMenu));
+            else h.Menus.CloseAll();
+            Assert.Null(h.Menus.TradeWindow);
+            Assert.Equal(new[] { "0x033 Cancel 0" }, h.Sent);
+            Assert.Equal("You cannot trade with Cybin at this time.", h.Errors.Single()); // the server answers only the partner
+        }
+
+        [Theory]
+        [InlineData(TradeResultKind.Cancel)]
+        [InlineData(TradeResultKind.End)]
+        public void ATradeTheServerEnded_SendsNoCancel(TradeResultKind kind)
+        {
+            var h = new Harness();
+            h.Open();
+            h.Inventory.SetTradeStatus(kind, PartnerId, PartnerIndex);
+            Assert.False(h.Menus.IsOpen);
+            Assert.Empty(h.Sent);
+        }
+
+        [Fact]
+        public void ClosingEveryWindow_WithAnNpcTrade_SendsNothing()
+        {
+            var h = new Harness();
+            Assert.NotNull(h.Menus.OpenNpcTrade(null, h.Known[NpcId]));
+            h.Menus.CloseAll();
+            Assert.Empty(h.Sent);
+        }
+
+        [Fact]
+        public void AZoneChange_ClosesTheTradeAndTheMenuUnderIt_AndSendsNothing()
+        {
+            // #1587: the server has already ended the trade when S2C 0x00B comes.
+            var h = new Harness();
+            h.MainMenuTrade(null);
+            h.Open();
+            h.Sent.Clear();
+            h.Menus.CloseForZoneChange();
+            Assert.False(h.Menus.IsOpen);
+            Assert.Empty(h.Sent);
+        }
+
+        [Fact]
+        public void AZoneChange_LeavesAnEventsQuestionToTheEvent()
+        {
+            var h = new Harness();
+            Assert.True(h.Menus.OpenMainMenu());
+            h.Menus.IsInEvent = () => true;
+            h.Menus.CloseForZoneChange();
+            Assert.True(h.Menus.IsOpen);
+            h.Menus.IsInEvent = () => false;
+            h.Menus.CloseForZoneChange();
+            Assert.False(h.Menus.IsOpen);
+        }
+
         [Fact]
         public void CancelButton_SendsCancelAtOnce_NoPrompt_AndTheMenuComesBack()
         {

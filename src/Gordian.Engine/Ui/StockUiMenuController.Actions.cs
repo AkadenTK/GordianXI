@@ -62,6 +62,14 @@ namespace Gordian.Engine.Ui
         /// (retail SMN/RDM with Carbuncle on local LSB, 2026-12-12, #1071). Job Traits leaves the Abilities window up.
         /// </summary>
         public bool HidesActionCategories => StockUiActionMenu.HasOptions(ActionList) || ActionList is StockUiActionList.PetCommands or StockUiActionList.PetAbilities;
+
+        /// <summary>
+        /// Whether retail carries out <c>/equip</c> and <c>/check</c> with this window open (<see cref="StockUiMenuController.HasWindowOpen"/>):
+        /// the main menu, the command menu, and Magic and Abilities with their lists.
+        /// </summary>
+        internal bool LetsCommandsThrough => IsCommandMenu || IsActionList || IsActionOptions
+            || Name is StockUiMenuEntries.MainMenu or StockUiMenuEntries.MainMenuPage2 or StockUiActionMenu.MagicCategoryMenu
+                or StockUiActionMenu.CommandMagicCategoryMenu or StockUiActionMenu.AbilityMenu or StockUiActionMenu.CommandAbilityMenu;
     }
 
     public sealed partial class StockUiMenuController

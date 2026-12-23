@@ -1206,6 +1206,13 @@ namespace Gordian.App.Graphics
                     }
                     placement = new StockUiPlacement(x, y, scale, false);
                     if (promptScale != null) Drag.Register(StockUiWindowIds.Prompt, frame, placement, fixedCorner: UiAnchor.BottomLeft);
+                    if (menu.IsCheck)
+                    {
+                        // The check window keeps its own place and size, whatever it opened over (#1567).
+                        placement = ResolveWindow(StockUiWindowIds.Check, frame, width, height, out bool checkMoved);
+                        if (!checkMoved) placement = StockUiWindowPlacement.BelowHelpBar(renderer, frame, placement, height);
+                        Drag.Register(StockUiWindowIds.Check, frame, placement);
+                    }
                 }
                 // A View House list with the cursor on the inventory draws at the inventory's place, the storage beside it (#23).
                 if (menu.StorageInventorySide) placement = placement with { X = placement.X + (StockUiViewHouse.InventoryX - menu.Menu.Frame.X) * placement.Scale };

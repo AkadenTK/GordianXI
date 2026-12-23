@@ -682,8 +682,9 @@ namespace Gordian.Engine.Tests.Ui
             menus.Move(InputAction.MenuUp); // Check, the player menu's last row
             Assert.Equal("Check", menus.Top.CommandRows[6].Label.Text);
             menus.Activate();
-            Assert.False(menus.IsOpen);
+            Assert.True(menus.IsOpen); // the check window opens over it (retail, #1567)
             Assert.Equal(StockUiMenuCommand.Check, ran[2].Item1);
+            menus.CloseAll();
 
             // The menu is about its target: the service closes it, and what it opened, when the target changes.
             menus.OpenCommandMenu(Target(StockUiTargetKind.Self));

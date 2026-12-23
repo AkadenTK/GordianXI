@@ -663,6 +663,11 @@ namespace Gordian.Engine.Sessions
                     _ = NetworkManager.RequestMogHouseExitAsync(MogHouseExitBit.Default, MogHouseExitMode.AreaEnteredFrom);
                 });
             };
+            // Menus close as the zone change starts, not on arrival (#1587).
+            NetworkManager.Parser.ZoneTransitionReceived += (state, _, _, _) =>
+            {
+                if (state is LogoutState.ZoneChange or LogoutState.MyRoom) ActionService.Menus.CloseForZoneChange();
+            };
             World.ZoneChanged += _ =>
             {
                 if (Inventory.IsShopOpen) Inventory.CloseShop();

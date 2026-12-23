@@ -238,7 +238,7 @@ namespace Gordian.Engine.Tests.Actions
             _inventory.SetEquip(EquipSlotId.Head, ContainerId.Wardrobe, 7);
             Assert.True(_actions.Menus.OpenMainMenu());
             Assert.True(_actions.Menus.Open(StatusList));
-            foreach (string line in new[] { "/equip head \"Bronze Cap\"", "/equip head" })
+            foreach (string line in new[] { "/equip head \"Bronze Cap\"", "/equip head", "/check <me>", "/check" }) // /check: #1567
             {
                 var refused = await _actions.ExecuteCommandAsync(line);
                 Assert.Equal(PlayerActionResultKind.Warning, refused.Kind);
@@ -250,6 +250,7 @@ namespace Gordian.Engine.Tests.Actions
             var removed = await _actions.ExecuteCommandAsync("/equip head");
             Assert.Equal("Equipment removed.", removed.Message);
             SentPacket(0x050);
+            Assert.NotEqual(PlayerActionService.CloseWindowFirstMessage, (await _actions.ExecuteCommandAsync("/check")).Message);
         }
 
         /// <summary>#1089: an item the job or level cannot wear is retail's refusal too (a Bronze sword on a Monk).</summary>
