@@ -142,8 +142,8 @@ namespace Gordian.Engine.Actions
             }
             if (request.Type == StockUiActionType.RangedAttack)
             {
-                return Task.FromResult(StartSubTarget(request.Name, ActionTargetFlags.Enemy,
-                    entity => ShootAsync(entity.ServerId, entity.TargetIndex), preferred, SubTargetMenus.StepAside, ActionKind.WeaponSkill, 0, default, 0));
+                return Task.FromResult(PostNoValidTarget(StartSubTarget(request.Name, ActionTargetFlags.Enemy,
+                    entity => ShootAsync(entity.ServerId, entity.TargetIndex), preferred, SubTargetMenus.StepAside, ActionKind.WeaponSkill, 0, default, 0), null));
             }
             var kind = request.Type switch
             {
@@ -153,7 +153,21 @@ namespace Gordian.Engine.Actions
             };
             ushort id = request.Id;
             var allowed = WithPianissimo(kind, id, request.TargetFlags == ActionTargetFlags.None ? ActionTargetFlags.Self : request.TargetFlags);
-            return Task.FromResult(StartSubTarget(request.Name, allowed, entity => UseActionAsync(kind, id, entity), preferred, SubTargetMenus.StepAside, kind, id, default, 0));
+            return Task.FromResult(PostNoValidTarget(StartSubTarget(request.Name, allowed, entity => UseActionAsync(kind, id, entity), preferred, SubTargetMenus.StepAside, kind, id, default, 0),
+                kind == ActionKind.Spell ? NoValidSpellTargetText : NoValidAbilityTargetText));
+        }
+
+        /// <summary>
+        /// Prints retail's line for an action chosen in a window with nobody to put the cursor on, and leaves the window open:
+        /// <paramref name="line"/> in the Standard battle messages row, or without one <see cref="NoValidTargetText"/> in the error
+        /// pink (Ranged Attack). Returns the result with nothing left to print. Any other result passes through.
+        /// </summary>
+        private PlayerActionResult PostNoValidTarget(PlayerActionResult opened, string? line)
+        {
+            if (opened.Message != NoValidTargetText) return opened;
+            if (line == null) Menus.PostError(NoValidTargetText);
+            else Menus.PostSystem(line);
+            return PlayerActionResult.Warn(string.Empty);
         }
 
         /// <summary>
@@ -272,9 +286,19 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Retail's line, in the error pink and with no echo, for a sub-target placeholder with nobody to put the cursor on
         /// (<c>/ra &lt;stnpc&gt;</c> and <c>/ma "Dia" &lt;stnpc&gt;</c> with no monster or NPC around, retail on local LSB,
-        /// 2026-12-22, #1548). PROVISIONAL: the same for a cursor opened from a menu.
+        /// 2026-12-22, #1548), and for Ranged Attack chosen in the Abilities menu. PROVISIONAL: the same for an item from the
+        /// Items windows.
         /// </summary>
         public const string NoValidTargetText = "You must specify a valid target.";
+
+        /// <summary>
+        /// Retail's lines for a spell or ability chosen in its window with nobody to put the cursor on; the window stays open
+        /// (Dia and Provoke with no monster around, retail on local LSB, 2026-12-22, #1548). They take the Standard battle
+        /// messages row: beside "Bevel starts casting Cure on Bevel." Dia's line is the same yellow, and "Equipment removed."
+        /// (Basic system messages) is paler. PROVISIONAL: a weapon skill takes the ability's.
+        /// </summary>
+        public const string NoValidSpellTargetText = "You must specify a valid target for that spell.",
+            NoValidAbilityTargetText = "You must specify a valid target for that ability.";
 
         /// <summary>
         /// Retail's line for a weapon skill typed out of battle, with a target or without, in place of its command error (retail
@@ -823,7 +847,7 @@ namespace Gordian.Engine.Actions
         /// allowed; Confirm sends C2S 0x037 with count 0 (LandSandBoat rejects any other count) for the item at
         /// <paramref name="container"/> / <paramref name="slot"/>. Open menus step aside and come back afterwards (retail
         /// capture 2026-10-11: a potion from the command menu's Items goes to the sub-target cursor). Returns whether the
-        /// cursor started; without a target allowed nearby, a notice is posted and nothing starts. <paramref name="helpTitle"/>
+        /// cursor started; without a target allowed nearby, <see cref="NoValidTargetText"/> is posted and nothing starts. <paramref name="helpTitle"/>
         /// and <paramref name="help"/> replace the help bar's item name and "Select target of item." (the Items windows'
         /// "Items" / "Select target to use item on.", #1090).
         /// </summary>
@@ -835,7 +859,7 @@ namespace Gordian.Engine.Actions
             string name = Menus.ItemLookup?.Invoke(itemId)?.Name is { Length: > 0 } itemName ? itemName : $"Item #{itemId}";
             var result = StartSubTarget(name, allowed, entity => SendItemAsync(container, slot, entity.ServerId, entity.TargetIndex), preferred,
                 SubTargetMenus.StepAside, ActionKind.Item, itemId, container, slot, onFinished, help: help, helpTitle: helpTitle);
-            if (!result.Success) Menus.PostNotice(result.Message);
+            if (!result.Success) Menus.PostError(result.Message);
             return result.Success;
         }
 

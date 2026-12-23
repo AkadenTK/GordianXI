@@ -279,10 +279,34 @@ namespace Gordian.Engine.Tests.Actions
         [Fact]
         public async Task SubTargetPlaceholder_WithNobodyAround_IsRetailsLine()
         {
-            foreach (var entity in _world.GetEntitiesInRadius(Vector3.Zero, 10000f).Where(e => e.ServerId != SelfId).ToList()) _world.RemoveEntity(entity.ServerId);
+            _world.RemoveEntity(HareId);
             int before = SentCount;
             var refused = await _service.ExecuteCommandAsync("/ra <stnpc>");
             Assert.Equal((PlayerActionResultKind.Warning, PlayerActionService.NoValidTargetText), (refused.Kind, refused.Message));
+            Assert.Null(_service.SubTargeting);
+            Assert.Equal(before, SentCount);
+        }
+
+        /// <summary>
+        /// #1548: a spell or ability chosen in its window with nobody to land on says so in the Standard battle messages row, and
+        /// Ranged Attack in the error pink; nothing is sent (retail on local LSB, 2026-12-22: Dia, Provoke, Ranged Attack).
+        /// </summary>
+        [Theory]
+        [InlineData(StockUiActionType.Spell, PlayerActionService.NoValidSpellTargetText, false)]
+        [InlineData(StockUiActionType.JobAbility, PlayerActionService.NoValidAbilityTargetText, false)]
+        [InlineData(StockUiActionType.RangedAttack, PlayerActionService.NoValidTargetText, true)]
+        public async Task MenuAction_WithNobodyAround_IsRetailsLine(StockUiActionType type, string line, bool pink)
+        {
+            _world.RemoveEntity(HareId);
+            var system = new List<string>();
+            var errors = new List<string>();
+            _service.Menus.SystemPosted += system.Add;
+            _service.Menus.ErrorPosted += errors.Add;
+            int before = SentCount;
+            var refused = await _service.Menus.ActionRequested!(new StockUiActionRequest(type, 1, "Action", ActionTargetFlags.Enemy, null));
+            Assert.Equal((false, string.Empty), (refused.Success, refused.Message)); // printed already
+            Assert.Equal([line], pink ? errors : system);
+            Assert.Empty(pink ? system : errors);
             Assert.Null(_service.SubTargeting);
             Assert.Equal(before, SentCount);
         }
