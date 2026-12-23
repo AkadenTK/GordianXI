@@ -265,6 +265,8 @@ namespace Gordian.App.Audio
                 _emitters.SetEmitters(Array.Empty<ZoneSoundEmitter>());
                 _zoneSoundSources = null;
                 _doorStatuses.Clear();
+                _liftLegs.Clear();
+                _liftVoices.Clear();
                 // A new zone is a new set of actors (#579), as a session switch is (#377): nothing carries over from the last one.
                 _actionSounds.Clear();
                 StopAllHeldSounds();
@@ -284,6 +286,7 @@ namespace Gordian.App.Audio
             }
             else if (_zoneSoundSources is { } sources) PlayZoneRoutineSounds(world, zone, sources, catchUp: false);
             PlayDoorSounds(world);
+            PlayLiftSounds(world);
 
             _emitters.Update(_listenerPosition, hour / 24f, _zoneSounds.GeneratorWeather(world.WeatherId));
         }
@@ -534,6 +537,69 @@ namespace Gordian.App.Audio
                 float far = doorSounds.Far > 0f ? doorSounds.Far : 30f;
                 PlayEffect(soundId, AudioCategory.Zone, 1f, new AudioEmitter(door.Position, doorSounds.Near, far));
             }
+        }
+
+        /// <summary>A lift's sound playing now, which goes along with its car.</summary>
+        private sealed record LiftVoice(int Handle, LiftSound Sound, Vector3 Lift, long StartedAt);
+
+        /// <summary>The sounds of each lift's move routines in the zone (<see cref="LiftSoundDecoder"/>).</summary>
+        private IReadOnlyDictionary<(string LiftId, string Routine), IReadOnlyList<LiftSound>> _liftSounds =
+            new Dictionary<(string, string), IReadOnlyList<LiftSound>>();
+        private readonly LiftLegTracker _liftLegs = new();
+        private readonly List<LiftLegTracker.Leg> _liftLegsStarted = new();
+        private readonly System.Collections.Concurrent.ConcurrentQueue<LiftVoice> _startedLiftVoices = new();
+        private readonly List<LiftVoice> _liftVoices = new();
+
+        /// <summary>Longer than any lift's sound file (Pso'Xja's 9120, 15.6 s): a voice this old is over.</summary>
+        private const double LiftVoiceSeconds = 20.0;
+
+        /// <summary>
+        /// Plays a lift's own sounds as it sets off, from its move routine (#1241): Metalworks' rumble, which ends with the clunk
+        /// of the stop. A generator's sound moves as authored, with the car; a sound command's (Davoi) stays at the lift's entity
+        /// and has an action sound's level and fall-off: 0.33 of the file 15 yalms from Davoi's lift, where that curve gives 0.32
+        /// (retail client on local LSB, 2026-12-22).
+        /// </summary>
+        private void PlayLiftSounds(WorldState world)
+        {
+            _liftLegs.Update(world, _liftLegsStarted);
+            foreach (var leg in _liftLegsStarted)
+            {
+                if (!_liftSounds.TryGetValue((leg.LiftId, leg.Routine), out var sounds)) continue;
+                foreach (LiftSound sound in sounds) _ = PlayLiftSound(leg, sound);
+            }
+
+            while (_startedLiftVoices.TryDequeue(out var started)) _liftVoices.Add(started);
+            for (int i = _liftVoices.Count - 1; i >= 0; i--)
+            {
+                LiftVoice voice = _liftVoices[i];
+                double seconds = System.Diagnostics.Stopwatch.GetElapsedTime(voice.StartedAt).TotalSeconds;
+                if (voice.Sound.StopSeconds is { } stop && seconds >= stop) _engine.Mixer.Stop(voice.Handle, 0.3f);
+                else if (seconds < LiftVoiceSeconds)
+                {
+                    _engine.Mixer.SetEmitter(voice.Handle, LiftEmitter(voice.Sound, seconds, voice.Lift));
+                    continue;
+                }
+
+                _liftVoices.RemoveAt(i);
+            }
+        }
+
+        private async Task PlayLiftSound(LiftLegTracker.Leg leg, LiftSound sound)
+        {
+            var key = (leg.LiftId, sound.SoundId.ToString(System.Globalization.CultureInfo.InvariantCulture), leg.Elevator.ServerId);
+            var ticket = _zoneRoutineSounds.Begin(key);
+            Vector3 lift = leg.Elevator.Position;
+            long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+            int handle = await PlayEffectAsync(sound.SoundId, AudioCategory.Zone, sound.IsCommand ? ActionSoundGain : 1f, LiftEmitter(sound, 0.0, lift), loop: null).ConfigureAwait(false);
+            if (handle == 0) return;
+            StopHandles(_zoneRoutineSounds.Add(ticket, handle, replace: true), 0.3f);
+            _startedLiftVoices.Enqueue(new LiftVoice(handle, sound, lift, startedAt));
+        }
+
+        private static AudioEmitter LiftEmitter(LiftSound sound, double seconds, Vector3 lift)
+        {
+            var (near, far) = sound.IsCommand ? ActionSoundRangeFor(sound.Far) : (sound.Near, sound.Far);
+            return new AudioEmitter(sound.PositionAt(seconds, lift), near, far);
         }
 
         /// <summary>The zone's sound generators; null until they have loaded, while routines' requests wait.</summary>
@@ -1236,6 +1302,7 @@ namespace Gordian.App.Audio
         {
             int token = Interlocked.Increment(ref _zoneLoadToken);
             _zoneSounds = ZoneSoundTable.Empty;
+            _liftSounds = new Dictionary<(string, string), IReadOnlyList<LiftSound>>();
             ResourceManager? resources = _resources;
             if (resources is null || zone == 0)
             {
@@ -1256,9 +1323,11 @@ namespace Gordian.App.Audio
                     var generatorSounds = new HashSet<DatResourceEntry>();
                     List<ZoneSoundEmitter> emitters = ZoneSoundEmitterDecoder.Read(tree, generatorSounds);
                     ZoneSoundTable table = ZoneSoundTable.Read(tree, generatorSounds);
+                    var liftSounds = LiftSoundDecoder.Read(tree, emitters);
                     if (Volatile.Read(ref _zoneLoadToken) == token)
                     {
                         _zoneSounds = table;
+                        _liftSounds = liftSounds;
                         _pendingEmitters = emitters;
                         GordianLog.Info(LogCategories.Audio, $"Zone {zone} sounds: {table.AmbientWeathers.Count} ambient weathers, {table.DrySteps.Count} footsteps ({table.WetSteps.Count} in the rain), {table.Doors.Count} doors, {emitters.Count} sound generators.");
                     }

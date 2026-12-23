@@ -24,9 +24,11 @@ namespace Gordian.Engine.Audio
     /// <param name="FramesPerEmission">The generator's emission period (60 Hz frames), used to repeat one-shot sounds.</param>
     /// <param name="Directory">The generator's directory path (<c>d_at/door/_20t/door</c>), for a routine's start by name.</param>
     /// <param name="AttachType">The generator's attach type: one that rides an actor sounds at the routine's entity.</param>
+    /// <param name="Velocity">How far the sound moves per 60 Hz frame from its start (init op 0x02 stepped by update op 0x02, as a
+    /// particle's): a lift's rumble travels with the car (#1241). Read by the lifts' sounds only.</param>
     public sealed record ZoneSoundEmitter(string Name, int SoundId, Vector3 Position, float Near, float Far,
         IReadOnlyList<Vector3> Path, KeyFrameCurve? TimeVolume, bool AutoRun, int FramesPerEmission,
-        string Directory = "", ParticleAttachType AttachType = ParticleAttachType.None)
+        string Directory = "", ParticleAttachType AttachType = ParticleAttachType.None, Vector3 Velocity = default)
     {
         /// <summary>
         /// The weather whose <c>weat</c> directory holds this generator (Eastern Altepa's tornadoes in <c>weat/sand</c>), or
@@ -140,12 +142,16 @@ namespace Gordian.Engine.Audio
                 StandardParticleSetup setup = def.Setup!;
 
                 float far = 0f, near = 0f;
+                Vector3 velocity = Vector3.Zero;
                 IReadOnlyList<Vector3> path = Array.Empty<Vector3>();
                 KeyFrameCurve? timeVolume = null;
                 foreach (ParticleOpcode op in def.Initializers)
                 {
                     switch (op.OpCode)
                     {
+                        case 0x02 when op.Args.Length >= 3 && def.Updaters.Exists(u => u.OpCode == 0x02):
+                            velocity = new Vector3(AsFloat(op.Args[0]), AsFloat(op.Args[1]), AsFloat(op.Args[2]));
+                            break;
                         case 0x4C when op.Args.Length >= 2:
                             far = AsFloat(op.Args[0]);
                             near = AsFloat(op.Args[1]);
@@ -174,7 +180,7 @@ namespace Gordian.Engine.Audio
 
                 near = float.IsFinite(near) ? Math.Clamp(near, 0f, far) : 0f;
                 result.Add(new ZoneSoundEmitter(entry.DatId, soundId, setup.BasePosition, near, far, path, timeVolume,
-                    def.AutoRun, def.FramesPerEmission, PathOf(dir), def.AttachType));
+                    def.AutoRun, def.FramesPerEmission, PathOf(dir), def.AttachType, velocity));
             }
 
             return result;
@@ -207,7 +213,7 @@ namespace Gordian.Engine.Audio
                 }
 
                 if (def?.Setup is not { LinkedDataType: ParticleLinkedDataType.Audio } setup ||
-                    entry.Parent.SearchLocalAndParents(setup.LinkedDataId, DatSectionType.SoundEffectPointer) is not { } pointer)
+                    FindPointer(entry.Parent, setup.LinkedDataId) is not { } pointer)
                 {
                     continue;
                 }
@@ -216,8 +222,17 @@ namespace Gordian.Engine.Audio
             }
         }
 
+        /// <summary>
+        /// The sound pointer a generator links to: in its directory, then its parents. A lift's is also looked for beside its
+        /// directory: Metalworks' <c>@6l1</c> has none of its own, and retail plays it <c>@6l0</c>'s 8082 / 8083 (retail client on
+        /// local LSB, 2026-12-22, #1241).
+        /// </summary>
+        private static DatResourceEntry? FindPointer(DatDirectoryNode directory, string id) =>
+            directory.SearchLocalAndParents(id, DatSectionType.SoundEffectPointer) ??
+            (directory.DatId.StartsWith('@') ? directory.Parent?.GetChildRecursive(id, DatSectionType.SoundEffectPointer) : null);
+
         /// <summary>A directory's path from the outermost (the tree's unnamed root left out).</summary>
-        private static string PathOf(DatDirectoryNode? dir)
+        internal static string PathOf(DatDirectoryNode? dir)
         {
             var names = new List<string>();
             for (var node = dir; node != null && node.Parent != null; node = node.Parent) names.Add(node.DatId);

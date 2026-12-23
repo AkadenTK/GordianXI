@@ -530,12 +530,14 @@ namespace Gordian.Core.Resources
         /// <summary>
         /// Builds the zone's moving platforms (elevators) from the world-space parts of each <c>@</c> BlockID object: the
         /// footprint is the parts' XZ bounds and the authored floor is the first part's placement height. The travel comes
-        /// from the Section 0x36 <c>@</c> record whose id is the BlockID (#66), the landing heuristic only without one.
+        /// from the Section 0x36 <c>@</c> record whose id is the BlockID (#66), the landing heuristic only without one, and
+        /// its duration from the lift's routines (<paramref name="moveSeconds"/>, <see cref="LiftRoutineDecoder"/>, #1241).
         /// </summary>
         public static List<MovingPlatform> CreateMovingPlatforms(IReadOnlyList<ZonePlacement> placements,
                                                                 IReadOnlyDictionary<string, List<MeshGroup>> partsById,
                                                                 ZoneCollisionMesh collision,
-                                                                IReadOnlyList<ZoneInteraction>? interactions = null)
+                                                                IReadOnlyList<ZoneInteraction>? interactions = null,
+                                                                IReadOnlyDictionary<string, float>? moveSeconds = null)
         {
             var platforms = new List<MovingPlatform>();
             var lifts = new Dictionary<string, ZoneInteraction>(StringComparer.Ordinal);
@@ -566,7 +568,8 @@ namespace Gordian.Core.Resources
                 }
 
                 ZoneInteraction? record = lifts.TryGetValue(id, out var lift) ? lift : null;
-                var platform = MovingPlatforms.Create(id, min, max, authored.Value, collision, record);
+                var platform = MovingPlatforms.Create(id, min, max, authored.Value, collision, record,
+                                                      moveSeconds?.GetValueOrDefault(id) ?? 0.0f);
                 if (platform != null) platforms.Add(platform);
                 if (platform != null && !platform.FromRecord)
                 {
@@ -617,7 +620,7 @@ namespace Gordian.Core.Resources
                 if (!partsById.TryGetValue(placement.BlockId, out var parts)) partsById[placement.BlockId] = parts = new List<MeshGroup>();
                 foreach (var submesh in template) parts.Add(ZoneDefDecoder.InstantiateSubmesh(submesh, transform, placement.MeshId));
             }
-            return CreateMovingPlatforms(placements, partsById, collision, interactions);
+            return CreateMovingPlatforms(placements, partsById, collision, interactions, LiftRoutineDecoder.ReadMoveSeconds(datBytes));
         }
 
         /// <summary>
@@ -1517,7 +1520,8 @@ namespace Gordian.Core.Resources
 
                 if (zone.Collision != null)
                 {
-                    zone.Collision.MovingPlatforms = CreateMovingPlatforms(placements, zone.MovingPlatformGroups, zone.Collision, allInteractions);
+                    zone.Collision.MovingPlatforms = CreateMovingPlatforms(placements, zone.MovingPlatformGroups, zone.Collision, allInteractions,
+                                                                           zone.MovingPlatformGroups.Count > 0 ? LiftRoutineDecoder.ReadMoveSeconds(datBytes) : null);
                     zone.Collision.Doors = ZoneDoors.CreateBlockers(interactions);
                     zone.Collision.ZoneLineVolumes = World.MogHouseRooms.ZoneLineVolumes(zoneId, allInteractions);
                     zone.Collision.SubAreaVolumes = ZoneSubAreas.Select(allInteractions);
