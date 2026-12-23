@@ -501,9 +501,9 @@ namespace Gordian.Core.Resources.Vfs
                 {
                     return false; // saving now would drop what the page does not show
                 }
-                if (load == VfsConfigLoad.Invalid)
+                if (load == VfsConfigLoad.Invalid && !KeepBrokenConfig(configPath))
                 {
-                    KeepBrokenConfig(configPath);
+                    return false;
                 }
                 SyncWithPackFolders(config);
                 config.ApplySettings(settings);
@@ -538,18 +538,20 @@ namespace Gordian.Core.Resources.Vfs
             return true;
         }
 
-        /// <summary>Copies a <c>vfs.json</c> that does not parse to <c>vfs.json.bad</c> before a Save replaces it, as the other settings files do (#358).</summary>
-        private static void KeepBrokenConfig(string configPath)
+        /// <summary>Copies a <c>vfs.json</c> that does not parse to <c>vfs.json.bad</c> before a Save replaces it, as the other settings files do (#358); false when it could not be copied.</summary>
+        private static bool KeepBrokenConfig(string configPath)
         {
             string badPath = configPath + ".bad";
             try
             {
                 File.Copy(configPath, badPath, overwrite: true);
                 GordianLog.Warn(LogCategories.Vfs, $"vfs.json does not parse and is being replaced; the old text is in {badPath}.");
+                return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                GordianLog.Warn(LogCategories.Vfs, $"Could not copy the broken vfs.json to {badPath}: {ex.Message}");
+                GordianLog.Warn(LogCategories.Vfs, $"Could not copy the broken vfs.json to {badPath}, so it is not replaced: {ex.Message}");
+                return false;
             }
         }
 

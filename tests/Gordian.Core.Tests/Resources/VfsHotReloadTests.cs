@@ -280,7 +280,11 @@ namespace Gordian.Core.Tests.Resources
             await Task.Delay(300, TestContext.Current.CancellationToken);
             Assert.Equal(20, new FileInfo(ConfigPath).Length);
 
-            File.WriteAllText(ConfigPath, edited);
+            Assert.True(await WaitUntilAsync(() =>
+            {
+                File.WriteAllText(ConfigPath, edited); // refused while a retry reads the file
+                return true;
+            }), "vfs.json stayed in use");
             Assert.True(await WaitUntilAsync(() => File.ReadAllText(ConfigPath).Contains("NewPack")), "the pack was never saved");
             vfs.HandleWatchedChanges([ConfigPath]);
             Assert.Equal("pack", ReadResolved(vfs));

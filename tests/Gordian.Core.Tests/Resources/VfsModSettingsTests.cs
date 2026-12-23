@@ -198,6 +198,21 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal("{ \"dats\": [", File.ReadAllText(ConfigPath + ".bad"));
         }
 
+        /// <summary>A broken vfs.json that cannot be copied aside is not replaced (#1621).</summary>
+        [Fact]
+        public void SaveSettings_LeavesABrokenVfsJson_WhenItCannotBeCopiedAside()
+        {
+            MakeDatPack("A", "a");
+            WriteConfig(false, ("A", false, 20));
+            using var vfs = new VirtualFileSystem(_game, _resources);
+            File.WriteAllText(ConfigPath, "{ \"dats\": [");
+            Directory.CreateDirectory(ConfigPath + ".bad"); // a folder in the copy's place refuses it
+
+            Assert.False(vfs.SaveSettings(new VfsSettings(true, false, [new VfsPackChoice("A", true)], [])));
+
+            Assert.Equal("{ \"dats\": [", File.ReadAllText(ConfigPath));
+        }
+
         /// <summary>Breaking vfs.json after a Save that waits for a reload keeps what was saved, not the packs from before it (#1621).</summary>
         [Fact]
         public void Reload_WithABrokenVfsJson_AfterASaveWithHotReloadOff_MountsWhatWasSaved()
