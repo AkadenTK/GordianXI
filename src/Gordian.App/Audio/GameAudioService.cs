@@ -501,8 +501,8 @@ namespace Gordian.App.Audio
         public const float FootstepGain = 0.484f;
 
         /// <summary>
-        /// Near / far range of footsteps: that of a sound command with a range of 30 yalms (<see cref="ActionSoundRangeFor"/>,
-        /// #1160; <see cref="FootstepGain"/> has the evidence).
+        /// Near / far range of footsteps (<see cref="FootstepGain"/> has the evidence): the shares of a short sound command
+        /// range (#1160) taken of 30 yalms. An action sound of range 30 has no such full-level zone (<see cref="ActionSoundRange"/>).
         /// </summary>
         public static readonly (float Near, float Far) FootstepRange = (ShortRangeNearFactor * ShortRangeLimit, ShortRangeFarFactor * ShortRangeLimit);
 
