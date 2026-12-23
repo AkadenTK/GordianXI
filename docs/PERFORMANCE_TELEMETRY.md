@@ -10,12 +10,12 @@ This document establishes the runtime telemetry definitions, monitoring architec
 
 | Metric Display | Category | Description & Units | 🟢 Good (Optimal) | 🟡 Warning (Investigate) | 🔴 Bad (Critical Issue) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`IN` (Rate / Bandwidth)** | Network | Inbound chunk rate (`c/s`) and throughput (`KB/s`) | **4 – 30 c/s**<br>`< 25 KB/s` | **30 – 100 c/s**<br>`25 – 100 KB/s` | **> 150 c/s**<br>`> 250 KB/s` *(packet flood)* |
-| **`OUT` (Rate / Bandwidth)** | Network | Outbound chunk rate (`c/s`) and throughput (`KB/s`) | **4 – 15 c/s**<br>`< 10 KB/s` | **15 – 50 c/s**<br>`10 – 50 KB/s` | **> 80 c/s**<br>`> 100 KB/s` *(runaway queue)* |
+| **`IN` (Rate / Bandwidth)** | Network | Packets the server is sending us per second (`c/s`) and throughput (`KB/s`). *Traffic, not speed* | Follows the scene: more characters and combat nearby means more | High **in a quiet spot** for more than a moment | **> 150 c/s** sustained with little around *(server loop or flood)* |
+| **`OUT` (Rate / Bandwidth)** | Network | Packets we send per second (`c/s`) and throughput (`KB/s`). *Traffic, not speed* | **about 2.5 c/s** idle or running, **about 4** with PacketFlow; short bursts for actions and menus | **> 15 c/s** for more than a moment | **> 80 c/s** *(we are flooding the server)* |
 | **`DROPS`** | Network | Sequence number gaps & duplicate UDP chunks dropped | **0** | **1 – 5** / min *(sporadic UDP packet loss)* | **> 10** / min *(severe packet loss / desync)* |
 | **`LATENCY`** | Network / Dispatch | Microsecond duration to decode & dispatch packet opcode | **< 5 µs** | **10 – 50 µs** | **> 100 µs** *(stalling packet processing)* |
-| **`HEAP`** | Memory | Total live managed heap size in Megabytes (`MB`) | **25 – 150 MB** | **250 – 500 MB** | **> 1,000 MB (1 GB)** *(potential leak)* |
-| **`ALLOC RATE` (`+MB/s`)** | Memory | Heap allocation velocity in Megabytes per second | **< 1.0 MB/s** *(near-zero in steady state)* | **5.0 – 20.0 MB/s** *(heap allocations in tick loop)* | **> 50.0 MB/s** *(causes aggressive GC pauses)* |
+| **`HEAP`** | Memory | Total live managed heap size in Megabytes (`MB`) | **250 – 500 MB** with one zone loaded; over 1 GB is normal with several *([heap size](#heap-size))* | **> 500 MB** with one zone loaded, or not back down a few minutes after leaving zones | **Keeps growing** with nothing new loading *(potential leak)* |
+| **`ALLOC RATE` (`+MB/s`)** | Memory | Heap allocation velocity in Megabytes per second | **< 3 MB/s** with one character in town *([targets](#allocation-targets))* | **3 – 10 MB/s** *(something allocates every frame)* | **> 10 MB/s** *(frequent collections, worse on slower machines)* |
 | **`GC(0/1/2)`** | Memory | Cumulative collections across Gen 0, Gen 1, and Gen 2 | **Gen 0: < 1 / s**<br>Gen 1: < 0.1 / s<br>**Gen 2: 0** | **Gen 0: 2 – 5 / s**<br>Gen 1: 0.5 – 1 / s<br>**Gen 2: > 0** *(rare)* | **Frequent Gen 1 / Gen 2 collections** *(causes micro-stutters)* |
 | **`PAUSE %`** | Memory | Ratio of wall-clock time spent in GC pause | **< 0.5%** | **1.0% – 3.0%** | **> 5.0%** *(noticeable frame hitches)* |
 | **`GRID`** | 3D Simulation | 3D uniform spatial grid query duration (Radius, Nearest, Cone) | **< 5 µs avg**<br>`< 20 µs peak` | **20 – 50 µs avg**<br>`50 – 100 µs peak` | **> 100 µs avg** *(degenerate grid partitioning)* |
@@ -26,11 +26,13 @@ This document establishes the runtime telemetry definitions, monitoring architec
 ## 🔍 Metric Deep-Dive & Diagnostic Meaning
 
 ### 1. Network Throughput & Packet Rates (`IN` / `OUT`)
-* **What it measures:** Inbound and outbound datagram packet chunks (`0x0A` framed structures) and total throughput in Kilobytes per second (`KB/s`), calculated over a rolling 250ms window alongside a 30-second moving average.
+* **These are traffic readings, not a score.** They show how much the server and the client are saying, not how much GordianXI could process, so a higher number is neither better nor worse in itself. What matters is whether it fits the scene. How fast packets are handled is `LATENCY` (section 3), and packets lost are `DROPS`.
+* **What it measures:** Inbound and outbound datagram packet chunks (`0x0A` framed structures) per character, and total throughput in Kilobytes per second (`KB/s`), calculated over a rolling 250ms window alongside a 30-second moving average.
 * **Interpretation:**
-  * Steady state (idle / running around): ~2.5 c/s at retail's 0.4 s send cycle, ~4 c/s at PacketFlow's 250 ms (one `0x015` per datagram, #991).
-  * Busy state (combat action bursts, party status updates): 15 – 30 c/s.
-  * Spikes above 150 c/s suggest an unhandled server packet loop or flooding bug.
+  * Sending, idle or running around: ~2.5 c/s at retail's 0.4 s send cycle, ~4 c/s at PacketFlow's 250 ms (one `0x015` per datagram, #991).
+  * A high `OUT` is the one to act on: the server sees it, and it means something of ours is sending every frame or resending.
+  * A high `IN` is normal in a crowd or a big fight. It is a problem only when the scene doesn't explain it, or when `LATENCY` or `DROPS` rise with it.
+  * The limits (15, 80 and 150 c/s) are estimates from early development, not measured.
 
 ### 2. Sequence Discrepancies (`DROPS`)
 * **What it measures:** Unacknowledged UDP sequence gaps and duplicate datagrams safely dropped by sequence sliding window deduplication.
@@ -50,8 +52,34 @@ This document establishes the runtime telemetry definitions, monitoring architec
   * **HEAP:** Managed memory in use when the last collection of any kind ended (`ManagedHeap.SizeAtLastGc`: `GC.GetGCMemoryInfo` heap size less free space), so it steps at each collection and leaves out what was allocated since. Before #1378 it was `GC.GetTotalMemory(false)`, which reads too low, even below zero, while pinned objects keep mostly free gen0 regions: the runtime counts gen0 only up to the region being allocated from but subtracts the free space of all of them (measured on .NET 10.0.16 in a bare program: 3.4 MB for a real 10.3 MB).
   * **ALLOC RATE (`+MB/s`):** Bytes allocated by the managed runtime per second (`AllocationRate`, shared by the overlay and `MemoryHealthTracker`). It reads `GC.GetTotalAllocatedBytes(false)` and, under Server GC while that stands still, the precise `GC.GetTotalAllocatedBytes(true)` (#1383). Under Server GC with dynamic adaptation, .NET 10 sums that total over the heaps in use only, so it drops when the GC stops using a heap and jumps back when it uses it again (dotnet/runtime#122299, fixed by dotnet/runtime#131069 on main, not yet in a 10.0 release). The cheap reading never goes backwards, so it stood still instead, and the rate read 0: 40 s in the App tests on 10.0.16, and 13 s at a time, 120 of 179 half-second samples, in a bare program on 10.0.9 alternating 16-thread bursts with a one-thread trickle (`DOTNET_gcServer=1 DOTNET_GCDynamicAdaptationMode=1`). The precise reading pauses every thread (0.05 to 1.4 ms with 4 to 64 busy threads), so it is taken only when the cheap reading has not moved since the last sample (a stall, or nothing allocated in between), for the sample after it moves again, and for the first interval. With workstation GC there is one heap, nothing to stall, and it is never taken. A delta with no collection in its interval is exact (the heap count only changes in a collection); across a collection it is taken only when it is not negative and no more than the collections could have taken in (gen0 plus the large and pinned object heaps at the last one, per collection), otherwise the last rate stays for that sample. The same bare program read 0 in no sample. It can still show a one-sample spike when a burst follows many small collections: the old reading spiked there too (up to 50 GB/s as it caught up). With a runtime that has the fix the cheap reading no longer stalls, and the precise one is taken only when nothing was allocated between two samples.
 * **Interpretation:**
-  * In steady-state operation, GordianXI's zero-allocation design maintains allocation rates **below 0.5 MB/s**.
-  * Higher rates (> 10 MB/s) indicate accidental object allocations, string formatting in hot loops, or boxing in packet dispatchers.
+  * One character in a town allocates about 2-3 MB/s (measurements below). The packet path and the posing, UI and door paths under test allocate nothing per frame.
+  * A higher steady rate means something allocates every frame or tick: a list or closure rebuilt per frame, string formatting, boxed enumerators.
+
+#### Allocation targets
+Set 2026-12-23 in place of "below 0.5 MB/s", which dated from basic 3D rendering and no longer matched the client. PROVISIONAL until the Beta audit ([#1406](https://github.com/GordianXI/GordianXI/issues/1406)) sets a budget per metric.
+
+**The goal is no stutter from garbage collection, including on modest hardware** such as a laptop with integrated graphics. The rate is the early warning, not the goal: it decides how often gen0 is collected, while what is still in use decides how long each collection takes, and gen2 collections cost the most.
+
+| Target | Value | Why |
+|---|---|---|
+| Steady rate, one character in town | under 3 MB/s | Measured 2.6 MB/s in Lower Jeuno (2026-12-01, #724), and 1.8 in Whitegate and 1.7 in Western Adoulin (2026-12-23, #1605's glows off) |
+| One feature's share | under about 1 MB/s, compared on and off in the same spot | #1605's lamp glows took Western Adoulin from 1.7 to 13 MB/s; the total alone doesn't say which feature did it |
+| Growth with frame rate | work that needn't run every frame has a rate cap | The same glows cost 3 MB/s at 60 fps and 12-16 at 240 (offscreen); with pooled lists and 60 casts a second, about 1 at each |
+| Arrays of 85,000 bytes or more | none per frame or tick | They go on the large object heap, which only gen2 collections clean up. A list of about 10,600 references is that big |
+| Gen2 collections in steady play | 0 | See [section 5](#5-garbage-collection-pressures-gc012-and-pause-) |
+| `PAUSE %` | under 0.5% | As in the table above |
+
+- **Spend memory where it saves work, not where code can avoid it.** Caches and one-time loads are fine. Something rebuilt and thrown away every frame should be kept, pooled (`ArrayPool`) or run less often. Small short-lived objects handed between threads are fine when reusing them would need locking.
+- **Retail's allocation rate is not a target.** It is a native program without a garbage collector, so its allocations cause no such pauses. Compare memory, CPU, 1% lows and zoning time per character instead: [#394](https://github.com/GordianXI/GordianXI/issues/394) has the Windower baseline (820-850 MB private and about 0.6-1.2 cores a client at 60 fps).
+- **Not measured:** any low-end machine. Every figure here is from an i5-12600K with an RTX 3070 Ti, and a slower CPU takes longer over each collection.
+
+#### Heap size
+Set 2026-12-23 in place of 25-150 MB good and over 1 GB bad, which dated from basic 3D rendering. PROVISIONAL like the allocation targets.
+
+- **One zone loaded:** 250-500 MB is typical (the maintainer's figure; one character in Lower Jeuno read about 260-430 MB on 2026-12-01, #724, with the old `HEAP` reading).
+- **Several zones loaded** (characters apart, or just after zoning): over 1 GB is normal. Zones no character uses are dropped after 60 s idle, checked every 30 s ([the purge](rendering/viewport-and-terrain.md)), and the figure steps down only at a later collection, so allow a few minutes.
+- **Growth is the leak sign, not size.** Compare readings in the same place with the same zones loaded. The idle leak in [#572](https://github.com/GordianXI/GordianXI/issues/572) went from about 1,000 to 4,200 MB in 10 hours in one spot.
+- **Size still matters on modest hardware.** A machine with 8 GB of RAM and integrated graphics shares that memory with the GPU, so data nothing uses should be released. Not measured on one yet.
 
 #### Allocation sources in town (#724)
 In town with players around the client allocated a steady **~32 MB/s** (published release) and **~20 MB/s** (Debug), measured with `dotnet-counters` and a 30 s `dotnet-trace --profile gc-verbose` on 2026-11-30 (gen0 about 4 a second, 0.8 ms median pause). The rate scales with characters on screen times frames per second. #724 removed the sources that trace named:
@@ -114,7 +142,7 @@ Tried or weighed and left out:
 | Symptom | Root Cause | Remediation |
 | :--- | :--- | :--- |
 | **`DROPS` increasing continuously** | Network packet loss or socket buffer overrun | Verify UDP network connection; ensure `EnableSequenceDeduplication = true` on `SessionNetworkManager`. |
-| **`ALLOC RATE` > 20 MB/s** | Allocation in packet or simulation hot path | Profile with `dotnet-trace` or Visual Studio Diagnostic Tools; inspect packet parsing loops for `new byte[]`, boxing, or LINQ queries. |
+| **`ALLOC RATE` > 10 MB/s** | Allocation in a per-frame or per-packet path | Compare with the suspected feature off, then profile with `dotnet-trace` or Visual Studio Diagnostic Tools; look for lists and closures rebuilt per frame, `new byte[]` in packet parsing, boxing, or LINQ queries. |
 | **`LATENCY` > 50 µs** | Blocking operation on network thread | Ensure packet handlers do not perform synchronous file I/O or acquire contested locks. Hand off heavy tasks via Channels/Tasks. |
 | **`GRID` > 100 µs** | Cell size mismatch or large search radius | Verify `cellSize` on `SpatialPartitionGrid` (default: 10.0 yalms); ensure radius search does not exceed 100 yalms. |
 | **`PAUSE %` > 2%** | LOH allocations or frequent Gen 1/2 sweeps | Utilize `ArrayPool<byte>.Shared` and `Span<byte>` buffers instead of allocating arrays in datagram buffers. |
