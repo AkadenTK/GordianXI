@@ -1327,17 +1327,13 @@ namespace Gordian.Engine.Graphics
                 case 0x57: if (Progress(p, slot, null, out v)) p.Rotation += new Vector3(0f, v * frames * MathF.PI, 0f); break;
                 case 0x58: if (Progress(p, slot, null, out v)) p.Rotation += new Vector3(0f, 0f, v * frames * MathF.PI); break;
 
-                case 0x59: // AngularDistanceRotationUpdater: spin relative to the camera
+                case 0x59: // The sprite rolls with its distance to the camera
                 {
-                    var particlePos = p.WorldPosition;
-                    var toParticle = particlePos - frame.CameraRawPosition;
-                    float distance = toParticle.Length();
-                    if (distance > 1e-5f && frame.CameraRawForward.LengthSquared() > 0f)
-                    {
-                        float cos = Math.Clamp(Vector3.Dot(Vector3.Normalize(frame.CameraRawForward), toParticle / distance), -1f, 1f);
-                        float angle = 16f * MathF.Acos(cos);
-                        p.Rotation = p.Rotation with { Z = -(op.Float(1) + op.Float(0) * (angle + distance)) };
-                    }
+                    // Retail's ferry lamps at 1.5 to 3 yalms roll 0.17 a yalm, measured from the depth-shifted sprite, and
+                    // not with the angle off the view axis (#1575; differs from xi-model-viewer's 0x59, which turns them
+                    // the other way and adds 16 times that angle).
+                    float distance = Vector3.Distance(frame.CameraRawPosition, p.WorldPosition) + Template.Definition.ProjectionBias;
+                    p.Rotation = p.Rotation with { Z = op.Float(1) + op.Float(0) * distance };
                     break;
                 }
 

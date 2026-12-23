@@ -62,8 +62,11 @@ namespace Gordian.App.Graphics
             if (batch.Count == 0) return;
 
             var meshes = GlowOccluders(zone);
-            _glowCast = Task.Run(() => batch.ConvertAll(g =>
-                (g.Glow, new GlowSight(ZoneRaycaster.VisibleShare(meshes, eye, g.Source, right, up, g.Size), eye, g.Source, now))));
+            _glowCast = Task.Run(() =>
+            {
+                var blocking = meshes.ConvertAll(set => set.Blocking());
+                return batch.ConvertAll(g => (g.Glow, new GlowSight(ZoneRaycaster.VisibleShare(blocking, eye, g.Source, right, up, g.Size), eye, g.Source, now)));
+            });
         }
 
         /// <summary>The meshes that can hide a light this frame, each set where it is drawn.</summary>

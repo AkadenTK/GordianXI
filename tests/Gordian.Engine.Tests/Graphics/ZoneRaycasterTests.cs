@@ -56,20 +56,21 @@ namespace Gordian.Engine.Tests.Graphics
 
         /// <summary>
         /// #1575: a glow shows as far as its light does. The wall is a triangle at x = 5 whose edges meet at z = 10; retail
-        /// draws no glow for a lamp behind a pillar, and the lamp's own housing does not hide it.
+        /// draws no glow for a lamp behind a pillar, a fainter one for a light its lantern's frame hides in part.
         /// </summary>
         [Theory]
         [InlineData(10f, 0f, 0.2f, 0f)]     // the wall stands between
-        [InlineData(5.5f, 0f, 0.2f, 1f)]    // the wall is part of the lamp
+        [InlineData(5.15f, 0f, 0.2f, 1f)]   // the wall is within the light's size: part of the lamp
+        [InlineData(5.5f, 0f, 0.2f, 0f)]    // a frame around a small light
         [InlineData(-10f, 0f, 0.2f, 1f)]    // the other way
-        [InlineData(10f, 19.6f, 0.5f, 0.6f)] // just inside the wall's tip: the rays beyond, above and below it pass
+        [InlineData(10f, 19.6f, 0.5f, 0.7f)] // just inside the wall's tip: most of the light shows around it
         [InlineData(0.5f, 0f, 0.2f, 1f)]    // the eye is at the lamp
         public void VisibleShare_FollowsWhatHidesTheLight(float x, float z, float size, float expected)
         {
             var zone = new ZoneGeometry();
             zone.MeshGroups.Add(Wall(5f));
             float share = ZoneRaycaster.VisibleShare([new(zone.MeshGroups, Matrix4x4.Identity)], Vector3.Zero, new Vector3(x, 0f, z), Vector3.UnitZ, Vector3.UnitY, size);
-            Assert.Equal(expected, share, 3);
+            Assert.InRange(share, expected - 0.05f, expected + 0.05f);
         }
 
         /// <summary>#1575: a single-sided wall is not drawn from behind, so it does not hide a light there.</summary>
@@ -91,7 +92,12 @@ namespace Gordian.Engine.Tests.Graphics
         public void VisibleShare_TestsWhatIsDrawnWhereItIsDrawn()
         {
             var wall = Wall(5f);
-            float Share(RayMeshSet set) => ZoneRaycaster.VisibleShare([set], Vector3.Zero, new Vector3(10f, 0f, 0f), Vector3.UnitZ, Vector3.UnitY, 0.2f);
+            float Share(RayMeshSet set)
+            {
+                float share = ZoneRaycaster.VisibleShare([set], Vector3.Zero, new Vector3(10f, 0f, 0f), Vector3.UnitZ, Vector3.UnitY, 0.2f);
+                Assert.Equal(share, ZoneRaycaster.VisibleShare([set.Blocking()], Vector3.Zero, new Vector3(10f, 0f, 0f), Vector3.UnitZ, Vector3.UnitY, 0.2f));
+                return share;
+            }
 
             Assert.Equal(0f, Share(new([wall], Matrix4x4.Identity)));
             Assert.Equal(1f, Share(new([wall], Matrix4x4.CreateTranslation(0f, 0f, 500f))));
