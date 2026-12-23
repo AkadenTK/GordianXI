@@ -1,4 +1,5 @@
 using System.Numerics;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.World;
@@ -246,7 +247,7 @@ namespace Gordian.Engine.Tests.World.Collision
         /// A shaft floor at y = 2 under the lift (x -59..-53, z -15..-9) and a floor around it, with the @6l0 lift
         /// travelling 2 -> -10 and its elevator entity currently at <paramref name="height"/> on an upward leg.
         /// </summary>
-        private static (WorldState World, WorldEntity Elevator) LiftWorld(float height)
+        internal static (WorldState World, WorldEntity Elevator) LiftWorld(float height)
         {
             var mesh = new ZoneCollisionMesh(Floor(-80, -40, 0, 20, 2.0f).ToList());
             mesh.MovingPlatforms = new[] { Lift with { AuthoredHeight = -10.0f, UpperHeight = -10.0f, LowerHeight = 2.0f } };
@@ -305,7 +306,7 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         /// <summary>A player standing at <paramref name="feet"/> on the lift of <see cref="LiftWorld"/>, its tick and its clock.</summary>
-        private sealed class Rider
+        internal sealed class Rider
         {
             private readonly Gordian.Engine.Input.PlayerLocomotionController _controller;
 
@@ -619,6 +620,41 @@ namespace Gordian.Engine.Tests.World.Collision
             var atBottom = new[] { new PlatformHeight(Lift, 1.962f) };
             Assert.False(MovingPlatforms.EntersEmptyShaft(atBottom, outside, inside, 0.5f)); // platform is here
             Assert.False(MovingPlatforms.EntersEmptyShaft(atTop, inside, inside + new Vector3(0.2f, 0, 0), 0.5f)); // already on it
+        }
+    }
+
+    /// <summary>The log's "Platform ... jumped" line is for jumps, not for a leg seen over a slow frame (#1625).</summary>
+    [Collection("ChatLogFileTests")] // they set up the process's log too
+    public sealed class MovingPlatformLogTests : IDisposable
+    {
+        private readonly string _logs = Directory.CreateTempSubdirectory("gordian_liftlog_").FullName;
+
+        public void Dispose()
+        {
+            GordianLog.Shutdown();
+            try { Directory.Delete(_logs, recursive: true); } catch (IOException) { }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void PlatformJumped_IsLoggedForAJumpOnly(bool jump)
+        {
+            GordianLog.Initialize(new LogOptions { LogsDirectory = _logs, Settings = new LoggingSettings() });
+            var (world, elevator) = MovingPlatformTests.LiftWorld(2.0f);
+            elevator.TransportStartSeconds = 1000;
+            var rider = new MovingPlatformTests.Rider(world, 2.0f, 999.9);
+            for (int tick = 0; tick < 60; tick++) rider.Tick();
+
+            if (jump) elevator.TransportStartSeconds = 994;
+            rider.Tick(jump ? 1.0 / 60.0 : 0.45);
+
+            Assert.True(GordianLog.Flush(TimeSpan.FromSeconds(5)));
+            using var stream = new FileStream(Assert.Single(Directory.GetFiles(Path.Combine(_logs, GordianLog.SystemFolder), "*.log")), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            string log = reader.ReadToEnd();
+            Assert.Contains("Riding @6l0", log);
+            Assert.Equal(jump, log.Contains("Platform @6l0 jumped"));
         }
     }
 }

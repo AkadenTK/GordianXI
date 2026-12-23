@@ -1523,10 +1523,15 @@ namespace Gordian.Engine.Input
             EvaluatePlatforms();
             ZoneDoors.EvaluateClosed(_world.Collision, _world, _closedDoors);
             // Where the present legs put the platforms at the last tick, for one that has moved far since; with the clock corrected
-            // in between, the two can't be compared.
-            var retraced = PlatformMovedFar(previousPlatforms) && previousOffset == _platformClockOffset
-                ? MovingPlatforms.Evaluate(_world.Collision, _world, previousClock)
-                : Array.Empty<PlatformHeight>();
+            // in between, the two can't be compared. Their heights now are then read again: the network thread may have been
+            // half way through writing a new leg, and that one height would take a rider to the other stop.
+            var retraced = Array.Empty<PlatformHeight>();
+            if (PlatformMovedFar(previousPlatforms))
+            {
+                retraced = MovingPlatforms.Evaluate(_world.Collision, _world, previousClock);
+                EvaluatePlatforms();
+                if (previousOffset != _platformClockOffset) retraced = Array.Empty<PlatformHeight>();
+            }
             LogPlatformJumps(previousPlatforms, retraced);
             RideMovingPlatform(localEnt, previousPlatforms, retraced);
             DropThroughOpenedDoor(localEnt);
@@ -2209,7 +2214,7 @@ namespace Gordian.Engine.Input
         /// Carries a player standing on a moving platform with it, even while it stands still: the legacy client moves
         /// riders itself, and the server keeps whatever position the client reports. A player already riding goes with the
         /// platform however far it moved since the last tick (#1625: a stall of 150 ms takes a fast lift past a step), unless
-        /// it jumped (<see cref="MovedAlongItsLeg"/>); anyone else is taken up within a step of its floor.
+        /// it jumped (<see cref="MovedAlongItsLeg"/>); then, and for anyone else, only a floor within a step takes the player up.
         /// </summary>
         private void RideMovingPlatform(WorldEntity localEnt, PlatformHeight[] previous, PlatformHeight[] retraced)
         {
