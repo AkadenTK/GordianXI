@@ -1316,8 +1316,12 @@ namespace Gordian.Engine.Ui
                 if (prompt.Parent is { } list) list.ShowsQuantity = false;
             }
             Changed?.Invoke();
-            // The other side filled while the box was open, or the item was put on: its row has gone grey since.
-            if (prompt.Parent?.ItemRows.Any(r => r.Greyed && r.Container == row.Container && r.Slot == row.Slot) == true) return;
+            // While the box was open the item may have left its slot, or its row gone grey (the other side filled, the item put on).
+            if (prompt.Parent?.ItemRows.Any(r => !r.Greyed && r.Container == row.Container && r.Slot == row.Slot && r.ItemId == row.ItemId) != true)
+            {
+                GordianLog.Info(LogCategories.Item, $"{row.Name} in {row.Container} slot {row.Slot} can no longer be moved; nothing sent.");
+                return;
+            }
             if (prompt.ItemRestore)
             {
                 RestoreItem(row, count);

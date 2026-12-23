@@ -1503,10 +1503,10 @@ namespace Gordian.Engine.Tests.Ui
 
         /// <summary>
         /// #1482: the count box of a storage's stack leaves no cursor on the list, the box or View House, and sends nothing when
-        /// the other side has filled while it was open.
+        /// the other side has filled, or the item has gone, while it was open.
         /// </summary>
         [Fact]
-        public void ViewHouse_CountBox_HidesTheCursors_AndSendsNothingOnceTheOtherSideIsFull()
+        public void ViewHouse_CountBox_HidesTheCursors_AndSendsNothingOnceTheItemCannotMove()
         {
             var h = new Harness();
             h.Inventory.SetContainerSizes(ContainerId.MogSatchel, 80, 80);
@@ -1526,6 +1526,15 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(h.Menus.Top!.IsQuantity);
             h.Inventory.SetContainerSizes(ContainerId.Inventory, 7, 7);
             h.Menus.OnItemsChanged();
+            h.Menus.Activate();
+            Assert.Same(satchel, h.Menus.Top);
+            Assert.Single(h.Moves);
+
+            h.Inventory.SetContainerSizes(ContainerId.Inventory, 80, 80);
+            h.Menus.OnItemsChanged();
+            h.Menus.Activate();
+            Assert.True(h.Menus.Top!.IsQuantity);
+            h.Inventory.RemoveItem(ContainerId.MogSatchel, 1);
             h.Menus.Activate();
             Assert.Same(satchel, h.Menus.Top);
             Assert.Single(h.Moves);
