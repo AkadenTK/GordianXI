@@ -562,6 +562,42 @@ namespace Gordian.Engine.Tests.Network
         }
 
         /// <summary>
+        /// <c>add</c> with no name, or a placeholder, invites the target: a player is sent C2S 0x06E, anyone else gets retail's
+        /// line, and nobody gets nothing (retail on local LSB with a packet log, 2026-12-23, #1563).
+        /// </summary>
+        [Theory]
+        [InlineData("/pcmd add", EntityType.Player, 0, "")]
+        [InlineData("/pcmd add <t>", EntityType.Player, 0, "")]
+        [InlineData("/acmd add", EntityType.Player, 5, "")]
+        [InlineData("/acmd add <t>", EntityType.Player, 5, "")]
+        [InlineData("/pcmd add", EntityType.Monster, null, PlayerActionService.CannotInviteText)]
+        [InlineData("/pcmd add <t>", EntityType.Monster, null, PlayerActionService.CannotInviteText)]
+        [InlineData("/acmd add", EntityType.Monster, null, PlayerActionService.CannotInviteText)]
+        [InlineData("/pcmd add <bt>", EntityType.Player, null, "")]
+        [InlineData("/acmd add <bt>", EntityType.Player, null, "")]
+        [InlineData("/pcmd add", null, null, "")]
+        [InlineData("/acmd add", null, null, "")]
+        public async Task PartyAdd_InvitesTheTarget(string line, EntityType? target, int? partyKind, string message)
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out _, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            if (target is { } type)
+            {
+                var entity = new WorldEntity(0x101, 0x101, type) { Name = "Gemini" };
+                parser.World.UpsertEntity(entity);
+                actions.SetTarget(entity);
+            }
+            sent.Clear();
+
+            var result = await actions.ExecuteCommandAsync(line);
+
+            Assert.Equal(message, result.Message);
+            if (partyKind == null) { Assert.Empty(sent); return; }
+            Assert.Equal((0x06E, partyKind.Value), (Header(Assert.Single(sent)).Id, sent[0][10]));
+        }
+
+        /// <summary>
         /// A kick goes by name (#1461): a placeholder is its target's name, quotes come off, and a placeholder that points at
         /// nobody sends nothing.
         /// </summary>
@@ -570,6 +606,7 @@ namespace Gordian.Engine.Tests.Network
         [InlineData("/kick <t>", "Gemini")]
         [InlineData("/pcmd kick gemini", "Gemini")]
         [InlineData("/pcmd kick \"Faraway\"", "Faraway")]
+        [InlineData("/pcmd kick Faraway extra", "Faraway")]
         [InlineData("/pcmd kick <bt>", null)]
         [InlineData("/acmd kick <bt>", null)]
         public async Task PartyKick_SendsTheNameItPointsAt(string line, string? expected)

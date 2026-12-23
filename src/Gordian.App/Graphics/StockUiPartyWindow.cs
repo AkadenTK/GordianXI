@@ -389,9 +389,9 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// A row's ball on the window's right edge, level with the leader balls: red beside the member the party is synced to
-        /// (LandSandBoat's <c>PARTY_SYNC</c> in S2C 0x0DD), green beside the quartermaster (PartyRFlg; none under Lottery), on a
-        /// member in another zone too (round 3). Round 1 image-27 showed one of each; round 2 (the maintainer's retail check) found
+        /// A row's ball at the window's right edge: red beside the member the party is synced to
+        /// (LandSandBoat's <c>PARTY_SYNC</c> in S2C 0x0DD), green, <see cref="GreenBallShift"/> up and left of that, beside the
+        /// quartermaster (PartyRFlg; none under Lottery), on a member in another zone too (round 3). Round 1 image-27 showed one of each; round 2 (the maintainer's retail check) found
         /// the green one is the quartermaster, not the other synced members; round 3 image-77 shows a member who is both with
         /// both balls.
         /// </summary>
@@ -399,20 +399,21 @@ namespace Gordian.App.Graphics
         {
             if (row.Mark == PartyRowMark.None) return;
             float size = BallSize * s;
-            float x = frameRight - 1 * s - size / 2, y = rowY + 12 * s - size / 2;
-            bool both = row.Mark == (PartyRowMark.Quartermaster | PartyRowMark.LevelSyncTarget);
+            float x = frameRight - MarkBallRight * s - size / 2, y = rowY + MarkBallY * s - size / 2;
             if ((row.Mark & PartyRowMark.Quartermaster) != 0)
-            {
-                // Beside the red one, the green ball sits up and to the left of it (round 3 image-77: about 4 px each way).
-                float shift = both ? BothBallsShift * s : 0;
-                renderer.DrawTextureRect(BallTexture, GreenBallX, SyncBallY, BallCell, BallCell, x - shift, y - shift, size, size, Neutral, Neutral, UiBlendMode.Add);
-            }
+                renderer.DrawTextureRect(BallTexture, GreenBallX, SyncBallY, BallCell, BallCell, x - GreenBallShift * s, y - GreenBallShift * s, size, size, Neutral, Neutral, UiBlendMode.Add);
             if ((row.Mark & PartyRowMark.LevelSyncTarget) != 0)
                 renderer.DrawTextureRect(BallTexture, RedBallX, SyncBallY, BallCell, BallCell, x, y, size, size, Neutral, Neutral, UiBlendMode.Add);
         }
 
-        /// <summary>How far up and left the quartermaster's ball moves when the same member is the Level Sync target (image-77).</summary>
-        private const float BothBallsShift = 4;
+        /// <summary>
+        /// The Level Sync ball's centre: this far left of the window's right edge and below the row's top (retail on local LSB,
+        /// 2026-12-23, both clients in one party, #1563).
+        /// </summary>
+        private const float MarkBallRight = 3.5f, MarkBallY = 9;
+
+        /// <summary>How far up and left of the Level Sync ball's place the quartermaster's ball sits, alone or beside it (same check).</summary>
+        private const float GreenBallShift = 4;
 
         /// <summary>The most characters a party or alliance row shows of a name whole, and how many a longer name keeps (#926).</summary>
         public const int NameMaxLength = 8, NameCutLength = 7;

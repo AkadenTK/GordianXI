@@ -81,18 +81,48 @@ namespace Gordian.Engine.Tests.Macros
             Assert.Equal("Wild Rabbit", _service.CurrentTarget?.Name);
         }
 
-        [Fact]
-        public async Task PartyLeader_SendsGroupChange2KindParty()
+        /// <summary>
+        /// C2S 0x077 for each role, its first word as the name; a name nobody here has goes out too (retail on local LSB with a
+        /// packet log, 2026-12-23, #1563).
+        /// </summary>
+        [Theory]
+        [InlineData("/pcmd leader Tester", "Tester", 0, 0)]
+        [InlineData("/pcmd looter Tester", "Tester", 0, 4)]
+        [InlineData("/partycmd looter \"Tester\"", "Tester", 0, 4)]
+        [InlineData("/pcmd looter Tester extra", "Tester", 0, 4)]
+        [InlineData("/pcmd looter Nobodyxyz", "Nobodyxyz", 0, 4)]
+        [InlineData("/pcmd looter nOBODYXYZ", "Nobodyxyz", 0, 4)]
+        [InlineData("/acmd leader Tester", "Tester", 5, 1)]
+        [InlineData("/acmd leader Tester extra", "Tester", 5, 1)]
+        public async Task PartyRoles_SendGroupChange2(string line, string name, byte kind, byte changeKind)
         {
-            Assert.Equal(ChatCommandResultKind.PartyLeader, ChatCommandRouter.Parse("/pcmd leader Tester").Kind);
-            var result = await _service.ExecuteCommandAsync("/pcmd leader Tester");
-            Assert.True(result.Success);
-            var packet = _sent[^1];
-            Assert.Equal(0x77, packet[0] | ((packet[1] & 0x01) << 8));
-            // Retail: "Spelling of name is incorrect.", then the echo and its command error (#1064).
-            var noName = await _service.ExecuteCommandAsync("/pcmd leader");
-            Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.NameMisspeltText), (noName.Kind, noName.Preface));
-            Assert.Equal(PlayerActionResult.NameMisspeltText, (await _service.ExecuteCommandAsync("/acmd leader")).Preface);
+            var result = await _service.ExecuteCommandAsync(line);
+            Assert.Equal((true, string.Empty), (result.Success, result.Message));
+            Assert.Equal(PartyPacketBuilder.BuildGroupChange2(name, kind, changeKind, 0).Skip(4), _sent[^1].Skip(4));
+            Assert.Equal(0x77, _sent[^1][0] | ((_sent[^1][1] & 0x01) << 8));
+        }
+
+        /// <summary>
+        /// Retail's "Spelling of name is incorrect.", then the echo and its command error, with nothing sent: no name, or a
+        /// placeholder that stands for nobody (retail on local LSB, 2026-12-11, #1064, and 2026-12-23, #1563).
+        /// </summary>
+        [Theory]
+        [InlineData("/pcmd leader")]
+        [InlineData("/pcmd looter")]
+        [InlineData("/pcmd kick")]
+        [InlineData("/acmd leader")]
+        [InlineData("/acmd kick")]
+        [InlineData("/pcmd leader <bt>")]
+        [InlineData("/pcmd looter <bt>")]
+        [InlineData("/pcmd kick <bt>")]
+        [InlineData("/acmd leader <bt>")]
+        [InlineData("/acmd kick <bt>")]
+        public async Task PartyCommands_ThatNameNobody_AreRefused(string line)
+        {
+            int before = _sent.Count;
+            var refused = await _service.ExecuteCommandAsync(line);
+            Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.NameMisspeltText), (refused.Kind, refused.Preface));
+            Assert.Equal(before, _sent.Count);
         }
 
         [Fact]
@@ -101,15 +131,6 @@ namespace Gordian.Engine.Tests.Macros
             var result = await _service.ExecuteCommandAsync("/wait 3");
             Assert.True(result.Success);
             Assert.Equal(string.Empty, result.Message);
-        }
-
-        [Fact]
-        public async Task AllianceLeader_SendsGroupChange2KindAlliance()
-        {
-            var result = await _service.ExecuteCommandAsync("/acmd leader Tester");
-            Assert.True(result.Success);
-            var packet = _sent[^1];
-            Assert.Equal(0x77, packet[0] | ((packet[1] & 0x01) << 8));
         }
 
         [Fact]
