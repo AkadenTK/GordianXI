@@ -150,7 +150,7 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(1, reloads);
             Assert.False(vfs.IsReloadPending);
             Assert.Equal("b", ReadResolved(vfs));
-            var saved = VfsConfig.LoadOrCreate(ConfigPath);
+            VfsConfig.Load(ConfigPath, out var saved);
             Assert.Equal(["B", "A"], saved.Dats.Select(d => d.Id));
             Assert.All(saved.Dats, d => Assert.True(d.Enabled));
             Assert.True(saved.Dats[0].Priority > saved.Dats[1].Priority);
@@ -178,7 +178,7 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal("a", ReadResolved(vfs));          // still mounted as before
             Assert.True(vfs.IsEnabled);
             Assert.False(vfs.SavedEnabled);
-            var saved = VfsConfig.LoadOrCreate(ConfigPath);
+            VfsConfig.Load(ConfigPath, out var saved);
             Assert.False(saved.Enabled);
             Assert.Equal(["B", "A"], saved.Dats.Select(d => d.Id));
 
@@ -221,7 +221,8 @@ namespace Gordian.Core.Tests.Resources
 
             Assert.False(vfs.IsEnabled);
             Assert.Equal("base", ReadResolved(vfs));
-            Assert.False(VfsConfig.LoadOrCreate(ConfigPath).Enabled);
+            VfsConfig.Load(ConfigPath, out var onDisk);
+            Assert.False(onDisk.Enabled);
         }
 
         [Fact]

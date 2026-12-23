@@ -57,7 +57,11 @@ namespace Gordian.App.Tests.ViewModels
 
         private string Resolved() => _vfs.TryResolveDat("ROM/1/1.DAT", out var asset) && asset != null ? asset.ReadAllText() : "<missing>";
 
-        private VfsConfig Saved() => VfsConfig.LoadOrCreate(Path.Combine(_resources, VirtualFileSystem.ConfigFileName));
+        private VfsConfig Saved()
+        {
+            VfsConfig.Load(Path.Combine(_resources, VirtualFileSystem.ConfigFileName), out var config);
+            return config;
+        }
 
         [Fact]
         public void ShowingThePage_ListsThePacksInPriorityOrder()

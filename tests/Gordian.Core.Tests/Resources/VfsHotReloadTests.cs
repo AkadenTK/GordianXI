@@ -138,6 +138,10 @@ namespace Gordian.Core.Tests.Resources
             WriteConfig();
             using var vfs = new VirtualFileSystem(_game, _resources);
             Assert.Equal("base", ReadResolved(vfs));
+            using var watcher = new VfsHotReloadWatcher(); // for the message below only: what a watcher on the folder reports
+            var reported = new ConcurrentQueue<string>();
+            watcher.OnChanged += paths => { foreach (var path in paths) reported.Enqueue(path); };
+            watcher.WatchDirectory(_dats);
 
             // Copy a whole pack folder in (made elsewhere, then moved in, as a file manager does).
             string staging = Path.Combine(_root, "staging", "NewPack", "ROM", "1");
@@ -147,7 +151,9 @@ namespace Gordian.Core.Tests.Resources
 
             // New packs are discovered switched off (vfs.json gains the entry) ...
             string configPath = Path.Combine(_resources, VirtualFileSystem.ConfigFileName);
-            Assert.True(await WaitUntilAsync(() => File.ReadAllText(configPath).Contains("NewPack")), "pack not discovered");
+            Assert.True(await WaitUntilAsync(() => File.ReadAllText(configPath).Contains("NewPack")),
+                $"pack not discovered: the VFS lists [{string.Join(", ", vfs.GetPacks().Select(p => p.Id))}], a watcher reported " +
+                $"[{string.Join(", ", reported)}], and vfs.json holds: {File.ReadAllText(configPath)}");
             Assert.Equal("base", ReadResolved(vfs));
 
             // ... and saving vfs.json with it switched on mounts it.
@@ -214,6 +220,75 @@ namespace Gordian.Core.Tests.Resources
             vfs.HandleWatchedChanges([ConfigPath]); // a late second event for the same save
 
             Assert.Equal(0, reloads);
+        }
+
+        /// <summary>
+        /// A pack found while another program has vfs.json open is added to it once the file is free (#1621), with no
+        /// other change to trigger it.
+        /// </summary>
+        [Fact]
+        public async Task PackFoundWhileVfsJsonIsInUse_IsSavedOnceTheFileIsFree()
+        {
+            WriteConfig(hotReload: false, ("Other", true));
+            using var vfs = new VirtualFileSystem(_game, _resources) { ConfigRetryDelay = TimeSpan.FromMilliseconds(100) };
+            AddPack("NewPack", "new pack");
+            FileStream? held = null;
+            // No sharing at all, so the write fails on Linux too; on Windows a program reading the file is enough.
+            vfs.ConfigWriting = () => held ??= new FileStream(ConfigPath, FileMode.Open, FileAccess.Read,
+                OperatingSystem.IsWindows() ? FileShare.Read : FileShare.None);
+
+            vfs.Reload();
+            Assert.NotNull(held);
+            Assert.Contains(vfs.GetPacks(), p => p.Id == "NewPack");
+            using (var reader = new StreamReader(held)) // closes the file too
+            {
+                Assert.DoesNotContain("NewPack", reader.ReadToEnd());
+            }
+
+            Assert.True(await WaitUntilAsync(() => File.ReadAllText(ConfigPath).Contains("NewPack")), "the pack was never saved");
+            VfsConfig.Load(ConfigPath, out var saved);
+            Assert.True(saved.Dats.Single(p => p.Id == "Other").Enabled);
+        }
+
+        /// <summary>A vfs.json that cannot be read keeps its text and the mounted packs, and is read once it is free (#1621).</summary>
+        [Fact]
+        public async Task VfsJsonThatCannotBeRead_IsNotOverwritten_AndIsReadOnceItIsFree()
+        {
+            AddPack("Pack", "pack");
+            WriteConfig(hotReload: false, ("Pack", true));
+            using var vfs = new VirtualFileSystem(_game, _resources) { ConfigRetryDelay = TimeSpan.FromMilliseconds(100) };
+            Assert.Equal("pack", ReadResolved(vfs));
+
+            AddPack("NewPack", "new pack");
+            WriteConfig(hotReload: false, ("Pack", false));
+            string players = File.ReadAllText(ConfigPath);
+            using (var held = new FileStream(ConfigPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                vfs.Reload();
+                Assert.Equal("pack", ReadResolved(vfs));
+                using var reader = new StreamReader(held);
+                Assert.Equal(players, reader.ReadToEnd());
+            }
+
+            Assert.True(await WaitUntilAsync(() => ReadResolved(vfs) == "base"), "the player's edit was never read");
+            Assert.True(await WaitUntilAsync(() => File.ReadAllText(ConfigPath).Contains("NewPack")), "the new pack was never saved");
+        }
+
+        /// <summary>A slip in a hand edit keeps the mounted packs and the player's text, rather than saving the defaults over it (#1621).</summary>
+        [Fact]
+        public void VfsJsonThatDoesNotParse_KeepsThePacks_AndIsNotOverwritten()
+        {
+            AddPack("Pack", "pack");
+            WriteConfig(hotReload: false, ("Pack", true));
+            using var vfs = new VirtualFileSystem(_game, _resources);
+            AddPack("NewPack", "new pack");
+            string broken = File.ReadAllText(ConfigPath).Replace("]", "");
+            File.WriteAllText(ConfigPath, broken);
+
+            vfs.Reload();
+
+            Assert.Equal("pack", ReadResolved(vfs));
+            Assert.Equal(broken, File.ReadAllText(ConfigPath));
         }
 
         private string ConfigPath => Path.Combine(_resources, VirtualFileSystem.ConfigFileName);

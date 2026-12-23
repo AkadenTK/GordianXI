@@ -263,7 +263,7 @@ namespace Gordian.Core.Tests.Resources
             using var vfs = new VirtualFileSystem(_baseGameDir, _resourcesDir);
 
             // Reload config from disk to check auto-discovery
-            var updatedConfig = VfsConfig.LoadOrCreate(Path.Combine(_resourcesDir, "vfs.json"));
+            VfsConfig.Load(Path.Combine(_resourcesDir, "vfs.json"), out var updatedConfig);
 
             Assert.Contains(updatedConfig.Dats, d => d.Id == "NewlyDiscoveredPack" && !d.Enabled);
             Assert.Contains(updatedConfig.Assets, a => a.Id == "NewAssetPack" && !a.Enabled);
