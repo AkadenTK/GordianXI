@@ -1195,8 +1195,9 @@ namespace Gordian.Engine.Ui
             {
                 // The cursor's owner closes the menus; remember the list so it can come back afterwards.
                 _itemsResume = (list.ItemListKind ?? StockUiItemListKind.Items, context, list.FirstRow, list.SelectedButtonId, list);
-                if (subTarget(row, record.ValidTargets, ItemSubTargetHelp(list))) return;
-                _itemsResume = null;
+                // With nobody to use it on the cursor has printed its own line, and nothing is sent (#1548).
+                if (!subTarget(row, record.ValidTargets, ItemSubTargetHelp(list))) _itemsResume = null;
+                return;
             }
             var (target, error) = ItemUseTarget?.Invoke(record.ValidTargets, context) ?? (null, "Items cannot be used in this session.");
             var use = ItemUse;
