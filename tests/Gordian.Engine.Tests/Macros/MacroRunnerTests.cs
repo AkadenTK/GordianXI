@@ -68,6 +68,7 @@ namespace Gordian.Engine.Tests.Macros
         [Theory]
         [InlineData(new[] { "/echo one", "", "/echo three" }, new[] { "/echo one" })]
         [InlineData(new[] { "", "/echo two" }, new string[0])]
+        [InlineData(new string[0], new string[0])]
         [InlineData(new[] { "/echo one", "   ", "/echo three" }, new[] { "/echo one", "/echo three" })]
         [InlineData(new[] { "   ", "/echo two" }, new[] { "/echo two" })]
         public async Task Run_EndsAtTheFirstEmptyLine(string[] lines, string[] ran)
@@ -155,14 +156,6 @@ namespace Gordian.Engine.Tests.Macros
             Assert.False(controller.Runner.IsRunning);
             await first.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
             Assert.Equal(new[] { "/echo one" }, recorder.Events);
-        }
-
-        [Fact]
-        public async Task Run_EmptyMacroDoesNothing()
-        {
-            var runner = new MacroRunner { SubmitLine = _ => throw new InvalidOperationException() };
-            await runner.Run(Macro.Empty);
-            Assert.False(runner.IsRunning);
         }
 
         [Fact]
