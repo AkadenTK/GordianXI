@@ -18,31 +18,12 @@ namespace Gordian.App.Graphics
     /// </summary>
     public sealed partial class ZoneTerrainRenderer
     {
-        /// <summary>A glow's last cast: the share of its source seen, from where, and when (<see cref="Stopwatch"/> ticks).</summary>
-        internal readonly record struct GlowSight(float Seen, Vector3 Eye, Vector3 Source, long Time);
+        private readonly GlowSights _glowSights = new();
 
-        /// <summary>How far (yalms, chosen) the eye or a light moves before its glow's rays are cast again.</summary>
-        internal const float GlowRecastDistance = 0.05f;
-
-        /// <summary>How old (seconds, chosen) a cast gets with nothing moved: a door or lift may have.</summary>
-        internal const double GlowRecastSeconds = 0.25;
-
-        /// <summary>The last cast of each glow, by its emitter (or, for a static glow, its layer).</summary>
-        private readonly Dictionary<object, GlowSight> _glowSights = new(ReferenceEqualityComparer.Instance);
-
-        /// <summary>The glows drawn, or held back, since the last cast began.</summary>
-        private readonly Dictionary<object, (Vector3 Source, float Size)> _glowsWanted = new(ReferenceEqualityComparer.Instance);
-
-        private Task<List<(object Glow, GlowSight Sight)>>? _glowCast;
+        private Task<(List<GlowSights.Cast> Casts, float[] Seen, Vector3 Eye, long Time)>? _glowCast;
 
         /// <summary>Whether a failed cast was logged in this zone.</summary>
         private bool _glowCastFailed;
-
-        /// <summary>Whether a glow's rays must be cast again for this eye and source.</summary>
-        internal static bool NeedsGlowCast(in GlowSight last, Vector3 eye, Vector3 source, long now) =>
-            Vector3.DistanceSquared(last.Eye, eye) > GlowRecastDistance * GlowRecastDistance
-            || Vector3.DistanceSquared(last.Source, source) > GlowRecastDistance * GlowRecastDistance
-            || Stopwatch.GetElapsedTime(last.Time, now).TotalSeconds > GlowRecastSeconds;
 
         /// <summary>Takes a finished cast's results and starts the next for the glows met since that need one.</summary>
         private void UpdateGlowVisibility(ViewportCamera camera)
@@ -50,7 +31,8 @@ namespace Gordian.App.Graphics
             if (_glowCast is { IsCompleted: false }) return;
             if (_glowCast is { IsCompletedSuccessfully: true } done)
             {
-                foreach (var (glow, sight) in done.Result) _glowSights[glow] = sight;
+                var (made, seen, from, time) = done.Result;
+                for (int i = 0; i < made.Count; i++) _glowSights.Take(made[i], seen[i], from, time);
             }
             if (_glowCast is { IsFaulted: true } failed && !_glowCastFailed)
             {
@@ -58,23 +40,20 @@ namespace Gordian.App.Graphics
                 GordianLog.Warn(LogCategories.Graphics, "Light glows: finding what hides them failed; they keep their last strength. " + failed.Exception.GetBaseException());
             }
             _glowCast = null;
-            if (_glowsWanted.Count == 0 || LoadedZone is not { } zone) return;
+            if (LoadedZone is not { } zone) return;
 
             Vector3 eye = camera.Position, right = camera.Right, up = camera.Up;
             long now = Stopwatch.GetTimestamp();
-            var batch = new List<(object Glow, Vector3 Source, float Size)>();
-            foreach (var (glow, (source, size)) in _glowsWanted)
-            {
-                if (!_glowSights.TryGetValue(glow, out var last) || NeedsGlowCast(last, eye, source, now)) batch.Add((glow, source, size));
-            }
-            _glowsWanted.Clear();
-            if (batch.Count == 0) return;
+            var casts = _glowSights.NextCasts(eye, now);
+            if (casts.Count == 0) return;
 
             var meshes = GlowOccluders(zone);
             _glowCast = Task.Run(() =>
             {
                 var blocking = meshes.ConvertAll(set => set.Blocking());
-                return batch.ConvertAll(g => (g.Glow, new GlowSight(ZoneRaycaster.VisibleShare(blocking, eye, g.Source, right, up, g.Size), eye, g.Source, now)));
+                var shares = new float[casts.Count];
+                for (int i = 0; i < shares.Length; i++) shares[i] = ZoneRaycaster.VisibleShare(blocking, eye, casts[i].Source, right, up, casts[i].Size);
+                return (casts, shares, eye, now);
             });
         }
 
@@ -135,17 +114,9 @@ namespace Gordian.App.Graphics
             };
         }
 
-        /// <summary>The share (0 to 1) of the light at <paramref name="source"/> the camera sees; 0 until its first cast is in.</summary>
-        private float GlowVisibility(object glow, Vector3 source, float sourceSize)
-        {
-            _glowsWanted[glow] = (source, sourceSize);
-            return _glowSights.TryGetValue(glow, out var sight) ? sight.Seen : 0.0f;
-        }
-
         private void ClearGlowVisibility()
         {
             _glowSights.Clear();
-            _glowsWanted.Clear();
             _glowCast = null;
             _glowCastFailed = false;
         }

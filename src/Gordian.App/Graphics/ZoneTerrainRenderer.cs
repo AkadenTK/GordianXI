@@ -3119,7 +3119,7 @@ namespace Gordian.App.Graphics
                 if (textureFactor.W > 0.001f && layer.GlowSourceSize is { } sourceSize)
                 {
                     bool withScenery = !skyMesh.FollowCamera && !layer.OnVessel;
-                    textureFactor.W *= GlowVisibility(layer, withScenery ? Vector3.Transform(center, _sceneryTransform) : center, sourceSize);
+                    textureFactor.W *= _glowSights.Share(layer, new(layer, 0), withScenery ? Vector3.Transform(center, _sceneryTransform) : center, sourceSize);
                 }
                 if (textureFactor.W <= 0.001f) return false;
             }
@@ -3250,7 +3250,7 @@ namespace Gordian.App.Graphics
                     if (!frustum.IntersectsSphere(center, radius)) continue;
                     if (layer.GlowSourceSize is { } sourceSize)
                     {
-                        float seen = GlowVisibility(emitter, center, sourceSize);
+                        float seen = _glowSights.Share(emitter, new(particle, i), center, sourceSize);
                         if (seen <= 0.0f) continue;
                         textureFactor.W = opacity * seen;
                     }

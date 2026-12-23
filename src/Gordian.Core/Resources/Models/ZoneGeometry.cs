@@ -318,32 +318,32 @@ namespace Gordian.Core.Resources.Models
         /// Frees what only the GPU upload needed once the zone is resident (#576): the vertex and index arrays of the zone's
         /// meshes, moving platforms, doors and vessel, and the pixels of the zone's own textures (those whose source is this
         /// zone's DAT; shared effect textures stay). Kept: everything the per-frame runtime reads (placements, collision,
-        /// routines, generator layers, environment) and, when <paramref name="keepRayMesh"/>, the positions of opaque
-        /// meshes (doors, platforms and the vessel too, #1575) for CPU ray queries. A ship drawn at a dock zone and a building interior have their own shared GPU copies
+        /// routines, generator layers, environment) and the positions of opaque meshes (doors, platforms and the vessel too,
+        /// #1575) for CPU ray queries. A ship drawn at a dock zone and a building interior have their own shared GPU copies
         /// (the App's <c>ZoneModelCache</c>, #585): a ship model reads its vessel from its own copy of the ship zone when this
-        /// one is released, and an interior is released through this method too.
+        /// one is released, and an interior is released through this method too, its walls hiding light glows as the zone's do.
         /// </summary>
-        public void ReleaseRenderData(IReadOnlyDictionary<string, Graphics.DecodedTexture>? textures, bool keepRayMesh = true)
+        public void ReleaseRenderData(IReadOnlyDictionary<string, Graphics.DecodedTexture>? textures)
         {
             if (IsRenderDataReleased) return;
             IsRenderDataReleased = true;
 
-            foreach (var group in MeshGroups) group.ReleaseRenderData(keepRayMesh: keepRayMesh && !group.IsWater && !group.IsBlend);
+            foreach (var group in MeshGroups) group.ReleaseRenderData(keepRayMesh: !group.IsWater && !group.IsBlend);
             foreach (var parts in MovingPlatformGroups.Values)
             {
-                foreach (var group in parts) group.ReleaseRenderData(keepRayMesh: keepRayMesh && group.DrawsOpaque);
+                foreach (var group in parts) group.ReleaseRenderData(keepRayMesh: group.DrawsOpaque);
             }
             foreach (var leaves in DoorLeaves.Values)
             {
                 foreach (var leaf in leaves)
                 {
                     // Every door is drawn as a cutout (its name starts with '_'), solid or not.
-                    foreach (var group in leaf.Submeshes) group.ReleaseRenderData(keepRayMesh: keepRayMesh && !group.IsWater && !group.IsBlend);
+                    foreach (var group in leaf.Submeshes) group.ReleaseRenderData(keepRayMesh: !group.IsWater && !group.IsBlend);
                 }
             }
             if (Vessel != null)
             {
-                foreach (var group in Vessel.MeshGroups) group.ReleaseRenderData(keepRayMesh: keepRayMesh && group.DrawsOpaque);
+                foreach (var group in Vessel.MeshGroups) group.ReleaseRenderData(keepRayMesh: group.DrawsOpaque);
             }
 
             if (textures == null || DatSource.Length == 0) return;

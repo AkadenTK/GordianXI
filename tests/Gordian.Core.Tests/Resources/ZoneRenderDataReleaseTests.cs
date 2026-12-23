@@ -91,16 +91,16 @@ namespace Gordian.Core.Tests.Resources
         }
 
         [Fact]
-        public void Interior_Release_WithoutTheRayMesh()
+        public void Interior_Release_KeepsTheRayMesh()
         {
-            // #585: a building interior is released through its shared GPU copy; nothing ray-tests it.
+            // #585: a building interior is released through its shared GPU copy; its walls still hide light glows (#1575).
             var interior = new ZoneGeometry { DatSource = "file200" };
             var wall = Quad("wall", "tex");
             interior.MeshGroups.Add(wall);
             var texture = new DecodedTexture("tex", 2, 2, new byte[16]) { Source = "file200@0" };
-            interior.ReleaseRenderData(new Dictionary<string, DecodedTexture> { ["tex"] = texture }, keepRayMesh: false);
+            interior.ReleaseRenderData(new Dictionary<string, DecodedTexture> { ["tex"] = texture });
             Assert.True(wall.IsRenderDataReleased);
-            Assert.Null(wall.RayPositions);
+            Assert.NotNull(wall.RayPositions);
             Assert.True(texture.PixelsReleased);
         }
 
