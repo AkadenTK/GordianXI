@@ -834,6 +834,34 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(bin, h.Menus.Top);
         }
 
+        /// <summary>#1428: with the inventory full the bin's items are greyed, and Confirm on one only buzzes.</summary>
+        [Fact]
+        public void RecycleBin_WithAFullInventory_GreysItsItems()
+        {
+            var h = new Harness();
+            var cues = new List<StockUiSoundCue>();
+            h.Menus.SoundCue += cues.Add;
+            h.Inventory.SetContainerSizes(ContainerId.Inventory, 7, 7);
+            h.Inventory.SetItem(ContainerId.RecycleBin, 1, Chestnut, 4, ItemLockFlag.Normal);
+            h.Inventory.SetItem(ContainerId.RecycleBin, 2, EchoDrops, 1, ItemLockFlag.Normal);
+            h.OpenFromMainMenu(4);
+            h.Menus.ToggleItemOptions();
+            h.Menus.Top!.SelectedButtonId = StockUiItems.RecycleBinButton;
+            h.Menus.Activate();
+            var bin = h.Menus.Top!;
+            Assert.All(bin.ItemRows, row => Assert.True(row.Greyed));
+            foreach (int button in new[] { 1, 2 }) // the stack, the single item
+            {
+                bin.SelectedButtonId = button;
+                cues.Clear();
+                new MenuKeyboard(h.Menus).Press(GordianKey.Enter);
+                Assert.Equal(StockUiSoundCue.Unavailable, Assert.Single(cues));
+                Assert.Same(bin, h.Menus.Top);
+            }
+            Assert.Empty(h.Moves);
+            Assert.Empty(h.Errors);
+        }
+
         [Fact]
         public void ItemsChanged_RefreshTheList_AndCloseUseDropWhenItsItemIsGone()
         {

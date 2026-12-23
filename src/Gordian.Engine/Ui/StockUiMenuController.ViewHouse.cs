@@ -2,8 +2,8 @@
 using System;
 using System.Collections.Generic;
 using Gordian.Core.Network.Packets;
-using Gordian.Core.World;
 using Gordian.Core.Resources.Models;
+using Gordian.Core.World;
 using Gordian.Engine.Input;
 
 namespace Gordian.Engine.Ui
