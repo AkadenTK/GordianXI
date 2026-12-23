@@ -852,6 +852,41 @@ namespace Gordian.Engine.Events
             _pc += 6;
         }
 
+        /// <summary>
+        /// 0x7A sub 0 (<c>7A 00 actor:u32</c>) and sub 1 (<c>7A 01 actor:u32 slot</c>): take back every request of the actor,
+        /// or the one running that slot (XiEvents OpCodes/0x007A, REQReset). The actor's script stops where it is, so a walk
+        /// it was on ends there: Upper Jeuno event 10221 clears Tenzen in mid-run, right before a 0xBA places him (#456). An
+        /// actor outside the event is skipped.
+        /// </summary>
+        private void ExecRequestReset(bool all)
+        {
+            var target = RequestTarget(Code32(2));
+            if (all) target?.ClearRequests();
+            else target?.ClearRequest(Code8(6));
+            _pc += all ? 6 : 7;
+            // No retail script takes back its own running request; one that did stops here, as at a 0x00.
+            if (target == this && _stacks[_runPos].Priority == FreePriority) _retFlag = true;
+        }
+
+        /// <summary>Frees every request stack and what the stopped script had under way (its calls, fade and query).</summary>
+        private void ClearRequests()
+        {
+            for (int i = 0; i < _stacks.Length; i++) FreeStack(i);
+            _jumpDepth = 0;
+            _fading = false;
+            CloseQuery();
+        }
+
+        /// <summary>Frees the request stack running the event at <paramref name="slot"/>, if one does.</summary>
+        private void ClearRequest(int slot)
+        {
+            for (int i = 0; i < _stacks.Length; i++)
+            {
+                if (_stacks[i].Priority != FreePriority && _stacks[i].Slot == slot) FreeStack(i);
+            }
+            if (!HasRequests) ClearRequests();
+        }
+
         #endregion
 
         private ushort Code16(int offset) =>
@@ -1787,6 +1822,10 @@ namespace Gordian.Engine.Events
                     // The actor stops looking and talking (OpCodes/0x007B: look mode cleared, NpcSpeechFrame -1).
                     if (TaskActor(Code32(1)) is var quiet && quiet != uint.MaxValue) _host.SetEntityLook(quiet, uint.MaxValue, -1);
                     _pc += 5;
+                    return;
+                case 0x7A when Code8(1) is 0 or 1:
+                    // Subs 2-5 borrow another actor's event data or copy a request onto it (#1320): stepped over.
+                    ExecRequestReset(Code8(1) == 0);
                     return;
                 case 0x2F:
                 case 0x7C:

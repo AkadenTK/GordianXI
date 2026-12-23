@@ -227,6 +227,88 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(new[] { 700, 800, 701 }, Messages(host));
         }
 
+        /// <summary>
+        /// 0x7A sub 0 stops another entity's script in mid-walk (XiEvents OpCodes/0x007A). Upper Jeuno event 10221 does it to
+        /// Tenzen right before a 0xBA places him, and retail then shows him standing at that place (#456).
+        /// </summary>
+        [Fact]
+        public void Opcode7ASub0_StopsTheActorsWalk_SoAPlacementKeepsItThere()
+        {
+            // Director: 27 prio=8 Actor slot=1 ; 1C 10 ; 7A 00 Actor ; BA Actor (2, 3, 0) heading 0 ; 1C 60 ; 00
+            var director = Block(Director, new uint[] { 10, 2000, 3000, 0, 60 },
+                Code(0x27, 8, Id(Actor), 1, 0x1C, Ref(0), 0x7A, 0, Id(Actor),
+                    0xBA, Id(Actor), Ref(1), Ref(2), Ref(3), Ref(3), 0x1C, Ref(4), 0x00));
+            // Actor slot 1: 37 at the origin ; 1F 00 to (100, 0, 0) ; 1F 01 ; 1D 800 ; 00
+            var actor = Block(Actor, new uint[] { 0, 100000, 800 },
+                Code(0x00),
+                Code(0x37, Ref(0), Ref(0), Ref(0), Ref(0), 0x1F, 0, Ref(1), Ref(0), Ref(0), 0x1F, 1, 0x1D, Ref(2), 0x00));
+            var (scene, host) = Scene(director, actor);
+
+            for (int i = 0; i < 8; i++) scene.Tick(Frame);
+            var vm = scene.FindActor(Actor)!;
+            Assert.True(vm.EventPosition.Position.X > 0f);
+            Assert.True(host.Poses[^1].Speed > 0f);
+            for (int i = 0; i < 40; i++) scene.Tick(Frame);
+
+            Assert.False(scene.IsFinished);
+            Assert.False(vm.HasRequests);
+            AssertNear(new System.Numerics.Vector3(2, 0, 3), vm.EventPosition.Position);
+            Assert.Equal((Actor, 0f), (host.Poses[^1].Id, host.Poses[^1].Speed)); // it stands
+            Assert.Empty(host.Printed);
+            Assert.DoesNotContain((byte)0x7A, host.Skipped);
+        }
+
+        /// <summary>0x7A sub 1 takes back only the request at its slot: the less urgent one behind it runs.</summary>
+        [Fact]
+        public void Opcode7ASub1_ClearsOnlyTheRequestAtThatSlot()
+        {
+            // Director: 27 Actor slot 1 ; 27 Actor slot 2 ; 1C 5 ; 7A 01 Actor slot 1 ; 00
+            var director = Block(Director, new uint[] { 5 },
+                Code(0x27, 8, Id(Actor), 1, 0x27, 9, Id(Actor), 2, 0x1C, Ref(0), 0x7A, 1, Id(Actor), 1, 0x00));
+            // Actor: slot 1 waits 1000 frames then prints 800, slot 2 (less urgent) prints 801.
+            var actor = Block(Actor, new uint[] { 1000, 800, 801 },
+                Code(0x00),
+                Code(0x1C, Ref(0), 0x1D, Ref(1), 0x00),
+                Code(0x1D, Ref(2), 0x00));
+            var (scene, host) = Scene(director, actor);
+
+            for (int i = 0; i < 30; i++) scene.Tick(Frame);
+
+            Assert.Equal(new[] { 801 }, Messages(host));
+            Assert.True(scene.IsFinished);
+        }
+
+        /// <summary>A script waiting for a request to end (0x29) goes on once 0x7A has taken the request back.</summary>
+        [Fact]
+        public void Opcode7ASub0_ReleasesAScriptWaitingForTheRequest()
+        {
+            // Director: 29 prio=8 Actor slot=1 ; 48 msg 900 ; 00
+            var director = Block(Director, new uint[] { 900 }, Code(0x29, 8, Id(Actor), 1, 0x48, Ref(0), 0x00));
+            var actor = Block(Actor, new uint[] { 1000 }, Code(0x00), Code(0x1C, Ref(0), 0x00));
+            // Other: 1C 5 ; 7A 00 Actor ; 00
+            var other = Block(Actor + 1, new uint[] { 5 }, Code(0x1C, Ref(0), 0x7A, 0, Id(Actor), 0x00));
+            var (scene, host) = Scene(director, actor, other);
+
+            for (int i = 0; i < 20 && !scene.IsFinished; i++) scene.Tick(Frame);
+
+            Assert.True(scene.IsFinished);
+            Assert.Equal(new[] { 900 }, Messages(host));
+        }
+
+        /// <summary>An actor outside the event is skipped; an entity clearing itself stops there, as at a 0x00.</summary>
+        [Fact]
+        public void Opcode7A_OnAnActorOutsideTheEvent_GoesOn_AndOnItself_Stops()
+        {
+            // 7A 00 (absent) ; 7A 01 (absent) slot 1 ; 48 900 ; 7A 00 self ; 48 901 ; 00
+            var (scene, host) = Scene(Block(Director, new uint[] { 900, 901 },
+                Code(0x7A, 0, Id(Actor), 0x7A, 1, Id(Actor), 1, 0x48, Ref(0), 0x7A, 0, Id(Director), 0x48, Ref(1), 0x00)));
+
+            for (int i = 0; i < 10; i++) scene.Tick(Frame);
+
+            Assert.Equal(new[] { 900 }, Messages(host));
+            Assert.True(scene.IsFinished);
+        }
+
         [Fact]
         public void Request2A_WaitsUntilTheEntityHasNothingAsUrgent()
         {
