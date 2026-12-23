@@ -47,7 +47,8 @@ Each line goes through the chat's own submit (`StockUiChat.SubmitAsync` with the
 
 - `/wait n` on a line of its own pauses n seconds; `<wait n>` (also `<waitn>`) in a line runs the line without it and then pauses (BG-Wiki). Decimals are accepted and pauses are not capped: retail waited a `/wait 90` line the full 90 s (#1082, local LSB 2026-12-11) and a `/wait 600` line the full 600 s (chat log 20:15:04 to 20:25:04, the same day), so GordianXI waits whatever a line asks for, bounded only by the timer's range (`MacroRunner.MaxWaitSeconds`, about 24.8 days). `/wait` alone is 1 s.
 - A line that opens the sub-target cursor (`<st>`, `<stpc>` ...) holds the next line until the target is chosen or the cursor cancelled (BG-Wiki: "the line after the subtarget runs once the player confirms").
-- Starting a macro while another runs stops the first (passed the maintainer's in-game comparison, round 1, A8).
+- The macro ends at its first empty line ([#1593](https://github.com/GordianXI/GordianXI/issues/1593), retail client on local LSB, 2026-12-22): `/echo A1`, empty, `/echo A3` printed A1 only, and a macro whose first line is empty ran nothing. A line of only spaces is not empty: it is skipped and the next line runs. An unknown command doesn't end the macro either.
+- Starting a macro while another runs stops the first (passed the maintainer's in-game comparison, round 1, A8). A key with nothing to run, blank or with an empty first line, stops it too (#1593, the same retail check: pressed during another macro's `/wait 1`, the lines after the wait never ran).
 - Retail runs macro lines on a tick of about 0.42 s, which snaps waits to that tick (BG-Wiki, third-party timing: `<wait1>` lands at 0.83-1.25 s). GordianXI runs lines back to back and waits exactly the time given; not modelled.
 
 ## Keys (`MacroController`, fed by `PlayerLocomotionController` each tick)

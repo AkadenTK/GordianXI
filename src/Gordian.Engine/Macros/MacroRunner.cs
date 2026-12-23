@@ -17,8 +17,9 @@ namespace Gordian.Engine.Macros
     /// <item>a line that opens the sub-target cursor (<c>&lt;st&gt;</c> ...) holds the next line until the target is chosen or
     /// the cursor cancelled (BG-Wiki: "the line after the subtarget runs once the player confirms").</item>
     /// </list>
-    /// Waits accept decimals and are not capped: retail waits the whole time a line asks for (#1082). Starting a macro while another is still
-    /// running stops the first (PROVISIONAL: the retail behaviour is not documented; to check in retail). Retail runs
+    /// Waits accept decimals and are not capped: retail waits the whole time a line asks for (#1082). The macro ends at its
+    /// first empty line; a line of only spaces is skipped and the next one runs. Pressing any macro stops the one still
+    /// running, even a macro that runs nothing itself (all retail client on local LSB, 2026-12-22, #1593). Retail runs
     /// lines on a tick of about 0.42 s (BG-Wiki, third-party timing), which snaps waits to that tick; GordianXI runs
     /// lines back to back and waits exactly the time given.
     /// </summary>
@@ -69,13 +70,15 @@ namespace Gordian.Engine.Macros
             get { lock (_sync) return _task; }
         }
 
-        /// <summary>Starts a macro, stopping one still running. An empty macro does nothing.</summary>
+        /// <summary>Starts a macro, stopping one still running. A macro whose first line is empty only does the stopping (#1593).</summary>
         public Task Run(Macro macro)
         {
             ArgumentNullException.ThrowIfNull(macro);
-            bool hasLine = false;
-            foreach (string line in macro.Lines) hasLine |= line.Trim().Length > 0;
-            if (!hasLine) return Task.CompletedTask;
+            if (macro.Lines[0].Length == 0)
+            {
+                Stop();
+                return Task.CompletedTask;
+            }
             var cts = new CancellationTokenSource();
             Task task;
             lock (_sync)
@@ -109,6 +112,7 @@ namespace Gordian.Engine.Macros
                 foreach (var raw in macro.RichLines)
                 {
                     if (token.IsCancellationRequested) return;
+                    if (raw.Text.Length == 0) return;
                     if (raw.Text.Trim().Length == 0) continue;
                     if (raw.Phrases.Count == 0 && TryParseWaitCommand(raw.Text, out double pause))
                     {
