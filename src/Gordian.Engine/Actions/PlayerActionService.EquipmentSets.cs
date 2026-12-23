@@ -134,8 +134,8 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// <c>/lockstyleset</c>: without a set number retail sends C2S 0x053 mode Enable (as <c>/lockstyle on</c>); with one,
         /// mode Set with the set's slots that show (<see cref="LockstyleItems"/>), and <c>echo</c> sets Flags bit 0 (XiPackets world/client/0x0053) and prints
-        /// "Appearance locked to equipment set 3.". An empty set sends and prints nothing (see
-        /// <see cref="EquipsetAsync(string)"/>).
+        /// "Appearance locked to equipment set 3.". A set with nothing in those slots sends and prints
+        /// nothing (retail on local LSB, 2026-12-23, #1579: a set of one ring; an empty set, see <see cref="EquipsetAsync(string)"/>).
         /// </summary>
         public async Task<PlayerActionResult> LockstyleSetAsync(string args)
         {
@@ -154,16 +154,16 @@ namespace Gordian.Engine.Actions
         {
             if (!EquipmentSetBook.IsValidNumber(number)) return PlayerActionResult.CommandError(ChatCommandResultKind.LockstyleSet);
             var set = EquipmentSets.Get(number);
-            if (set.IsEmpty)
+            var items = LockstyleItems(set);
+            if (items.Length == 0)
             {
-                GordianLog.Info(LogCategories.Lockstyle, $"Style lock to set {number} not sent: the set is empty.");
+                GordianLog.Info(LogCategories.Lockstyle, $"Style lock to set {number} not sent: the set has nothing that shows.");
                 return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.LockstyleSet);
             }
             if (RefuseWhileStyleLockWaits(ChatCommandResultKind.LockstyleSet) is { } refused) return refused;
             var module = InventoryModule;
             if (module == null) return PlayerActionResult.Fail("Style lock is unavailable: no inventory module.", ChatCommandResultKind.LockstyleSet);
 
-            var items = LockstyleItems(set);
             GordianLog.Info(LogCategories.Lockstyle, $"/lockstyleset {number} ({set.Name}){(echo ? " echo" : string.Empty)}: 0x053 Set.");
             await module.SetLockstyleAsync(LockstyleMode.Set, echo, items).ConfigureAwait(false);
             NoteStyleLockSent(LockstyleMode.Set);

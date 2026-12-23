@@ -1073,6 +1073,19 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(h.Sent);
         }
 
+        /// <summary>A set of one ring has nothing that shows: the style lock sends and prints nothing (retail, 2026-12-23, #1579).</summary>
+        [Fact]
+        public async Task LockstyleSet_WithNothingThatShows_SendsAndPrintsNothing()
+        {
+            var h = new ServiceHarness();
+            h.Service.EquipmentSets.Set(4, new EquipmentSet("Ring").WithPiece(EquipSlotId.Ring1, EquipmentSetPiece.Item(ContainerId.Wardrobe, 8, HomeRing)));
+            var result = await h.Service.ExecuteCommandAsync("/lockstyleset 4 echo");
+            Assert.True(result.Success);
+            Assert.Equal(string.Empty, result.Message);
+            Assert.Empty(h.Sent);
+            Assert.Equal(StyleLockStatus.Unknown, h.Service.StyleLock);
+        }
+
         /// <summary>
         /// Use Current while gear is loading: a slot whose item has not arrived is left out, not saved as "Remove piece", and the
         /// set stays as it is until the server has said what is worn (PR #1556 review).
