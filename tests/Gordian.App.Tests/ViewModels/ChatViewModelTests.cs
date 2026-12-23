@@ -385,12 +385,14 @@ namespace Gordian.App.Tests.ViewModels
         [InlineData("/acmd leader Tarudrake", 1)]
         public async Task SlashCommand_PartyRoles_AreSent(string line, byte changeKind)
         {
+            string? boxWhenSent = null;
             var sentChunks = new List<byte[]>();
             var netManager = new SessionNetworkManager("127.0.0.1", 54230)
             {
                 OutboundChunkOverride = (data, _) =>
                 {
                     sentChunks.Add(data.ToArray());
+                    boxWhenSent = _vm.OutgoingMessage;
                     return Task.CompletedTask;
                 }
             };
@@ -402,7 +404,7 @@ namespace Gordian.App.Tests.ViewModels
             byte[] sent = Assert.Single(sentChunks);
             Assert.Equal((0x077, changeKind), (BinaryPrimitives.ReadUInt16LittleEndian(sent) & 0x1FF, sent[21]));
             Assert.Empty(_vm.AllMessages);
-            Assert.Equal(string.Empty, _vm.OutgoingMessage);
+            Assert.Equal(string.Empty, boxWhenSent); // emptied before the command runs, not after
         }
 
         [Fact]

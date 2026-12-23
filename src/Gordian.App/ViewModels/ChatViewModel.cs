@@ -726,6 +726,7 @@ namespace Gordian.App.ViewModels
                     }
 
                     case ChatCommandResultKind.CommandError:
+                        DispatchToUi(() => OutgoingMessage = string.Empty);
                         ShowCommandError(SelectedSession, rawText, cmd.Message);
                         break;
 
@@ -773,11 +774,13 @@ namespace Gordian.App.ViewModels
 
         /// <summary>
         /// Runs a party command through the character's action service, as the stock UI's chat does, and prints what it answers:
-        /// retail's refusal of a name or target, or nothing (#1563).
+        /// retail's refusal of a name or target, or nothing (#1563). The input box empties first: an invite out of the zone waits
+        /// on the search server, and the player may type the next line meanwhile.
         /// </summary>
         private async Task RunPartyCommandAsync(string rawText)
         {
             if (SelectedSession is not { } session) return;
+            DispatchToUi(() => OutgoingMessage = string.Empty);
             var result = await session.ActionService.ExecuteCommandAsync(rawText).ConfigureAwait(false);
             if (result.Kind == PlayerActionResultKind.CommandError)
             {
@@ -787,7 +790,6 @@ namespace Gordian.App.ViewModels
             DispatchToUi(() =>
             {
                 if (result.Message.Length > 0) AddMessageItem(ChatItemViewModel.CreateLocalNotice(result.Message));
-                OutgoingMessage = string.Empty;
                 StatusText = result.Message;
             });
         }
@@ -802,7 +804,6 @@ namespace Gordian.App.ViewModels
                 {
                     AddMessageItem(ChatItemViewModel.CreateLocalNotice(line));
                 }
-                OutgoingMessage = string.Empty;
                 StatusText = PlayerActionResult.CommandErrorText;
             });
         }
