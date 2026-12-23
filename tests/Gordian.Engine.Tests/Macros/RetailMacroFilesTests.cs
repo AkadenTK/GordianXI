@@ -61,6 +61,18 @@ namespace Gordian.Engine.Tests.Macros
             Assert.Equal(1, dropped);
         }
 
+        /// <summary>A line whose text can't be kept stays a line, so the macro doesn't end there (#1593).</summary>
+        [Theory]
+        [InlineData(new byte[] { 0x82, 0xA0, 0x82, 0xA2, 0 })] // Shift-JIS only
+        [InlineData(new byte[] { 0xFD, 0x02, 0x01, 0x0D, 0x01, 0xFD, 0 })] // a Japanese phrase only
+        public void SetFile_ALineWithNothingKeptIsNotEmpty(byte[] line)
+        {
+            byte[] file = RetailMacroFiles.EncodeSet(new[] { new Macro("Hi", new[] { "/echo one", "", "/echo three" }) });
+            line.CopyTo(file, 24 + 4 + 61);
+            var lines = RetailMacroFiles.DecodeSet(file)![0].Lines;
+            Assert.Equal(new[] { "/echo one", " ", "/echo three", "", "", "" }, lines);
+        }
+
         [Fact]
         public void TitleAndSystemFiles_RoundTrip()
         {
