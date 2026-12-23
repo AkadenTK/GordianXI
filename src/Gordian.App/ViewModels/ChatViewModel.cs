@@ -735,7 +735,7 @@ namespace Gordian.App.ViewModels
                     case ChatCommandResultKind.CommandError:
                     {
                         // Retail echoes the refused line with its placeholders filled in, then its error (#1045, #1064).
-                        string echoed = SelectedSession.ActionService.ExpandChatTokens(rawText);
+                        string echoed = SelectedSession.ActionService.ExpandRefusedLine(rawText, cmd.Kind);
                         DispatchToUi(() =>
                         {
                             foreach (string line in PlayerActionResult.CommandErrorLines(cmd.Message, echoed))

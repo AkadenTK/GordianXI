@@ -226,6 +226,72 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal((SelfId, SelfIndex, CliActionId.CastMagic, 1u), LastAction());
         }
 
+        /// <summary>
+        /// #1548: a placeholder that stands for nobody is retail's command error, with a monster targeted too, and sends nothing
+        /// (retail on local LSB, 2026-12-22).
+        /// </summary>
+        [Theory]
+        [InlineData("<bt>")]
+        [InlineData("<lastst>")]
+        [InlineData("<pet>")]
+        [InlineData("<p1>")]
+        [InlineData("<a10>")]
+        [InlineData("<r>")]
+        [InlineData("<scan>")]
+        [InlineData("<ht>")]
+        [InlineData("<ft>")]
+        [InlineData("<foo>")]
+        public async Task EmptyPlaceholders_AreTheCommandError(string placeholder)
+        {
+            _service.SetTargetByName("Forest_Hare");
+            int before = SentCount;
+            foreach (string command in new[] { "/ma \"Cure\" ", "/ja \"Provoke\" ", "/ra " })
+            {
+                var refused = await _service.ExecuteCommandAsync(command + placeholder);
+                Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (refused.Kind, refused.Message));
+            }
+            Assert.Equal(before, SentCount);
+        }
+
+        /// <summary>#1548: <c>/ra</c> shoots whom its placeholder stands for, opens the cursor for <c>&lt;stnpc&gt;</c>, and refuses an unknown name.</summary>
+        [Fact]
+        public async Task RangedAttack_TakesPlaceholders()
+        {
+            _service.SetTargetByName("Tarudrake");
+            _combat.Engage(HareId, HareIndex);
+            Assert.True((await _service.ExecuteCommandAsync("/ra <bt>")).Success);
+            Assert.Equal((HareId, HareIndex, CliActionId.Shoot, 0u), LastAction());
+
+            int before = SentCount;
+            Assert.Equal(PlayerActionResultKind.CommandError, (await _service.ExecuteCommandAsync("/ra Nobodyxyz")).Kind);
+            await _service.ExecuteCommandAsync("/ra <stnpc>");
+            Assert.Equal(HareId, _service.SubTargeting!.Current.ServerId);
+            Assert.Equal(before, SentCount);
+            await _service.ConfirmSubTargetAsync();
+            Assert.Equal((HareId, HareIndex, CliActionId.Shoot, 0u), LastAction());
+        }
+
+        /// <summary>
+        /// #1226: the echo of a refused line keeps the target of a command that takes one, and fills in party slots and values;
+        /// any other command's placeholders are all filled in. Pauses stay (retail on local LSB, 2026-12-22).
+        /// </summary>
+        [Theory]
+        [InlineData("/ma \"Foox\" <me>", ChatCommandResultKind.CombatCast, "/ma \"Foox\" <me>")]
+        [InlineData("/ja \"Foox\" <t>", ChatCommandResultKind.CombatJobAbility, "/ja \"Foox\" <t>")]
+        [InlineData("/ws \"Foox\" <t>", ChatCommandResultKind.CombatWeaponskill, "/ws \"Foox\" <t>")]
+        [InlineData("/item \"Foox\" <t>", ChatCommandResultKind.ItemUse, "/item \"Foox\" <t>")]
+        [InlineData("/ma \"Foox\" <p0>", ChatCommandResultKind.CombatCast, "/ma \"Foox\" Gemini")]
+        [InlineData("/ma \"Foox\" <tp>", ChatCommandResultKind.CombatCast, "/ma \"Foox\" 0")]
+        [InlineData("/ma \"Foox\" <wait 1>", ChatCommandResultKind.CombatCast, "/ma \"Foox\" <wait 1>")]
+        [InlineData("/recast <t>", ChatCommandResultKind.Recast, "/recast Forest_Hare")]
+        [InlineData("/recast <me>", ChatCommandResultKind.Recast, "/recast Gemini")]
+        [InlineData("/recast <wait 1>", ChatCommandResultKind.Recast, "/recast <wait 1>")]
+        public void RefusedLineEcho_KeepsATargetedCommandsTarget(string line, ChatCommandResultKind command, string echo)
+        {
+            _service.SetTargetByName("Forest_Hare");
+            Assert.Equal(echo, _service.ExpandRefusedLine(line, command));
+        }
+
         [Fact]
         public async Task UnknownNamesAndTargets_SendNothing()
         {
@@ -238,7 +304,7 @@ namespace Gordian.Engine.Tests.Actions
             Assert.False(noTarget.Success);
             Assert.Equal(PlayerActionService.OnlyDuringBattleText, noTarget.Message);
             var nothingTargeted = await _service.ExecuteCommandAsync("/ma \"Cure\" <t>");
-            Assert.Equal("Nothing is targeted.", nothingTargeted.Message);
+            Assert.Equal((PlayerActionResultKind.CommandError, PlayerActionResult.CommandErrorText), (nothingTargeted.Kind, nothingTargeted.Message)); // #1548
 
             var notHere = await _service.ExecuteCommandAsync("/ma \"Cure\" Nobody");
             Assert.Equal(PlayerActionResultKind.CommandError, notHere.Kind); // retail: /ma "Cure" Nobodyxyz (#1064)

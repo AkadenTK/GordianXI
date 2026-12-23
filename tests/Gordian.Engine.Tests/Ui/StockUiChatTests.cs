@@ -682,7 +682,7 @@ namespace Gordian.Engine.Tests.Ui
         {
             var chat = new StockUiChat
             {
-                ExpandTokens = line => line.Replace("<r>", "Needle", StringComparison.Ordinal),
+                ExpandRefused = (line, _) => line.Replace("<r>", "Needle", StringComparison.Ordinal),
                 Execute = (line, _) => Task.FromResult(line.StartsWith("/t ")
                     ? PlayerActionResult.CommandError()
                     : PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.Unrecognized)),

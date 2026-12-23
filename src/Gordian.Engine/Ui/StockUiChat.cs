@@ -880,8 +880,8 @@ namespace Gordian.Engine.Ui
             }
             if (result.Kind == PlayerActionResultKind.CommandError)
             {
-                // Retail echoes the line it refused with its placeholders filled in ("/t <r>" as "/t Needle") (#1015, #1064).
-                foreach (string row in PlayerActionResult.CommandErrorLines(result.Preface, ExpandTokens is { } fill ? fill(raw) : raw))
+                // Retail echoes the line it refused, with "/t <r>" as "/t Needle" but the target of /ma as typed (#1015, #1064, #1226).
+                foreach (string row in PlayerActionResult.CommandErrorLines(result.Preface, ExpandRefused is { } fill ? fill(raw, result.CommandKind) : raw))
                 {
                     Log.Add(ChatLogChannel.System, row);
                 }
@@ -976,6 +976,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Fills chat text placeholders (<c>&lt;hp&gt;</c>, <c>&lt;t&gt;</c> ...) before a line is sent (#362); null leaves them.</summary>
         public Func<string, string>? ExpandTokens { get; set; }
+
+        /// <summary>Fills the placeholders of a refused line's echo, by the command it was (<see cref="Gordian.Engine.Actions.PlayerActionService.ExpandRefusedLine"/>); null leaves them.</summary>
+        public Func<string, ChatCommandResultKind, string>? ExpandRefused { get; set; }
 
         /// <summary>The character's macros, which <c>/importretail &lt;folder&gt; macros</c> replaces (#339).</summary>
         public Func<Gordian.Engine.Macros.MacroLibrary?> Macros { get; set; } = () => null;

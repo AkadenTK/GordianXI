@@ -225,20 +225,8 @@ namespace Gordian.Engine.Actions
             {
                 if (ChatCommandRouter.IsTargetToken(targetArg))
                 {
-                    string token = targetArg[1..^1].Trim().ToLowerInvariant();
-                    if (TypedSubTarget(token) is { } typed)
-                    {
-                        // The placeholder alone says what the target keys move through, whatever the action's bits (retail,
-                        // #811); the bits still pick where the cursor starts and the area guide.
-                        var bits = typed.Bits is { } narrowed
-                            ? (flags == ActionTargetFlags.None ? narrowed : flags & (narrowed | ActionTargetFlags.NoTrust))
-                            : (flags == ActionTargetFlags.None ? AnyKind : flags);
-                        return StartSubTarget(label, bits, entity => UseActionAsync(kind, actionId, entity), null, SubTargetMenus.Close,
-                            kind, actionId, default, 0, picks: typed.Picks, placeholder: token, typed: true);
-                    }
-                    var entity = ResolveTargetToken(token, out string? problem);
-                    if (entity == null) return PlayerActionResult.Warn(problem ?? $"{targetArg}: no such target.", resultKind);
-                    return await UseActionAsync(kind, actionId, entity).ConfigureAwait(false);
+                    return await RunOnPlaceholderAsync(targetArg, label, flags, kind, actionId, resultKind,
+                        entity => UseActionAsync(kind, actionId, entity)).ConfigureAwait(false);
                 }
                 if (_world.TryGetByName(targetArg, out var named) && named != null)
                 {
@@ -249,6 +237,33 @@ namespace Gordian.Engine.Actions
             }
             if (catalog == null) return await LegacyNoTargetAsync(kind, actionId).ConfigureAwait(false);
             GordianLog.Info(LogCategories.Action, $"Not sending {Describe(kind)} {label}: no target given (retail's command error).");
+            return PlayerActionResult.CommandError(resultKind);
+        }
+
+        /// <summary>
+        /// Runs a typed action, ranged attack or item on the entity its placeholder (brackets and all) stands for, or opens the
+        /// sub-target cursor for <c>&lt;st&gt;</c> and its kin. One that stands for nobody is retail's command error, whatever
+        /// is targeted, and sends nothing: <c>&lt;t&gt;</c> with nothing targeted, <c>&lt;bt&gt;</c> out of a fight,
+        /// <c>&lt;lastst&gt;</c>, <c>&lt;pet&gt;</c>, <c>&lt;p1&gt;</c>, <c>&lt;a10&gt;</c>, <c>&lt;r&gt;</c>, <c>&lt;ht&gt;</c>,
+        /// <c>&lt;scan&gt;</c>, <c>&lt;ft&gt;</c>, <c>&lt;focust&gt;</c> and an unknown <c>&lt;foo&gt;</c> alike (retail on local
+        /// LSB, 2026-12-22, #1548). The log keeps the reason.
+        /// </summary>
+        private async Task<PlayerActionResult> RunOnPlaceholderAsync(string placeholder, string label, ActionTargetFlags flags, ActionKind kind, ushort id,
+            ChatCommandResultKind resultKind, Func<WorldEntity, Task<PlayerActionResult>> run, ContainerId container = default, byte slot = 0)
+        {
+            string token = placeholder[1..^1].Trim().ToLowerInvariant();
+            if (TypedSubTarget(token) is { } typed)
+            {
+                // The placeholder alone says what the target keys move through, whatever the action's bits (retail,
+                // #811); the bits still pick where the cursor starts and the area guide.
+                var bits = typed.Bits is { } narrowed
+                    ? (flags == ActionTargetFlags.None ? narrowed : flags & (narrowed | ActionTargetFlags.NoTrust))
+                    : (flags == ActionTargetFlags.None ? AnyKind : flags);
+                return StartSubTarget(label, bits, run, null, SubTargetMenus.Close, kind, id, container, slot,
+                    picks: typed.Picks, placeholder: token, typed: true);
+            }
+            if (ResolveTargetToken(token, out string? problem) is { } entity) return await run(entity).ConfigureAwait(false);
+            GordianLog.Info(LogCategories.Action, $"Not sending {label}: {placeholder} stands for nobody ({problem}) (retail's command error).");
             return PlayerActionResult.CommandError(resultKind);
         }
 
@@ -671,7 +686,7 @@ namespace Gordian.Engine.Actions
             // targeted, nothing when it starts on the target you hold; #1073). One a menu Confirm opened adds nothing to that
             // Confirm's se2, whatever it starts on (retail, same day).
             if (typed && start.ServerId != CurrentTarget?.ServerId) Menus.RaiseSoundCue(StockUiSoundCue.TargetSwitch);
-            return PlayerActionResult.Info($"{name}: select a target.");
+            return PlayerActionResult.Ok(string.Empty); // retail prints nothing as the cursor opens (local LSB, 2026-12-22, #1548)
         }
 
         /// <summary>
