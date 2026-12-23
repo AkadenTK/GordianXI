@@ -490,10 +490,10 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Layout on a menu, then a Mog Safe: the item list ("Mog Safe 21/80") of the safe's furnishings not placed yet (video at
-        /// 0:31). The pick goes in hand where retail starts it (<see cref="MogHouseLayoutState.HoldNew"/>). The list stands alone:
-        /// the Mog Safe / Mog Safe 2 picker and the menu under it close as it opens, so Cancel goes back to the grid (retail on local
-        /// LSB, 2026-12-12, #1150).
+        /// Layout on a menu, then a Mog Safe: the item list ("Mog Safe 21/80") of the safe's furnishings (video at 0:31),
+        /// those placed on the other floor left out. The pick goes in hand where retail starts it
+        /// (<see cref="MogHouseLayoutState.HoldNew"/>). The list stands alone: the Mog Safe / Mog Safe 2 picker and the menu under it
+        /// close as it opens, so Cancel goes back to the grid (retail on local LSB, 2026-12-12, #1150).
         /// </summary>
         private void OpenSafeList(StockUiOpenMenu from, ContainerId safe, string title)
         {
@@ -638,22 +638,18 @@ namespace Gordian.Engine.Ui
         {
             var rows = new List<StockUiItemRow>();
             if (Inventory is not { } inventory) return rows;
-            var worn = MannequinGearOf(mannequin);
+            var worn = WornBy(mannequin);
             var others = new HashSet<byte>();
             foreach (var piece in MogHouseLayout.Pieces)
             {
                 if (!MogHouseFurniture.IsMannequin(piece.ItemId) || (piece.Container == mannequin.Container && piece.Slot == mannequin.Slot)) continue;
-                var gear = MannequinGearOf(piece);
-                for (int i = 0; i < StockUiMogHouse.MannequinSlots.Count; i++)
-                {
-                    if (gear[i] != 0) others.Add(gear[i]);
-                }
+                others.UnionWith(WornBy(piece));
             }
             foreach (var item in inventory.SnapshotItems(ContainerId.Storage))
             {
                 if (item.ItemId == 0 || ItemLookup?.Invoke(item.ItemId) is not { } record || !StockUiItems.IsEquipment(record) || record.EquipSlotsMask == 0) continue;
                 if (slot is { } fit ? !StockUiItems.FitsSlot(record, fit) : !StockUiMogHouse.MannequinSlots.Any(m => StockUiItems.FitsSlot(record, (EquipSlotId)m.EquipBit))) continue;
-                bool here = Wears(worn, item.Slot);
+                bool here = worn.Contains(item.Slot);
                 rows.Add(new StockUiItemRow(item.ItemId, record.Name, item.Count, ContainerId.Storage, item.Slot, Math.Max(1, (int)record.StackSize),
                     Equipped: here, Greyed: !here && others.Contains(item.Slot)));
             }
@@ -662,13 +658,16 @@ namespace Gordian.Engine.Ui
             return rows;
         }
 
-        private static bool Wears(MannequinGear gear, byte storageSlot)
+        /// <summary>The Storage slots of what a mannequin wears.</summary>
+        private HashSet<byte> WornBy(FurniturePlacement mannequin)
         {
+            var gear = MannequinGearOf(mannequin);
+            var worn = new HashSet<byte>();
             for (int i = 0; i < StockUiMogHouse.MannequinSlots.Count; i++)
             {
-                if (gear[i] == storageSlot) return storageSlot != 0;
+                if (gear[i] != 0) worn.Add(gear[i]);
             }
-            return false;
+            return worn;
         }
 
         /// <summary>
@@ -683,8 +682,7 @@ namespace Gordian.Engine.Ui
             {
                 if (StockUiCheck.TryGetSlot(button, out var slot) && StockUiMogHouse.MannequinIndex(slot) < 0) greyed.Add(button);
             }
-            var gear = MannequinGearOf(mannequin);
-            if (!Enumerable.Range(0, StockUiMogHouse.MannequinSlots.Count).Any(i => gear[i] != 0)) greyed.Add(StockUiMogHouse.UnequipAllButton);
+            if (WornBy(mannequin).Count == 0) greyed.Add(StockUiMogHouse.UnequipAllButton);
             window.SetGreyed(greyed);
         }
 

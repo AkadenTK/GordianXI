@@ -990,10 +990,10 @@ namespace Gordian.Engine.Ui
                         denominator = total;
                         break;
                     case StockUiItemListKind.Picker when window.Picker?.Count is { } counted:
-                        (numerator, denominator) = StockUiItems.Fill(Inventory, counted);
                         // A Mog Safe's for Layout counts what it lists: "4/80" with a fifth piece placed on the other floor (retail on
                         // local LSB, 2026-12-23, #1619).
-                        if (window.Picker.IsMogHouse) numerator = window.ItemRows.Count;
+                        numerator = window.ItemRows.Count;
+                        denominator = StockUiItems.Fill(Inventory, counted).Total;
                         break;
                     case StockUiItemListKind.Usable:
                     {
