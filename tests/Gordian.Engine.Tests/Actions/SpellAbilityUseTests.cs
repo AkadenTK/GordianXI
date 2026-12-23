@@ -132,7 +132,7 @@ namespace Gordian.Engine.Tests.Actions
 
         /// <summary>
         /// #1177: <c>/check &lt;me&gt;</c> checks yourself, not the target; a placeholder that stands for nobody (no party
-        /// member in slot 1, nothing being fought) checks the current target, as retail does (local LSB, 2026-12-13).
+        /// member in slot 1, nothing claimed) checks the current target, as retail does (local LSB, 2026-12-13).
         /// </summary>
         [Theory]
         [InlineData("/check <me>", SelfId, SelfIndex)]
