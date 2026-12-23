@@ -1,6 +1,7 @@
 // tests/Gordian.App.Tests/Graphics/EffectDrawOrderTests.cs
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Numerics;
 using Gordian.App.Graphics;
 using Gordian.Core.Resources.Graphics;
@@ -244,5 +245,18 @@ namespace Gordian.App.Tests.Graphics
         public void FlatParticles_KeepTheDecalBias(ParticleBillBoardType billboard) =>
             // Ripples, wave crests and ramp planes can lie on the surface beneath them.
             Assert.True(ZoneTerrainRenderer.TakesDecalBias(Particles(billboard)));
+
+        /// <summary>#1575: a glow's rays are cast again once its own eye or source has moved, or the cast is old (a door may have opened).</summary>
+        [Theory]
+        [InlineData(0f, 0f, 0.1, false)]
+        [InlineData(0.2f, 0f, 0.1, true)]
+        [InlineData(0f, 0.2f, 0.1, true)]
+        [InlineData(0f, 0f, 0.5, true)]
+        public void NeedsGlowCast_WhenTheEyeOrLightMovedOrTheCastIsOld(float eyeMoved, float lightMoved, double seconds, bool expected)
+        {
+            var light = new Vector3(10f, 0f, 0f);
+            var last = new ZoneTerrainRenderer.GlowSight(1f, Vector3.Zero, light, 0);
+            Assert.Equal(expected, ZoneTerrainRenderer.NeedsGlowCast(last, new Vector3(eyeMoved, 0f, 0f), light + new Vector3(0f, lightMoved, 0f), (long)(seconds * Stopwatch.Frequency)));
+        }
     }
 }

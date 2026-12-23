@@ -3116,7 +3116,11 @@ namespace Gordian.App.Graphics
                 {
                     textureFactor.W = 1.0f;
                 }
-                if (textureFactor.W > 0.001f && layer.GlowSourceSize is { } sourceSize) textureFactor.W *= GlowVisibility(layer, center, sourceSize);
+                if (textureFactor.W > 0.001f && layer.GlowSourceSize is { } sourceSize)
+                {
+                    bool withScenery = !skyMesh.FollowCamera && !layer.OnVessel;
+                    textureFactor.W *= GlowVisibility(layer, withScenery ? Vector3.Transform(center, _sceneryTransform) : center, sourceSize);
+                }
                 if (textureFactor.W <= 0.001f) return false;
             }
 
@@ -4355,6 +4359,17 @@ namespace Gordian.App.Graphics
             }
         }
 
+        /// <summary>How far a moving platform's parts are drawn from where they are authored, at its live height.</summary>
+        private Vector3 PlatformShift(string platformId)
+        {
+            foreach (var platform in _platformHeights)
+            {
+                // Internal +Y is down; display space is (-X, -Y, Z).
+                if (platform.Platform.Id == platformId) return new Vector3(0.0f, -platform.Offset, 0.0f);
+            }
+            return Vector3.Zero;
+        }
+
         /// <summary>
         /// Draws the moving platforms' parts offset by each platform's live height (a per-draw world translation in the
         /// scene uniform of the part's environment, restored afterwards).
@@ -4364,14 +4379,7 @@ namespace Gordian.App.Graphics
             if (_platformSubmeshes.Count == 0) return;
             foreach (var submesh in _platformSubmeshes)
             {
-                float offset = 0.0f;
-                foreach (var platform in _platformHeights)
-                {
-                    if (platform.Platform.Id == submesh.PlatformId) { offset = platform.Offset; break; }
-                }
-
-                // Internal +Y is down; display space is (-X, -Y, Z).
-                var shift = new Vector3(0.0f, -offset, 0.0f);
+                var shift = PlatformShift(submesh.PlatformId);
                 if (!PassesZoneVisibility(submesh)) continue;
                 if (!frustum.IntersectsBox(submesh.MinBounds + shift, submesh.MaxBounds + shift))
                 {
@@ -4394,6 +4402,16 @@ namespace Gordian.App.Graphics
             }
         }
 
+        /// <summary>A door leaf's transform at its door's live pose, in display space.</summary>
+        private Matrix4x4 DoorLeafWorld(string doorId, int part, in ZonePlacement placement, double now)
+        {
+            var pose = _doorAnimator?.GetPose(doorId, part, now) ?? DoorLeafPose.Shut;
+            // The leaf moves in internal space; its vertices are in display space (-X, -Y, Z), a flip that is its own inverse.
+            return pose == DoorLeafPose.Shut
+                ? Matrix4x4.Identity
+                : DisplayFlip * DoorAnimator.LeafTransform(placement, pose) * DisplayFlip;
+        }
+
         /// <summary>
         /// Draws the door leaves at their door's live pose (<see cref="DoorAnimator"/>, driven by the door entities'
         /// status): a per-draw world transform in the scene uniform of the leaf's environment, restored afterwards.
@@ -4406,11 +4424,7 @@ namespace Gordian.App.Graphics
 
             foreach (var submesh in _doorSubmeshes)
             {
-                var pose = _doorAnimator?.GetPose(submesh.DoorId, submesh.DoorPart, now) ?? DoorLeafPose.Shut;
-                // The leaf moves in internal space; its vertices are in display space (-X, -Y, Z), a flip that is its own inverse.
-                var world = pose == DoorLeafPose.Shut
-                    ? Matrix4x4.Identity
-                    : DisplayFlip * DoorAnimator.LeafTransform(submesh.DoorPlacement, pose) * DisplayFlip;
+                var world = DoorLeafWorld(submesh.DoorId, submesh.DoorPart, submesh.DoorPlacement, now);
                 // A vessel's doors stay in the passengers' frame (#403 round 2); the scenery's move with it.
                 bool vesselDoor = LoadedZone?.Vessel?.DoorLeaves.ContainsKey(submesh.DoorId) == true;
                 if (!PassesZoneVisibility(submesh, sceneryFrame: !vesselDoor)) continue;

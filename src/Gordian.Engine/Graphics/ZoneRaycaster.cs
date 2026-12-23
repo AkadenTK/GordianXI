@@ -1,10 +1,18 @@
 // src/Gordian.Engine/Graphics/ZoneRaycaster.cs
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Gordian.Core.Resources.Models;
 
 namespace Gordian.Engine.Graphics
 {
+    /// <summary>
+    /// Meshes a ray is tested against (<see cref="ZoneRaycaster.VisibleShare"/>), drawn with <paramref name="World"/>, a turn
+    /// and a move; <paramref name="IsDrawn"/> leaves out the groups not drawn now. Called off the render thread.
+    /// <paramref name="SolidCutouts"/> is for doors, which all draw as cutouts though nearly all are solid.
+    /// </summary>
+    public readonly record struct RayMeshSet(IReadOnlyList<MeshGroup> Groups, Matrix4x4 World, Func<MeshGroup, bool>? IsDrawn = null, bool SolidCutouts = false);
+
     /// <summary>
     /// Ray queries against a zone's opaque world geometry (display space), e.g. whether terrain hides the sun.
     /// </summary>
@@ -60,27 +68,47 @@ namespace Gordian.Engine.Graphics
 
         /// <summary>
         /// The share (0 to 1) of a light of <paramref name="size"/> yalms at <paramref name="source"/> that is seen from
-        /// <paramref name="eye"/>: a ray to its centre and one to each side along <paramref name="right"/> and
-        /// <paramref name="up"/> (#1575). The backs of single-sided meshes, which are not drawn, hide nothing. Milliseconds
-        /// in a big zone, so not for the render thread.
+        /// <paramref name="eye"/> past <paramref name="meshes"/>: a ray to its centre and one to each side along
+        /// <paramref name="right"/> and <paramref name="up"/> (#1575). Only meshes of the opaque pass hide it: water, blended
+        /// and cutout ones (foliage, grates) let it through, and so do the backs of single-sided ones, which are not drawn.
+        /// Up to milliseconds in a big zone, so not for the render thread.
         /// </summary>
-        public static float VisibleShare(ZoneGeometry zone, Vector3 eye, Vector3 source, Vector3 right, Vector3 up, float size)
+        public static float VisibleShare(IReadOnlyList<RayMeshSet> meshes, Vector3 eye, Vector3 source, Vector3 right, Vector3 up, float size)
         {
             Vector3 toSource = source - eye;
             float reach = toSource.Length() - LightHousing;
             if (reach <= 0.0f) return 1.0f;
-            Vector3 along = Vector3.Normalize(toSource);
-            var inverse = new Vector3(1.0f / along.X, 1.0f / along.Y, 1.0f / along.Z);
 
             Span<Vector3> rays = [toSource, toSource + right * size, toSource - right * size, toSource + up * size, toSource - up * size];
             for (int i = 0; i < rays.Length; i++) rays[i] = Vector3.Normalize(rays[i]);
+            Span<Vector3> local = stackalloc Vector3[rays.Length];
             int open = rays.Length;
+            for (int m = 0; m < meshes.Count && open > 0; m++)
+            {
+                var set = meshes[m];
+                if (!Matrix4x4.Invert(set.World, out var toLocal)) continue;
+                Vector3 origin = Vector3.Transform(eye, toLocal);
+                for (int i = 0; i < open; i++) local[i] = Vector3.TransformNormal(rays[i], toLocal);
+                int left = CloseRays(set, local, open, origin, Vector3.TransformNormal(Vector3.Normalize(toSource), toLocal), size, reach);
+                if (left == open) continue;
+                open = left;
+                for (int i = 0; i < open; i++) rays[i] = Vector3.TransformNormal(local[i], set.World);
+            }
+            return open / 5.0f;
+        }
+
+        /// <summary>Closes the rays one mesh set stops, in the set's own frame.</summary>
+        private static int CloseRays(RayMeshSet set, Span<Vector3> rays, int open, Vector3 eye, Vector3 along, float size, float reach)
+        {
+            var inverse = new Vector3(1.0f / along.X, 1.0f / along.Y, 1.0f / along.Z);
             var margin = new Vector3(size);
-            var groups = zone.MeshGroups;
+            var groups = set.Groups;
             for (int g = 0; g < groups.Count && open > 0; g++)
             {
                 var group = groups[g];
-                if (group.IsWater || group.IsBlend || !RayHitsBox(eye, inverse, group.MinBounds - margin, group.MaxBounds + margin, reach)) continue;
+                if (group.IsWater || group.IsBlend || (group.IsAlphaTested && !set.SolidCutouts)) continue;
+                if (!RayHitsBox(eye, inverse, group.MinBounds - margin, group.MaxBounds + margin, reach)) continue;
+                if (set.IsDrawn != null && !set.IsDrawn(group)) continue;
 
                 var vertices = group.Vertices;
                 var indices = group.Indices;
@@ -99,7 +127,7 @@ namespace Gordian.Engine.Graphics
                     }
                 }
             }
-            return open / (float)rays.Length;
+            return open;
         }
 
         /// <summary>

@@ -68,7 +68,7 @@ namespace Gordian.Engine.Tests.Graphics
         {
             var zone = new ZoneGeometry();
             zone.MeshGroups.Add(Wall(5f));
-            float share = ZoneRaycaster.VisibleShare(zone, Vector3.Zero, new Vector3(x, 0f, z), Vector3.UnitZ, Vector3.UnitY, size);
+            float share = ZoneRaycaster.VisibleShare([new(zone.MeshGroups, Matrix4x4.Identity)], Vector3.Zero, new Vector3(x, 0f, z), Vector3.UnitZ, Vector3.UnitY, size);
             Assert.Equal(expected, share, 3);
         }
 
@@ -83,7 +83,23 @@ namespace Gordian.Engine.Tests.Graphics
             var wall = Wall(5f);
             wall.NoCull = noCull;
             zone.MeshGroups.Add(wall);
-            Assert.Equal(expected, ZoneRaycaster.VisibleShare(zone, new Vector3(eyeX, 0f, 0f), new Vector3(sourceX, 0f, 0f), Vector3.UnitZ, Vector3.UnitY, 0.2f));
+            Assert.Equal(expected, ZoneRaycaster.VisibleShare([new(zone.MeshGroups, Matrix4x4.Identity)], new Vector3(eyeX, 0f, 0f), new Vector3(sourceX, 0f, 0f), Vector3.UnitZ, Vector3.UnitY, 0.2f));
+        }
+
+        /// <summary>#1575: a set hides a light where it is drawn (an open door does not), and cutouts and undrawn groups don't.</summary>
+        [Fact]
+        public void VisibleShare_TestsWhatIsDrawnWhereItIsDrawn()
+        {
+            var wall = Wall(5f);
+            float Share(RayMeshSet set) => ZoneRaycaster.VisibleShare([set], Vector3.Zero, new Vector3(10f, 0f, 0f), Vector3.UnitZ, Vector3.UnitY, 0.2f);
+
+            Assert.Equal(0f, Share(new([wall], Matrix4x4.Identity)));
+            Assert.Equal(1f, Share(new([wall], Matrix4x4.CreateTranslation(0f, 0f, 500f))));
+            Assert.Equal(1f, Share(new([wall], Matrix4x4.CreateRotationY(MathF.PI / 2))));
+            Assert.Equal(1f, Share(new([wall], Matrix4x4.Identity, _ => false)));
+            wall.IsFoliage = true;
+            Assert.Equal(1f, Share(new([wall], Matrix4x4.Identity)));
+            Assert.Equal(0f, Share(new([wall], Matrix4x4.Identity, SolidCutouts: true))); // a door
         }
 
         [Fact]

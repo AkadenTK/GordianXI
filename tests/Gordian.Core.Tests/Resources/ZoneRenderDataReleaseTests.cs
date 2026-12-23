@@ -77,6 +77,7 @@ namespace Gordian.Core.Tests.Resources
             Assert.True(sea.IsRenderDataReleased);
             Assert.Null(sea.RayPositions);      // water never occludes or floors
             Assert.True(platform.IsRenderDataReleased);
+            Assert.All(new[] { platform, door, hull }, group => Assert.NotNull(group.RayPositions)); // they hide lights (#1575)
             Assert.True(door.IsRenderDataReleased);
             Assert.True(hull.IsRenderDataReleased);    // #585: a ship model at a dock reads its own copy of the ship zone
             Assert.Equal(8, zone.TotalVertices);
