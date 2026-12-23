@@ -47,24 +47,39 @@ namespace Gordian.Engine.Tests.Audio
         }
 
         [Fact]
-        public void Retail_OtherLifts()
+        public void Retail_Davoi_ASoundCommandIsHeardAtTheLift()
         {
             RetailData.SkipIfMissing();
 
-            // Davoi has sound commands only: heard at the lift.
             LiftSound davoi = Assert.Single(ReadZone(149)[("@450", "mv10")]);
             Assert.Equal(8055, davoi.SoundId);
             var lift = new Vector3(24.3f, -8.7f, -146.2f);
             Assert.Equal(lift, davoi.PositionAt(2.0, lift));
+        }
 
-            // Palborough Mines names 8016 as a generator and as a command: one copy. Its machinery (8018) stays below.
+        [Fact]
+        public void Retail_PalboroughMines_OneCopyOfEachSound_AndTheMachineryStaysBelow()
+        {
+            RetailData.SkipIfMissing();
+
+            // 8016 / 8017 are each named by a generator and by a command; 8018 is the machinery.
             var palborough = ReadZone(143);
             Assert.Equal(new[] { 8016, 8018 }, palborough[("@3z0", "mv01")].Select(s => s.SoundId).Order());
             Assert.Equal(new[] { 8017, 8018 }, palborough[("@3z0", "mv10")].Select(s => s.SoundId).Order());
             Assert.Equal(Vector3.Zero, palborough[("@3z0", "mv01")].Single(s => s.SoundId == 8018).Velocity);
+        }
 
-            // Fort Ghelsba's and Pso'Xja's routines kill the sound as the car stops.
+        [Fact]
+        public void Retail_FortGhelsba_TheSoundIsKilledAsTheCarStops()
+        {
+            RetailData.SkipIfMissing();
             Assert.Equal(400 / 60.0, ReadZone(141)[("@3x0", "mv01")].Single().StopSeconds!.Value, 3);
+        }
+
+        [Fact]
+        public void Retail_PsoXja_EveryLiftHasAKilledSound()
+        {
+            RetailData.SkipIfMissing();
             var psoxja = ReadZone(9);
             Assert.Equal(22, psoxja.Count);
             Assert.All(psoxja.Values, sounds => Assert.True(sounds.Single().LifeFrames > 0));

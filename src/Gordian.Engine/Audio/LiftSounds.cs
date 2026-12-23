@@ -108,7 +108,8 @@ namespace Gordian.Engine.Audio
         /// <summary>A lift that set off: its car's id, the routine it plays and its entity.</summary>
         public readonly record struct Leg(string LiftId, string Routine, WorldEntity Elevator);
 
-        /// <summary>A leg that arrived longer ago than this is not played: its sound would run behind the car (a guess).</summary>
+        /// <summary>A leg that arrived longer ago than this is not played: its sound would run behind the car.
+        /// PROVISIONAL: one second, not measured.</summary>
         public const double LateSeconds = 1.0;
 
         private readonly Dictionary<uint, uint> _legStarts = new();
