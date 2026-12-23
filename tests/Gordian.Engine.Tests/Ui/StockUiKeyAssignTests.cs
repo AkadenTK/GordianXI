@@ -55,7 +55,9 @@ namespace Gordian.Engine.Tests.Ui
         {
             foreach (var key in Enum.GetValues<GordianKey>()) if (input.IsKeyHeld(key) && !held.Contains(key)) input.SetKeyUp(key);
             foreach (var key in held) input.SetKeyDown(key);
+            input.MenuContext = menus.IsOpen;
             input.SuppressKeyboardActions = menus.IsCapturingKeyboard;
+            input.SuppressCharacterKeys = menus.TakesCharacterKeys;
             input.Update(profile, Tick);
             menus.ProcessInput(input, Tick);
         }
@@ -113,15 +115,98 @@ namespace Gordian.Engine.Tests.Ui
             var (menus, _) = Controller();
             var list = OpenMovement(menus);
 
-            Assert.Equal(KeyboardAssignments.Movement.Count, list.Rows.Count);
+            Assert.Equal(KeyboardAssignments.MovementOf(KeyboardMode.Full).Count, list.Rows.Count);
             Assert.Equal("Move Up", list.Rows[0].Text);
             Assert.Equal("W", list.Rows[0].Value);
             int camera = KeyboardAssignments.Movement.ToList().FindIndex(f => f.TextIndex == 93);
-            Assert.Equal("I, Up", list.Rows[camera].Value);
+            Assert.Equal("I", list.Rows[camera].Value);
             // A two-context row shows only the keys that drive both: the arrow moves the menu cursor and the camera.
             int both = KeyboardAssignments.Movement.ToList().FindIndex(f => f.TextIndex == 101);
             Assert.Equal("Up", list.Rows[both].Value);
             Assert.True(list.CanScroll);
+        }
+
+        /// <summary>
+        /// Retail's Movement window (local LSB, 2026-12-22, #1543): the same keys at every compact size, I / K / J / L on the
+        /// combined rows and nothing on the camera's own, and no turn rows without Q and E.
+        /// </summary>
+        [Theory]
+        [InlineData(KeyboardMode.Compact1)]
+        [InlineData(KeyboardMode.Compact2)]
+        public void Movement_ShowsRetailsCompactKeys(KeyboardMode mode)
+        {
+            var (menus, hub) = Controller();
+            hub.SetProfile(InputProfile.CreateDefault());
+            hub.Profile.KeyboardLayout!.Mode = mode;
+            var rows = OpenMovement(menus).Rows.ToDictionary(r => r.Text, r => r.Value);
+            var expected = new Dictionary<string, string>
+            {
+                ["Move Up"] = "W", ["Move Down"] = "S", ["Move Left"] = "A", ["Move Right"] = "D",
+                ["Menu Cursor & Camera Up"] = "I", ["Menu Cursor & Camera Down"] = "K", ["Menu Cursor & Camera Left"] = "J", ["Menu Cursor & Camera Right"] = "L",
+                ["Menu/Target Cursor Up"] = "", ["Menu/Target Cursor Down"] = "",
+                ["Move Camera Up"] = "", ["Move Camera Down"] = "", ["Move Camera Left"] = "", ["Move Camera Right"] = "",
+                ["Zoom In"] = ".", ["Zoom Out"] = ",", ["Confirm"] = "Y", ["Cancel"] = "N", ["Heal"] = "H", ["Open Main Menu"] = "-",
+                ["Select Window"] = "F", ["Change View"] = "V", ["Autorun"] = "R", ["Toggle Walk/Run"] = "Z", ["Hide/Show Window"] = "]", ["Take Screenshot"] = "[",
+            };
+            if (mode == KeyboardMode.Compact2) (expected["Turn Left"], expected["Turn Right"]) = ("Q", "E");
+            Assert.All(expected, row => Assert.Equal((row.Key, row.Value), (row.Key, rows[row.Key])));
+            Assert.Equal(mode == KeyboardMode.Compact2 ? 30 : 28, rows.Count);
+            Assert.Equal(mode == KeyboardMode.Compact2, rows.ContainsKey("Turn Left"));
+        }
+
+        /// <summary>Retail (local LSB, 2026-12-22, #1543): a character key goes straight to the pointed row, even one the menus use.</summary>
+        [Fact]
+        public void CharacterKey_IsThePointedRowsNewKey_WithoutConfirm()
+        {
+            var (menus, hub) = Controller();
+            hub.SetProfile(InputProfile.CreateDefault());
+            hub.Profile.KeyboardLayout!.Mode = KeyboardMode.Compact2;
+            var list = OpenMovement(menus);
+            Assert.True(menus.TakesCharacterKeys);
+            var input = new InputState();
+            Keys(input, Profile(), menus, GordianKey.K);
+            Assert.Equal(("K", "Move Up"), (list.Rows[0].Value, list.Rows[0].Text));
+            Assert.Equal(1, list.SelectedButtonId);
+            Assert.True(menus.IsCapturingKeyboard); // quiet until K is let go
+            Keys(input, Profile(), menus);
+            Assert.False(menus.IsCapturingKeyboard);
+            // Other keys keep their work: F5 is no character, and the arrow moves the pointer.
+            Keys(input, Profile(), menus, GordianKey.F5);
+            Assert.Equal("K", list.Rows[0].Value);
+            Keys(input, Profile(), menus);
+            Keys(input, Profile(), menus, GordianKey.Down);
+            Assert.Equal(2, list.SelectedButtonId);
+
+            InputProfile Profile() => KeyboardLayout.Resolve(hub.Profile, KeyboardMode.Compact2);
+        }
+
+        /// <summary>The wait has no time limit (#1544): the row still takes a key a minute later.</summary>
+        [Fact]
+        public void WaitingRow_NeverGivesUpByItself()
+        {
+            var (menus, hub) = Controller();
+            var input = new InputState();
+            var list = OpenMovement(menus);
+            Keys(input, hub.Profile, menus, GordianKey.Enter);
+            Keys(input, hub.Profile, menus);
+            input.Update(hub.Profile, TimeSpan.FromMinutes(1));
+            menus.ProcessInput(input, TimeSpan.FromMinutes(1));
+            Assert.True(menus.IsCapturingKeyboard);
+            Assert.Equal(StockUiMenuController.KeyCapturePrompt, list.Rows[0].Text);
+            Keys(input, hub.Profile, menus, GordianKey.U);
+            Assert.Equal(("U", "Move Up"), (list.Rows[0].Value, list.Rows[0].Text));
+        }
+
+        /// <summary>The Compact 1 diagram's caps carry that size's keys, reassigned ones too, whatever size is selected (#1543).</summary>
+        [Fact]
+        public void KeyDiagram_ShowsCompactOnesKeys_AtAnySize()
+        {
+            var (menus, hub) = Controller();
+            hub.SetProfile(InputProfile.CreateDefault());
+            hub.Edit(p => KeyboardAssignments.Assign(p, Move("Heal"), new InputChord(GordianKey.B)));
+            Assert.True(menus.Open(StockUiConfigPages.Misc2Page));
+            var caps = menus.Top!.KeyDiagram!;
+            Assert.Equal("WASDZRFVYBN-[]IJKL,.", string.Concat(Enumerable.Range(1, 20).Select(i => caps[i])));
         }
 
         [Fact]
@@ -149,6 +234,36 @@ namespace Gordian.Engine.Tests.Ui
             var profile = KeyboardLayout.Resolve(InputProfile.CreateDefault(), mode);
             Assert.Equal(new[] { "A", "I", "M", "J", "W", "B", "Y", "N", "-", "F", "]", "[", "Z", ".", ",", "", "", "E", "V", "H", "C",
                 "S", "P", "T", "L", "R", "U", "X", "Q" }, KeyboardAssignments.Commands.Take(29).Select(f => KeyboardAssignments.Describe(profile, f)));
+        }
+
+        /// <summary>
+        /// A compact size's fixed keys (keypad, arrows, Page Up / Down) stay on their function when its row takes another key
+        /// (retail on local LSB, 2026-12-22, #1543), and no row takes them.
+        /// </summary>
+        [Theory]
+        [InlineData("Zoom In", GordianKey.PageUp, InputAction.CameraZoomIn)]
+        [InlineData("Select Window", GordianKey.NumPadAdd, InputAction.CycleLogWindow)]
+        [InlineData("Move Up", GordianKey.NumPad8, InputAction.MoveForward)]
+        public void FixedKeys_StayBesideTheAssignedKey(string label, GordianKey fixedKey, InputAction action)
+        {
+            var shared = InputProfile.CreateDefault();
+            shared.KeyboardLayout!.Mode = KeyboardMode.Compact1;
+            KeyboardAssignments.Assign(shared, Move(label), new InputChord(GordianKey.G));
+            var profile = KeyboardLayout.Resolve(shared, KeyboardMode.Compact1);
+            profile.KeyboardLayout!.Mode = KeyboardMode.Compact1;
+            Assert.Equal(new[] { "G" }, KeyboardAssignments.KeyNamesOf(profile, Move(label)));
+            Assert.Contains(new InputChord(fixedKey), profile.GetChords(action));
+            Assert.False(KeyboardAssignments.IsAssignable(Move("Autorun"), fixedKey, KeyboardMode.Compact1));
+            Assert.True(KeyboardAssignments.IsAssignable(Move("Autorun"), fixedKey, KeyboardMode.Full));
+        }
+
+        /// <summary>The Config list under a page, and a page under its question, keep no pointer (retail on local LSB, 2026-12-22, #1544).</summary>
+        [Fact]
+        public void ConfigPage_HidesItsPointerUnderTheQuestion()
+        {
+            var (menus, _) = Controller();
+            Assert.True(menus.Open(StockUiConfigPages.Misc2Page));
+            Assert.True(menus.Top!.HidesPointerUnderChild);
         }
 
         private static KeyboardFunction Command(string label) => KeyboardAssignments.Commands.Single(f => f.Label == label);
@@ -215,7 +330,7 @@ namespace Gordian.Engine.Tests.Ui
             Keys(input, hub.Profile, menus, GordianKey.Enter);
             Keys(input, hub.Profile, menus);
             Keys(input, hub.Profile, menus, GordianKey.D1);
-            Assert.Equal(StockUiMenuController.KeyCapturePrompt, menus.Top!.Rows[0].Value);
+            Assert.Equal(StockUiMenuController.KeyCapturePrompt, menus.Top!.Rows[0].Text);
             Keys(input, hub.Profile, menus);
             Keys(input, hub.Profile, menus, GordianKey.G);
             Assert.Equal("G", menus.Top.Rows[0].Value);
@@ -230,8 +345,9 @@ namespace Gordian.Engine.Tests.Ui
                 "Heal", "Hide/Show Window", "Take Screenshot" }, shared);
             Assert.All(KeyboardAssignments.Movement.Where(f => shared.Contains(f.Label)), f => Assert.Equal(KeyboardKeyUse.Plain, f.Use));
             Assert.Equal(new[] { "Move Up", "Move Down", "Move Left", "Move Right", "Menu Cursor & Camera Up", "Menu Cursor & Camera Down",
+                "Menu Cursor & Camera Left", "Menu Cursor & Camera Right",
                 "Move Camera Up", "Move Camera Down", "Move Camera Left", "Move Camera Right", "Zoom In", "Zoom Out" },
-                KeyboardAssignments.Movement.Take(12).Select(f => f.Label));
+                KeyboardAssignments.Movement.Take(14).Select(f => f.Label));
             Assert.Equal(new[] { "Hide/Show Window", "Take Screenshot", "Turn Right", "Turn Left" }, KeyboardAssignments.Movement.TakeLast(4).Select(f => f.Label));
         }
 
@@ -258,7 +374,7 @@ namespace Gordian.Engine.Tests.Ui
             Keys(input, hub.Profile, menus, GordianKey.Enter); // Confirm: wait for a key
             Keys(input, hub.Profile, menus);
             Assert.True(menus.IsCapturingKeyboard);
-            Assert.Equal(StockUiMenuController.KeyCapturePrompt, list.Rows[0].Value);
+            Assert.Equal(StockUiMenuController.KeyCapturePrompt, list.Rows[0].Text);
 
             Keys(input, hub.Profile, menus, GordianKey.S);     // S belonged to Move Down
             Assert.False(input.IsActionHeld(InputAction.MoveBackward));

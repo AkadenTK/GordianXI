@@ -89,8 +89,9 @@ public sealed class KeyboardLayout
         }
     }
 
-    /// <summary>Independently authored from Square Enix PC manual pp.2-3 and March 27 2012 post 298313.
-    /// Compact 1 is a documented partial community fallback, not certified retail parity; see docs/input/console-and-input.md.</summary>
+    /// <summary>Independently authored from Square Enix PC manual pp.2-3 and March 27 2012 post 298313. The compact keys are
+    /// the retail client's Movement window (local LSB, 2026-12-21, #1543): Compact 1 is Compact 2 without the Q / E camera
+    /// turn. GordianXI's own keys stay beside them; see docs/input/console-and-input.md.</summary>
     public static InputProfile Catalog(KeyboardMode mode)
     {
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
@@ -148,25 +149,15 @@ public sealed class KeyboardLayout
             p.Bind(InputAction.MoveBackward, K(GordianKey.NumPad2));
             p.Bind(InputAction.TurnLeft, K(GordianKey.NumPad4));
             p.Bind(InputAction.TurnRight, K(GordianKey.NumPad6));
+            // I / K / J / L move the menu pointer while a menu is open and turn the camera otherwise, as the arrows do (#1543).
+            p.Bind(InputAction.MenuUp, K(GordianKey.I));
+            p.Bind(InputAction.MenuDown, K(GordianKey.K));
+            p.Bind(InputAction.MenuLeft, K(GordianKey.J));
+            p.Bind(InputAction.MenuRight, K(GordianKey.L));
             if (mode == KeyboardMode.Compact1)
             {
                 Set(InputAction.CameraPanLeft);
                 Set(InputAction.CameraPanRight);
-                Set(InputAction.ToggleAutorun); // community source leaves this blank; do not guess.
-                Set(InputAction.ToggleWalkRun, K(GordianKey.R));
-                Set(InputAction.Heal);
-                Set(InputAction.LockOnOrHeal, K(GordianKey.H));
-                // Community punctuation zoom directions conflict with official Compact 2. Explicit safe fallback.
-                Set(InputAction.CameraZoomIn, K(GordianKey.PageUp));
-                Set(InputAction.CameraZoomOut, K(GordianKey.PageDown));
-                Set(InputAction.OpenMenu, K(GordianKey.OemMinus));
-            }
-            else
-            {
-                Set(InputAction.CameraPitchUp, K(GordianKey.Up));
-                Set(InputAction.CameraPitchDown, K(GordianKey.Down));
-                Set(InputAction.CameraYawLeft, K(GordianKey.Left));
-                Set(InputAction.CameraYawRight, K(GordianKey.Right));
             }
         }
         // Retail's Commands keys are the same in every Keyboard Size (local LSB, 2026-12-20, #1484).
@@ -184,8 +175,8 @@ public sealed class KeyboardLayout
             p.Bind(InputAction.ToggleCameraMode, new InputChord(GordianKey.V, modifier));
             p.Bind(InputAction.Heal, new InputChord(GordianKey.H, modifier));
         }
-        p.Bind(InputAction.ToggleWindows, K(mode == KeyboardMode.Compact2 ? GordianKey.OemCloseBracket : GordianKey.ScrollLock));
-        p.Bind(InputAction.Screenshot, K(mode == KeyboardMode.Compact2 ? GordianKey.OemOpenBracket : GordianKey.PrintScreen));
+        p.Bind(InputAction.ToggleWindows, K(mode != KeyboardMode.Full ? GordianKey.OemCloseBracket : GordianKey.ScrollLock));
+        p.Bind(InputAction.Screenshot, K(mode != KeyboardMode.Full ? GordianKey.OemOpenBracket : GordianKey.PrintScreen));
         if (mode == KeyboardMode.Full) p.Bind(InputAction.Logout, K(GordianKey.Pause));
         p.Bind(InputAction.TargetSelf, K(GordianKey.F10));
         p.Bind(InputAction.TargetAllianceFirst, K(GordianKey.F11));

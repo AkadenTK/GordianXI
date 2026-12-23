@@ -199,13 +199,12 @@ changing a Commands key writes there, so the plain key stays the selected size's
 The clean-room Full/Compact 2 catalog references the [Square Enix PC manual,
 printed pp. 2–3](https://support.na.square-enix.com/document/manual/20/FFXI_manual_vc09_AE5.pdf)
 and [March 27, 2012 controls table, post 298313](https://forum.square-enix.com/ffxi/threads/22099?p=298313#post298313).
-Compact 1 is a **partial community fallback**, not certified retail parity:
-[FFXIclopedia's Starter Guide](https://ffxiclopedia.fandom.com/wiki/Starters_Guide#List_of_controls)
-labels its table only “Compact”, omits keys and conflicts with the official Compact 2
-R/zoom rows. [Horizon Controls](https://horizonffxi.wiki/Controls) has similar conflicts
-and apparently reversed movement headings; it does not establish retail defaults.
-Existing maintainer key-assignment observations corroborate Compact 2's Y/N,
-V/H/F/Z, period/comma, A/D left-stick and Q/E right-stick behavior.
+The compact columns are the retail client's own Movement window and what its keys did (local LSB,
+2026-12-21/22, [#1543](https://github.com/GordianXI/GordianXI/issues/1543)): the window lists the same keys at
+every Keyboard Size, and Compact 1 is Compact 2 without the Q/E camera turn (its window leaves the two Turn
+rows out, as Full's does). I/K/J/L move the pointer while a menu is open and turn the camera otherwise.
+**Differs from FFXIclopedia and Horizon:** their "Compact" tables, which Compact 1 followed until then, give R/zoom
+keys retail does not have.
 
 All rows below describe inherited keys, not migrated overrides. Num means the physical
 numeric keypad, independent of Num Lock. “Fallback” is not a retail assertion.
@@ -213,22 +212,22 @@ numeric keypad, independent of Num Lock. “Fallback” is not a retail assertio
 | Function | Full | Compact 1 | Compact 2 |
 |---|---|---|---|
 | Movement | Num8/2/4/6 | W/S/A/D, Num8/2/4/6 | W/S/A/D, Num8/2/4/6 |
-| Menu cursor | arrows (Num8/2/4/6 keep moving the character with a menu open, [#1039](https://github.com/GordianXI/GordianXI/issues/1039)) | arrows (as Full) | arrows (as Full) |
+| Menu cursor | arrows (Num8/2/4/6 keep moving the character with a menu open, [#1039](https://github.com/GordianXI/GordianXI/issues/1039)) | I/K/J/L plus arrows | as Compact 1 |
 | Turn in place / camera pan | no Q/E default | Q/E unbound | Q/E virtual-right-stick pan |
 | Strafe | Shift+Num4/6 | Shift+A/D fallback | Shift+A/D |
-| Camera | arrows | I/J/K/L plus arrows fallback | arrows, no inherited IJKL |
-| Autorun | Num7 | unbound: source blank | R |
-| Walk/run | Num/ | R | Z plus Num/ fallback |
-| Heal / lock | Num* contextual LockOnOrHeal | H contextual; T/Num* lock-only fallback | H heal; T/Num* lock-only fallback |
+| Camera | arrows | I/K/J/L plus arrows | as Compact 1 |
+| Autorun | Num7 | R | R |
+| Walk/run | Num/ | Z plus Num/ fallback | Z plus Num/ fallback |
+| Heal / lock | Num* contextual LockOnOrHeal | H heal; T/Num* lock-only fallback | as Compact 1 |
 | View | Num5 | V | V |
 | Confirm / cancel | Enter/NumEnter; Esc | Enter/NumEnter plus Y/Space (Space only while the stock chat is hidden or an event's message mode hides the log); N/Esc | Enter/NumEnter plus Y/Space fallback (Space as in Compact 1); Esc plus N fallback |
 | Chat | Space, slash, ordinary typing | Space, slash | Space, slash |
-| Select window | Num+ | F plus Num+ fallback | F plus Num+ fallback |
-| Main menu | Num- | main minus | minus/M/Num- fallback |
+| Select window | Num+ | F, Num+ | F, Num+ |
+| Main menu | Num- | minus, Num-; M fallback | as Compact 1 |
 | Target cycle | Tab/Num0, Shift+Tab previous | Tab/Shift+Tab fallback | Tab/Shift+Tab fallback |
-| Zoom in/out | PageUp/Num9, PageDown/Num3 | PageUp/Down; conflicting punctuation left unbound | period/comma plus PageUp/Down fallback |
-| Center view | Home uses existing ResetCamera, not fixed-view parity | End fallback differs from community Home | End fallback |
-| Hide/show / screenshot | ScrollLock / PrintScreen | ScrollLock / PrintScreen | ] / [ |
+| Zoom in/out | PageUp/Num9, PageDown/Num3 | period/comma, PageUp/Down | as Compact 1 |
+| Center view | Home uses existing ResetCamera, not fixed-view parity | End fallback (Home and End did nothing on retail) | End fallback |
+| Hide/show / screenshot | ScrollLock / PrintScreen | ] / [ | ] / [ |
 | Logout | Pause | unbound | unbound |
 | Party slots | F1–F6 | F1–F6 | F1–F6 |
 | F7/F8/F9 | self / nearest non-player / nearest other player | same | same |
@@ -254,8 +253,7 @@ and menu constructors. Attack/check remain available in the engaged command menu
 other menu shortcuts are gated while a menu is open. Mouse schemes and controller
 camera direction are unchanged by this feature.
 
-Exact Compact 1 assignments (autorun, R/Z, punctuation, Q/E, target cycle, Home/End),
-Compact 2 simultaneous Q/E/arrow priority, rates, view cycling and moving-only autorun
+The compact target cycle keys, Compact 2 simultaneous Q/E/arrow priority, rates, view cycling and moving-only autorun
 still need retail validation. A new install starts on Compact 2, as the retail client does
 (#1146) and as the official 2012 new-character default says; an existing profile keeps its mode.
 
@@ -299,7 +297,7 @@ and `dotnet test GordianXI.slnx --no-build`.
 - **Binding model** (`GamepadAssignments`, Engine `Input/`): one row per function; a function that does different things by context names both, menu first, as retail's own "Menu/Target Cursor Left" does ("Menu Up / Target Party Up", "Lock On / Heal (no target)"). So a two-purpose button shows on one row that says both purposes, rather than on two rows. The assignable functions (`GamepadFunction`: a label, the config row table row with retail's wording where there is one, ROM/165/74 rows 89-142, and the actions one button drives), each function's buttons in a profile, and `Assign`, which gives a function one button and swaps: another function of the same context (menu navigation vs. the rest) that had the button gets the function's previous one, and actions outside the list let it go. A function can drive actions of both contexts (Menu/Target Cursor Left = `MenuLeft` + `TargetCursorLeft`), resolved by `InputProfile.TryGetAction`'s menu context. Only plain gamepad chords are touched; keyboard bindings never. `ResetDefaults` restores the default buttons and keeps the gamepad settings.
 - **The list** (Config -> Gamepad, [stock-ui.md](../ui/stock-ui.md#gamepad-key-assignment-21)): Confirm on a row waits for the next pad button (`InputState.GamepadButtonsPressed`, the edge of the effective buttons, triggers included) and assigns it to the shared profile. While it waits, and until the assigned button is let go, the pad drives no action (`InputState.SuppressGamepadActions`, set from `StockUiMenuController.IsCapturingGamepad` each tick), so assigning L3 never also toggles lock-on. The keyboard's Cancel or 5 s without a button give up.
 - The Controls & Input page lists Toggle Lock-On, Change View and Next Character with their chords.
-- **Keyboard key assignment ([#337](https://github.com/GordianXI/GordianXI/issues/337), awaiting the in-game test):** Config -> Misc. 2 -> Key Assignment's Movement and Commands open retail's `k1assign` / `k2assign` windows, Default resets the keys ([stock-ui.md](../ui/stock-ui.md#keyboard-key-assignment-337)). `KeyboardAssignments` (Engine `Input/`) is the keyboard twin of `GamepadAssignments`: functions named after config rows 89-142, a key per function (with Ctrl and with Alt for a retail Commands row) with a swap on conflict, keyboard chords only (gamepad and mouse untouched). While a row waits for its key `InputState.SuppressKeyboardActions` keeps every key from acting (set from `StockUiMenuController.IsCapturingKeyboard` each tick), and `InputState.KeysPressed` gives the key to assign.
+- **Keyboard key assignment ([#337](https://github.com/GordianXI/GordianXI/issues/337), awaiting the in-game test):** Config -> Misc. 2 -> Key Assignment's Movement and Commands open retail's `k1assign` / `k2assign` windows, Default resets the keys ([stock-ui.md](../ui/stock-ui.md#keyboard-key-assignment-337)). `KeyboardAssignments` (Engine `Input/`) is the keyboard twin of `GamepadAssignments`: functions named after config rows 89-142, a key per function (with Ctrl and with Alt for a retail Commands row) with a swap on conflict, keyboard chords only (gamepad and mouse untouched). While a row waits for its key `InputState.SuppressKeyboardActions` keeps every key from acting (set from `StockUiMenuController.IsCapturingKeyboard` each tick), while a window is open `InputState.SuppressCharacterKeys` leaves the character keys to its rows (#1543), and `InputState.KeysPressed` gives the key to assign.
 
 ### Party cycling and controller assignment compatibility
 

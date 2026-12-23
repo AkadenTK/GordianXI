@@ -797,8 +797,10 @@ namespace Gordian.App
             var mods = AvaloniaInputMapper.ToInputModifiers(e.KeyModifiers);
 
             // Assignment owns the press before any chat shortcut or Full type-to-chat interpretation.
-            // IsCapturingKeyboard also covers the assigned key's repeats until every key is released.
-            if (session.ActionService.Menus.IsCapturingKeyboard)
+            // IsCapturingKeyboard also covers the assigned key's repeats until every key is released. A character key pressed alone
+            // over an assignment window is the pointed row's new key (#1543).
+            if (session.ActionService.Menus.IsCapturingKeyboard
+                || (session.ActionService.Menus.TakesCharacterKeys && !session.Chat.Input.IsOpen && mods == InputModifiers.None && KeyboardAssignments.IsCharacterKey(gKey)))
             {
                 session.InputState.SetModifiers(mods);
                 session.InputState.SetKeyDown(AvaloniaInputMapper.ToGordianKey(e.Key, e.PhysicalKey));

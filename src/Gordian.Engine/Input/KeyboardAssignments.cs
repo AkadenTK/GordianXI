@@ -65,14 +65,13 @@ namespace Gordian.Engine.Input
     /// 2026-11-07, Key_Assignment_Movement_*.png and Key_Assignment_Commands_*.png): Movement lists 30 rows (Move Up, Down,
     /// Left, Right, Menu Cursor &amp; Camera Up, Down, Left, Right, Move Camera Up, Down, Left, Right, Zoom In, Zoom Out,
     /// Menu/Target Cursor Up, Down, Left, Right, Confirm, Cancel, Change View, Autorun, Heal, Select Window, Open Main Menu,
-    /// Toggle Walk/Run, Hide/Show Window, Take Screenshot, Turn Right, Turn Left) and Commands 29 (Attack, Items, Magic,
+    /// Toggle Walk/Run, Hide/Show Window, Take Screenshot, Turn Right, Turn Left; the last two at Compact 2 only, #1543) and Commands 29 (Attack, Items, Magic,
     /// Abilities, Weapon Skills, Pet Commands, Confirm, Cancel, Open Main Menu, Select Window, Hide/Show Window, Take
     /// Screenshot, Toggle Walk/Run, Zoom In, Zoom Out, Ranged Attack, Call For Help, Equipment, Change View, Heal, Check,
     /// then the Chat: rows /Say, /Party, /Tell, /Linkshell, /Reply to tell, /Unity, /Linkshell2, /AssistE or /AssistJ).
     /// The two windows are separate key maps (retail client on local LSB, 2026-12-20, #1484): a Commands key works with Ctrl
     /// or Alt held, a Movement key on its own. A function in both windows is a row in each with its own key: with Heal moved
-    /// to K in Commands, Ctrl+K and Alt+K healed and Movement still listed H. Movement lists the rows GordianXI has an
-    /// action for. Retail's Move Left / Right (A / D) move as the left stick pushed sideways does and its Turn Left / Right
+    /// to K in Commands, Ctrl+K and Alt+K healed and Movement still listed H. Retail's Move Left / Right (A / D) move as the left stick pushed sideways does and its Turn Left / Right
     /// (Q / E) pan the camera as the right stick does (the maintainer on retail, round 5 of the 2026-11-03 test);
     /// GordianXI's compact defaults and these rows do the same. GordianXI's own keyboard functions (camera reset, lock-on,
     /// target cycling, the chat line) follow the Commands window's retail rows, with GordianXI wording.
@@ -101,12 +100,17 @@ namespace Gordian.Engine.Input
             new KeyboardFunction("Move Right", 91, InputAction.TurnRight),
             new KeyboardFunction("Menu Cursor & Camera Up", 101, InputAction.MenuUp, InputAction.CameraPitchUp),
             new KeyboardFunction("Menu Cursor & Camera Down", 102, InputAction.MenuDown, InputAction.CameraPitchDown),
+            new KeyboardFunction("Menu Cursor & Camera Left", 104, InputAction.MenuLeft, InputAction.CameraYawLeft),
+            new KeyboardFunction("Menu Cursor & Camera Right", 103, InputAction.MenuRight, InputAction.CameraYawRight),
             new KeyboardFunction("Move Camera Up", 93, InputAction.CameraPitchUp),
             new KeyboardFunction("Move Camera Down", 94, InputAction.CameraPitchDown),
             new KeyboardFunction("Move Camera Left", 96, InputAction.CameraYawLeft),
             new KeyboardFunction("Move Camera Right", 95, InputAction.CameraYawRight),
             Plain("Zoom In", 137, InputAction.CameraZoomIn),
             Plain("Zoom Out", 136, InputAction.CameraZoomOut),
+            // With no menu open retail's Up key targeted the first of the party, yourself (local LSB, 2026-12-22, #1543).
+            new KeyboardFunction("Menu/Target Cursor Up", 97, InputAction.MenuUp, InputAction.TargetPartyUp),
+            new KeyboardFunction("Menu/Target Cursor Down", 98, InputAction.MenuDown, InputAction.TargetPartyDown),
             new KeyboardFunction("Menu/Target Cursor Left", 100, InputAction.MenuLeft, InputAction.TargetCursorLeft),
             new KeyboardFunction("Menu/Target Cursor Right", 99, InputAction.MenuRight, InputAction.TargetCursorRight),
             Plain("Confirm", 105, InputAction.Confirm),
@@ -123,6 +127,15 @@ namespace Gordian.Engine.Input
             new KeyboardFunction("Turn Right", -1, InputAction.CameraPanRight),
             new KeyboardFunction("Turn Left", -1, InputAction.CameraPanLeft),
         };
+
+        /// <summary>
+        /// The Movement rows at a Keyboard Size: Turn Right / Left, the last two, only at Compact 2 (retail client on local LSB,
+        /// 2026-12-22: 30 rows there, 28 at Full and Compact 1; #1543).
+        /// </summary>
+        public static IReadOnlyList<KeyboardFunction> MovementOf(KeyboardMode mode) => mode == KeyboardMode.Compact2 ? Movement : MovementWithoutTurn;
+
+        private static readonly IReadOnlyList<KeyboardFunction> MovementWithoutTurn =
+            Movement.Where(f => !f.Actions.Contains(InputAction.CameraPanRight) && !f.Actions.Contains(InputAction.CameraPanLeft)).ToArray();
 
         /// <summary>The Commands window's functions (<c>k2assign</c>): retail's 29 in its list order, then GordianXI's own.</summary>
         public static IReadOnlyList<KeyboardFunction> Commands { get; } = new[]
@@ -170,8 +183,9 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// The keys a function has in <paramref name="profile"/>: the keyboard chords every one of its actions has (a
-        /// two-context function shows only the keys that drive both) and the row owns (<see cref="KeyboardFunction.Owns"/>),
-        /// in the order the first action lists them.
+        /// two-context function shows only the keys that drive both, and a one-action row leaves those to it: I is Menu Cursor
+        /// &amp; Camera Up's, not Move Camera Up's) and the row owns (<see cref="KeyboardFunction.Owns"/>), in the order the first
+        /// action lists them. The compact sizes' fixed keys (<see cref="IsFixed"/>) are left out.
         /// </summary>
         public static IReadOnlyList<InputChord> KeysOf(InputProfile profile, KeyboardFunction function)
         {
@@ -180,23 +194,28 @@ namespace Gordian.Engine.Input
             var keys = new List<InputChord>();
             foreach (var chord in profile.GetChords(function.Actions[0]))
             {
-                if (!IsKeyboard(chord) || !function.Owns(chord) || keys.Contains(chord) || IsFixedKeypadMove(profile, function.Actions[0], chord)) continue;
-                if (function.Actions.Skip(1).All(a => profile.GetChords(a).Contains(chord))) keys.Add(chord);
+                if (!IsKeyboard(chord) || !function.Owns(chord) || keys.Contains(chord) || IsFixed(profile, function.Actions[0], chord)) continue;
+                if (function.Actions.Length == 1 && Movement.Any(f => f.Actions.Length > 1 && f.Actions.Contains(function.Actions[0]) && DrivesAll(f, chord))) continue;
+                if (DrivesAll(function, chord)) keys.Add(chord);
             }
             return keys;
+
+            bool DrivesAll(KeyboardFunction f, InputChord chord) => f.Actions.All(a => profile.GetChords(a).Contains(chord));
         }
 
         /// <summary>
         /// The function's keys as the list shows them ("W, Up"), empty when it has none (as retail: "-" is a key). A Commands row shows a key bound with
         /// both Ctrl and Alt once, alone, as retail does ("A").
         /// </summary>
-        public static string Describe(InputProfile profile, KeyboardFunction function)
+        public static string Describe(InputProfile profile, KeyboardFunction function) => string.Join(", ", KeyNamesOf(profile, function));
+
+        /// <summary>The names <see cref="Describe"/> joins.</summary>
+        public static IReadOnlyList<string> KeyNamesOf(InputProfile profile, KeyboardFunction function)
         {
             var keys = KeysOf(profile, function);
-            if (keys.Count == 0) return string.Empty;
-            return string.Join(", ", keys.Select(chord => function.Use == KeyboardKeyUse.CtrlAlt && function.ChordsFor(chord).All(keys.Contains)
+            return keys.Select(chord => function.Use == KeyboardKeyUse.CtrlAlt && function.ChordsFor(chord).All(keys.Contains)
                 ? KeyName(new InputChord(chord.Key))
-                : KeyName(chord)).Distinct());
+                : KeyName(chord)).Distinct().ToArray();
         }
 
         /// <summary>
@@ -247,9 +266,18 @@ namespace Gordian.Engine.Input
             var previous = KeysOf(profile, function);
             var swapIn = previous.Where(c => c.Key == previous[0].Key && !keys.Contains(c)).ToList();
 
+            // The function's own keys go first: a row that shares an action with it (Move Camera Up with Menu Cursor & Camera
+            // Up) keeps what the swap gives it.
+            foreach (var action in function.Actions)
+            {
+                if (profile.Bindings.TryGetValue(action, out var chords)) chords.RemoveAll(c => previous.Contains(c) || (IsKeyboard(c) && !IsListed(action, c)));
+            }
+
             foreach (var other in All)
             {
                 if (ReferenceEquals(other, function) || !other.SharesContextWith(function)) continue;
+                // A row that did not show the key (GordianXI's M beside Open Main Menu's -) loses it without a swap.
+                var shown = KeysOf(profile, other);
                 foreach (var action in other.Actions)
                 {
                     var lost = keys.Where(k => other.Owns(k) && profile.GetChords(action).Contains(k)).ToList();
@@ -262,7 +290,7 @@ namespace Gordian.Engine.Input
                     }
                     foreach (var chord in lost) profile.Unbind(action, chord);
                     // A row that had the key with Ctrl alone gets the previous key with Ctrl alone.
-                    foreach (var chord in swapIn.Where(c => other.Owns(c)
+                    foreach (var chord in swapIn.Where(c => other.Owns(c) && lost.Any(shown.Contains)
                         && (function.Use != KeyboardKeyUse.CtrlAlt || lost.Any(l => l.Modifiers == c.Modifiers)))) profile.Bind(action, chord);
                 }
             }
@@ -279,7 +307,6 @@ namespace Gordian.Engine.Input
 
             foreach (var action in function.Actions)
             {
-                if (profile.Bindings.TryGetValue(action, out var chords)) chords.RemoveAll(c => previous.Contains(c) || (IsKeyboard(c) && !IsListed(action, c)));
                 foreach (var chord in keys) profile.Bind(action, chord);
             }
         }
@@ -331,6 +358,21 @@ namespace Gordian.Engine.Input
         public static bool IsAssignable(KeyboardFunction function, GordianKey key) => IsAssignable(key)
             && (function.Use != KeyboardKeyUse.CtrlAlt || !InputState.IsMacroPaletteKey(key, InputModifiers.Control));
 
+        /// <summary>
+        /// Whether the function can take the key at a Keyboard Size: a compact size's fixed keys (the arrows, Enter, Page Up, the
+        /// keypad ones) keep their use, as on retail, whose rows pass over them (local LSB, 2026-12-22, #1543). M, a letter, can move.
+        /// </summary>
+        public static bool IsAssignable(KeyboardFunction function, GordianKey key, KeyboardMode mode) => IsAssignable(function, key)
+            && (function.Use == KeyboardKeyUse.CtrlAlt || mode == KeyboardMode.Full || !CompactFixedKeys.ContainsKey(key) || IsCharacterKey(key));
+
+        /// <summary>
+        /// The keys a row takes without Confirm, as retail's do: letters, digits and punctuation. Retail passed over the slash,
+        /// Tab, F5, Page Up and the keypad (local LSB, 2026-12-22, #1543); in GordianXI those go through Confirm.
+        /// </summary>
+        public static bool IsCharacterKey(GordianKey key) => key is (>= GordianKey.A and <= GordianKey.Z) or (>= GordianKey.D0 and <= GordianKey.D9)
+            or GordianKey.OemTilde or GordianKey.OemMinus or GordianKey.OemPlus or GordianKey.OemOpenBracket or GordianKey.OemCloseBracket
+            or GordianKey.OemBackslash or GordianKey.OemSemicolon or GordianKey.OemQuotes or GordianKey.OemComma or GordianKey.OemPeriod;
+
         /// <summary>A key's short name for the list ("Ctrl+1", "Num 8", "Page Up").</summary>
         public static string KeyName(InputChord chord)
         {
@@ -351,6 +393,11 @@ namespace Gordian.Engine.Input
                 GordianKey.PageUp => "Page Up",
                 GordianKey.PageDown => "Page Down",
                 GordianKey.OemMinus => "-",
+                GordianKey.OemPlus => "=",
+                GordianKey.OemTilde => "`",
+                GordianKey.OemBackslash => "\\",
+                GordianKey.OemSemicolon => ";",
+                GordianKey.OemQuotes => "'",
                 GordianKey.OemSlash => "/",
                 GordianKey.OemPeriod => ".",
                 GordianKey.OemComma => ",",
@@ -362,14 +409,40 @@ namespace Gordian.Engine.Input
         }
 
         /// <summary>
-        /// Keypad 8/2/4/6 on moving in a compact Keyboard Size: fixed keys, not the Move rows' own. Retail walked with them in
-        /// Compact 1 and Compact 2 while its Movement window listed only W/S/A/D on those rows (local LSB, 2026-12-13, #1039),
-        /// so the rows don't show them and assigning a row's key leaves them bound.
+        /// The keys that keep their use at the compact Keyboard Sizes beside the key a row shows. Retail walked with keypad
+        /// 8/2/4/6 while its Movement window listed only W/S/A/D (local LSB, 2026-12-13, #1039), and turned the camera with the
+        /// arrows, zoomed with Page Up / Down and selected the log with keypad + while it listed I/K/J/L, the period and comma and
+        /// F (2026-12-22, #1543). Space, M and keypad / are GordianXI's.
         /// </summary>
-        private static bool IsFixedKeypadMove(InputProfile profile, InputAction action, InputChord chord) =>
+        private static readonly Dictionary<GordianKey, InputAction[]> CompactFixedKeys = new()
+        {
+            [GordianKey.NumPad8] = new[] { InputAction.MoveForward },
+            [GordianKey.NumPad2] = new[] { InputAction.MoveBackward },
+            [GordianKey.NumPad4] = new[] { InputAction.TurnLeft },
+            [GordianKey.NumPad6] = new[] { InputAction.TurnRight },
+            [GordianKey.Up] = new[] { InputAction.MenuUp, InputAction.CameraPitchUp },
+            [GordianKey.Down] = new[] { InputAction.MenuDown, InputAction.CameraPitchDown },
+            [GordianKey.Left] = new[] { InputAction.MenuLeft, InputAction.CameraYawLeft },
+            [GordianKey.Right] = new[] { InputAction.MenuRight, InputAction.CameraYawRight },
+            [GordianKey.PageUp] = new[] { InputAction.CameraZoomIn },
+            [GordianKey.PageDown] = new[] { InputAction.CameraZoomOut },
+            [GordianKey.Enter] = new[] { InputAction.Confirm },
+            [GordianKey.NumPadEnter] = new[] { InputAction.Confirm },
+            [GordianKey.Space] = new[] { InputAction.Confirm },
+            [GordianKey.Escape] = new[] { InputAction.Cancel },
+            [GordianKey.NumPadSubtract] = new[] { InputAction.OpenMenu },
+            [GordianKey.M] = new[] { InputAction.OpenMenu },
+            [GordianKey.NumPadAdd] = new[] { InputAction.CycleLogWindow },
+            [GordianKey.NumPadDivide] = new[] { InputAction.ToggleWalkRun },
+        };
+
+        /// <summary>
+        /// Whether an action's key is a fixed one at the profile's compact size (<see cref="CompactFixedKeys"/>): the rows don't
+        /// show it, and assigning a row's key leaves it bound.
+        /// </summary>
+        private static bool IsFixed(InputProfile profile, InputAction action, InputChord chord) =>
             profile.KeyboardLayout is { Mode: KeyboardMode.Compact1 or KeyboardMode.Compact2 } && chord.Modifiers == InputModifiers.None
-            && (action, chord.Key) is (InputAction.MoveForward, GordianKey.NumPad8) or (InputAction.MoveBackward, GordianKey.NumPad2)
-                or (InputAction.TurnLeft, GordianKey.NumPad4) or (InputAction.TurnRight, GordianKey.NumPad6);
+            && CompactFixedKeys.TryGetValue(chord.Key, out var actions) && actions.Contains(action);
 
         private static bool IsKeyboard(InputChord chord) => !chord.IsEmpty && !chord.IsGamepadChord && !chord.IsMouseChord && chord.Key != GordianKey.None;
     }

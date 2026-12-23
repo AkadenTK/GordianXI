@@ -65,6 +65,7 @@ public class ViewportKeyboardRoutingTests
         Assert.False(menus.IsCapturingKeyboard);
         Assert.False(session.InputState.IsKeyHeld(gordianKey));
 
+        menus.CloseAll(); // the open window would take the key again (#1543)
         Down(window, key, physical, text, modifiers);
         Text(window, text);
         Pump(session);
@@ -401,6 +402,6 @@ public class ViewportKeyboardRoutingTests
         menus.Top!.SelectedButtonId = 1;
         menus.Activate();
         Assert.True(menus.IsCapturingKeyboard);
-        Assert.Equal(StockUiMenuController.KeyCapturePrompt, menus.Top.Rows[0].Value);
+        Assert.Equal(StockUiMenuController.KeyCapturePrompt, menus.Top.Rows[0].Text);
     }
 }

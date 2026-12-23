@@ -15,8 +15,8 @@ namespace Gordian.App.Graphics
     public static class StockUiWindowPlacement
     {
         /// <summary>
-        /// Gap between the screen's bottom and a window placed at the bottom while the log is hidden (PROVISIONAL: the
-        /// capture shows the description close to the bottom; its exact margin depends on how the capture was cropped).
+        /// Gap between the screen's bottom and a window placed at the bottom while the log is hidden: retail's Default question
+        /// ended 16 px above it at UI 1:1 (local LSB, 2026-12-22, #1544).
         /// </summary>
         public const float BottomMargin = 16;
 
