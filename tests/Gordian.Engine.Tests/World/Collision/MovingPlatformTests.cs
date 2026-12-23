@@ -377,7 +377,7 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(rider.CarHeight, rider.Entity.Position.Y, 3);
         }
 
-        /// <summary>A car that jumps (a leg from elsewhere, its elevator gone, a corrected clock) leaves its rider, as before #1625.</summary>
+        /// <summary>A car that jumps (a leg from elsewhere, its elevator gone, a corrected clock) leaves its rider (#1625).</summary>
         [Theory]
         [InlineData("leg")]
         [InlineData("elevator")]
