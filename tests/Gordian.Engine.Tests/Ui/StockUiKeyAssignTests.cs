@@ -253,8 +253,42 @@ namespace Gordian.Engine.Tests.Ui
             profile.KeyboardLayout!.Mode = KeyboardMode.Compact1;
             Assert.Equal(new[] { "G" }, KeyboardAssignments.KeyNamesOf(profile, Move(label)));
             Assert.Contains(new InputChord(fixedKey), profile.GetChords(action));
-            Assert.False(KeyboardAssignments.IsAssignable(Move("Autorun"), fixedKey, KeyboardMode.Compact1));
-            Assert.True(KeyboardAssignments.IsAssignable(Move("Autorun"), fixedKey, KeyboardMode.Full));
+            Assert.False(KeyboardAssignments.IsAssignable(Move("Autorun"), new InputChord(fixedKey), KeyboardMode.Compact1));
+            // Ctrl is dropped for a Movement row Commands has too, kept for GordianXI's own rows.
+            Assert.False(KeyboardAssignments.IsAssignable(Move("Heal"), new InputChord(fixedKey, InputModifiers.Control), KeyboardMode.Compact1));
+            Assert.True(KeyboardAssignments.IsAssignable(Command("Lock On"), new InputChord(fixedKey, InputModifiers.Control), KeyboardMode.Compact1));
+            Assert.True(KeyboardAssignments.IsAssignable(Move("Autorun"), new InputChord(fixedKey), KeyboardMode.Full));
+        }
+
+        /// <summary>The row that showed the key gets the swap, though a combined row shares its action (#1543).</summary>
+        [Theory]
+        [InlineData("Move Camera Up")]
+        [InlineData("Menu/Target Cursor Left")]
+        [InlineData("Menu Cursor & Camera Up")]
+        [InlineData("Zoom In")]
+        public void KeyTakenFromARowThatSharesItsAction_StillSwaps(string row)
+        {
+            var shared = InputProfile.CreateDefault();
+            shared.KeyboardLayout!.Mode = KeyboardMode.Compact2;
+            KeyboardAssignments.Assign(shared, Move(row), new InputChord(GordianKey.U));
+            KeyboardAssignments.Assign(shared, Move("Autorun"), new InputChord(GordianKey.U));
+            var profile = KeyboardLayout.Resolve(shared, KeyboardMode.Compact2);
+            Assert.Equal("U", KeyboardAssignments.Describe(profile, Move("Autorun")));
+            Assert.Equal("R", KeyboardAssignments.Describe(profile, Move(row)));
+        }
+
+        /// <summary>A size without the Turn rows gives them no key a player couldn't see (#1543).</summary>
+        [Fact]
+        public void KeyTakenFromAHiddenTurnRow_IsNotSwapped()
+        {
+            var shared = InputProfile.CreateDefault();
+            shared.KeyboardLayout!.Mode = KeyboardMode.Compact2;
+            KeyboardAssignments.Assign(shared, Move("Turn Left"), new InputChord(GordianKey.G));
+            shared.KeyboardLayout.Mode = KeyboardMode.Compact1;
+            KeyboardAssignments.Assign(shared, Move("Heal"), new InputChord(GordianKey.G));
+            var profile = KeyboardLayout.Resolve(shared, KeyboardMode.Compact1);
+            Assert.Equal("G", KeyboardAssignments.Describe(profile, Move("Heal")));
+            Assert.Empty(profile.GetChords(InputAction.CameraPanLeft).Where(c => !c.IsGamepadChord));
         }
 
         /// <summary>The Config list under a page, and a page under its question, keep no pointer (retail on local LSB, 2026-12-22, #1544).</summary>

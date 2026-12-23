@@ -156,7 +156,7 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>The log window's authored left edge (<c>logwindo</c>, 16): a window's offset on the log is measured from it.</summary>
-        private const float LogAuthoredX = 16;
+        internal const float LogAuthoredX = 16;
 
         /// <summary>
         /// The top of a window <paramref name="height"/> screen px tall with its bottom on the log's top edge; while the log

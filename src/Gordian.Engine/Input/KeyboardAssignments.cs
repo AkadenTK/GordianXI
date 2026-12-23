@@ -265,6 +265,9 @@ namespace Gordian.Engine.Input
             var keys = function.ChordsFor(key);
             var previous = KeysOf(profile, function);
             var swapIn = previous.Where(c => c.Key == previous[0].Key && !keys.Contains(c)).ToList();
+            // What the windows show before anything changes; the Turn rows show nothing at the sizes that leave them out.
+            var movement = MovementOf(profile.KeyboardLayout?.Mode ?? KeyboardMode.Compact2);
+            var shownBy = All.Where(f => movement.Contains(f) || Commands.Contains(f)).ToDictionary(f => f, f => KeysOf(profile, f));
 
             // The function's own keys go first: a row that shares an action with it (Move Camera Up with Menu Cursor & Camera
             // Up) keeps what the swap gives it.
@@ -276,11 +279,12 @@ namespace Gordian.Engine.Input
             foreach (var other in All)
             {
                 if (ReferenceEquals(other, function) || !other.SharesContextWith(function)) continue;
-                // A row that did not show the key (GordianXI's M beside Open Main Menu's -) loses it without a swap.
-                var shown = KeysOf(profile, other);
+                // A row that did not show the key (GordianXI's M beside Open Main Menu's -) loses it without a swap, unless a
+                // row it shares the action with did (Move Camera Up beside Menu Cursor & Camera Up): that one gets the swap.
                 foreach (var action in other.Actions)
                 {
-                    var lost = keys.Where(k => other.Owns(k) && profile.GetChords(action).Contains(k)).ToList();
+                    var lost = keys.Where(k => other.Owns(k) && profile.GetChords(action).Contains(k)
+                        && (Shows(other, k) || !All.Any(f => f.Actions.Contains(action) && Shows(f, k)))).ToList();
                     if (lost.Count == 0) continue;
                     if (other.Use == KeyboardKeyUse.CtrlAlt && function.Use != KeyboardKeyUse.CtrlAlt)
                     {
@@ -290,7 +294,7 @@ namespace Gordian.Engine.Input
                     }
                     foreach (var chord in lost) profile.Unbind(action, chord);
                     // A row that had the key with Ctrl alone gets the previous key with Ctrl alone.
-                    foreach (var chord in swapIn.Where(c => other.Owns(c) && lost.Any(shown.Contains)
+                    foreach (var chord in swapIn.Where(c => other.Owns(c) && lost.Any(l => Shows(other, l))
                         && (function.Use != KeyboardKeyUse.CtrlAlt || lost.Any(l => l.Modifiers == c.Modifiers)))) profile.Bind(action, chord);
                 }
             }
@@ -309,6 +313,8 @@ namespace Gordian.Engine.Input
             {
                 foreach (var chord in keys) profile.Bind(action, chord);
             }
+
+            bool Shows(KeyboardFunction row, InputChord chord) => shownBy.TryGetValue(row, out var shown) && shown.Contains(chord);
         }
 
         /// <summary>
@@ -360,14 +366,17 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Whether the function can take the key at a Keyboard Size: a compact size's fixed keys (the arrows, Enter, Page Up, the
-        /// keypad ones) keep their use, as on retail, whose rows pass over them (local LSB, 2026-12-22, #1543). M, a letter, can move.
+        /// keypad ones) keep their use without a modifier, as on retail, whose rows pass over them (local LSB, 2026-12-22, #1543).
+        /// M, a letter, can move.
         /// </summary>
-        public static bool IsAssignable(KeyboardFunction function, GordianKey key, KeyboardMode mode) => IsAssignable(function, key)
-            && (function.Use == KeyboardKeyUse.CtrlAlt || mode == KeyboardMode.Full || !CompactFixedKeys.ContainsKey(key) || IsCharacterKey(key));
+        public static bool IsAssignable(KeyboardFunction function, InputChord key, KeyboardMode mode) => IsAssignable(function, key.Key)
+            && (mode == KeyboardMode.Full || !CompactFixedKeys.ContainsKey(key.Key) || IsCharacterKey(key.Key)
+                || function.ChordsFor(key).All(c => c.Modifiers != InputModifiers.None));
 
         /// <summary>
         /// The keys a row takes without Confirm, as retail's do: letters, digits and punctuation. Retail passed over the slash,
-        /// Tab, F5, Page Up and the keypad (local LSB, 2026-12-22, #1543); in GordianXI those go through Confirm.
+        /// Tab, F5, Page Up and the keypad (local LSB, 2026-12-22, #1543); in GordianXI those that
+        /// aren't a compact size's fixed keys go through Confirm.
         /// </summary>
         public static bool IsCharacterKey(GordianKey key) => key is (>= GordianKey.A and <= GordianKey.Z) or (>= GordianKey.D0 and <= GordianKey.D9)
             or GordianKey.OemTilde or GordianKey.OemMinus or GordianKey.OemPlus or GordianKey.OemOpenBracket or GordianKey.OemCloseBracket

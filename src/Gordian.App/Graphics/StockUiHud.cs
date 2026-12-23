@@ -1179,7 +1179,8 @@ namespace Gordian.App.Graphics
                         // at the prompts' own size (#621 round 2); with no log up, near the screen's bottom (#1544).
                         promptScale = renderer.ScaleOf(StockUiWindowIds.Prompt, root.Scale);
                         float promptBottom = StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _logTop), promptScale.Value);
-                        (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.Scale > 0 ? _window1Left.X : StockUiWindowPlacement.BottomMargin * root.Scale, promptBottom, promptScale.Value, width, height);
+                        float logLeft = _window1Left.Scale > 0 ? _window1Left.X : StockUiWindowPlacement.LogAuthoredX * promptScale.Value;
+                        (x, y) = StockUiWindowPlacement.OnLog(frame, logLeft, promptBottom, promptScale.Value, width, height);
                     }
                     else if (StockUiWindowPlacement.SubMenuStandsOnLog(menu) && _logTop is { } roomLogTop)
                     {
