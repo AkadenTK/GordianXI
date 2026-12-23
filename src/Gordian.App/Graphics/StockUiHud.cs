@@ -1109,7 +1109,7 @@ namespace Gordian.App.Graphics
                     || menu.Name.Equals(StockUiActionMenu.AbilityMenu, StringComparison.OrdinalIgnoreCase));
                 // A View House storage puts its Options window where the storage list was (#23, round 1 image-8); one only viewed
                 // has no options and leaves the list up (retail on local LSB, 2026-12-22, #1482).
-                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.Storage && menus.HasStorageOptions(open[j]) && menu.Name.Equals(StockUiViewHouse.MenuName, StringComparison.OrdinalIgnoreCase);
+                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.Storage && menus.HasStorageOptions(open[j]) && StockUiViewHouse.IsStorageMenu(menu.Name);
                 // The Recycling Bin's list shows no options beside it (retail on local LSB, 2026-12-19, #1428).
                 for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.RecycleBin && menu.IsItemOptions;
                 if (covered) continue;

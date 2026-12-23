@@ -31,6 +31,18 @@ namespace Gordian.Engine.Ui
         public const string MenuName = "mogcont";
         public const int HelpMoveToInventory = 1069;
 
+        /// <summary>
+        /// A travelling moogle's storages (<c>storage2</c>, 112 x 232 at 16,96, on the log; menu DAT read 2026-12-23): Mog Safe, Mog
+        /// Safe 2, Mog Locker, Mog Satchel, Mog Sack, Mog Case and Mog Wardrobe 1-8 (buttons 1-14), without Storage, each with its
+        /// own title ("Mog Safe" / "Leave items in the care of your moogle.", help 349). Retail opens it from a Nomad Moogle's
+        /// Storage (local LSB, 2026-12-22, Rabao, #1482).
+        /// </summary>
+        public const string AwayMenuName = "storage2";
+
+        /// <summary>Whether a menu is a list of storages: the main menu's View House or a travelling moogle's.</summary>
+        public static bool IsStorageMenu(string name) =>
+            name.Equals(MenuName, StringComparison.OrdinalIgnoreCase) || name.Equals(AwayMenuName, StringComparison.OrdinalIgnoreCase);
+
         /// <summary>The storage's options (<c>itmsortw</c>): Auto (1), Manual (2), Switch (3).</summary>
         public const string OptionsMenu = "itmsortw";
         public const int SwitchButton = 3;
@@ -62,7 +74,17 @@ namespace Gordian.Engine.Ui
             (13, ContainerId.Wardrobe6), (14, ContainerId.Wardrobe7), (15, ContainerId.Wardrobe8),
         };
 
+        /// <summary><c>storage2</c>'s buttons by storage.</summary>
+        private static readonly (int Button, ContainerId Container)[] AwayButtons =
+        {
+            (1, ContainerId.MogSafe), (2, ContainerId.MogSafe2), (3, ContainerId.MogLocker), (4, ContainerId.MogSatchel),
+            (5, ContainerId.MogSack), (6, ContainerId.MogCase), (7, ContainerId.Wardrobe), (8, ContainerId.Wardrobe2),
+            (9, ContainerId.Wardrobe3), (10, ContainerId.Wardrobe4), (11, ContainerId.Wardrobe5), (12, ContainerId.Wardrobe6),
+            (13, ContainerId.Wardrobe7), (14, ContainerId.Wardrobe8),
+        };
+
         public static IReadOnlyList<(int Button, ContainerId Container)> Storages => Buttons;
+        public static IReadOnlyList<(int Button, ContainerId Container)> AwayStorages => AwayButtons;
 
         public static bool TryGetStorage(int button, out ContainerId container)
         {
@@ -96,8 +118,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Greys the rows a View House list can't move to <paramref name="to"/>: every row while it is full, worn equipment, and
-        /// beside a Mog Wardrobe what is not equipment. A Storage of no slots is full. Confirm on them only buzzes (retail on local
-        /// LSB, 2026-12-22, #1482).
+        /// beside a Mog Wardrobe what is not equipment. A Storage of no slots is full. Stacks priced in your bazaar and worn linkshell
+        /// items (<see cref="ItemLockFlag.Linkshell"/>) are greyed too. Confirm on them only buzzes (retail on local LSB, 2026-12-22,
+        /// #1482).
         /// </summary>
         public static void GreyUnmovable(List<StockUiItemRow> rows, InventoryState? inventory, ContainerId to, Func<ushort, ItemRecord?>? lookup)
         {
@@ -105,10 +128,14 @@ namespace Gordian.Engine.Ui
             bool full = used >= total;
             for (int i = 0; i < rows.Count; i++)
             {
-                if (full || rows[i].Equipped || (IsWardrobe(to) && lookup?.Invoke(rows[i].ItemId) is not { EquipSlotsMask: not 0 }))
+                if (full || rows[i].Equipped || StockUiItems.IsInBazaar(inventory, rows[i]) || IsWornLinkshell(inventory, rows[i])
+                    || (IsWardrobe(to) && lookup?.Invoke(rows[i].ItemId) is not { EquipSlotsMask: not 0 }))
                     rows[i] = rows[i] with { Greyed = true };
             }
         }
+
+        private static bool IsWornLinkshell(InventoryState? inventory, StockUiItemRow row) =>
+            inventory != null && inventory.TryGetItem(row.Container, row.Slot, out var item) && item.LockFlag == ItemLockFlag.Linkshell;
 
         /// <summary>
         /// The help bar's title over a storage's list. "Mog Safe", "Storage", "Locker", "Satchel" and "M.Ward." are retail's (local
@@ -173,13 +200,17 @@ namespace Gordian.Engine.Ui
         public bool HasStorageOptions(StockUiOpenMenu list) =>
             list.ItemListKind != StockUiItemListKind.Storage || list.StoragePartner != null;
 
-        /// <summary>Opens the View House list over the main menu, the storages the server has not given greyed. Call under the lock.</summary>
+        /// <summary>
+        /// Opens the list of storages over the main menu or a moogle's (a travelling moogle has its own), the storages the server has
+        /// not given greyed. Call under the lock.
+        /// </summary>
         private StockUiOpenMenu? OpenViewHouse(StockUiOpenMenu from)
         {
-            var menu = Push(StockUiViewHouse.MenuName, from, Array.Empty<string>(), null, null);
+            bool away = from.Name.Equals(StockUiMogHouse.AwayMoogleMenu, StringComparison.OrdinalIgnoreCase);
+            var menu = Push(away ? StockUiViewHouse.AwayMenuName : StockUiViewHouse.MenuName, from, Array.Empty<string>(), null, null);
             if (menu == null) return null;
             var greyed = new HashSet<int>();
-            foreach (var (button, container) in StockUiViewHouse.Storages)
+            foreach (var (button, container) in away ? StockUiViewHouse.AwayStorages : StockUiViewHouse.Storages)
             {
                 // The Mog Locker is never greyed: retail opens it with no slots or no lease ("Locker 0/0", #1200; XiPackets 0x001C). Nor
                 // is Storage with no slots ("Storage 0/0", local LSB, 2026-12-22, #1482).
@@ -195,7 +226,7 @@ namespace Gordian.Engine.Ui
         {
             var library = _library;
             if (library == null || !library.TryGetMenu(StockUiItems.ListMenu, out var definition)) return null;
-            bool throughMoogle = from.Parent?.Name.Equals(StockUiMogHouse.AwayMoogleMenu, StringComparison.OrdinalIgnoreCase) == true;
+            bool throughMoogle = from.Name.Equals(StockUiViewHouse.AwayMenuName, StringComparison.OrdinalIgnoreCase);
             var menu = new StockUiOpenMenu(definition, from, Array.Empty<string>(), null, VisibleRowsOf(definition))
             {
                 ItemListKind = StockUiItemListKind.Storage,

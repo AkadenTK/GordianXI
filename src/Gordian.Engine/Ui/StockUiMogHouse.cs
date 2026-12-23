@@ -117,7 +117,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The menus that stand on the log window, as the command menu does (round 2).</summary>
         public static bool StandsOnLog(string menuName) =>
-            menuName is MoogleMenu or AwayMoogleMenu or StockUiJobChange.Menu or StockUiJobChange.ListMenu or StockUiDelivery.Menu or LayoutFloorMenu or LayoutPieceMenu or ClearAllMenu or LayoutMannequinMenu;
+            menuName is MoogleMenu or AwayMoogleMenu or StockUiViewHouse.AwayMenuName or StockUiJobChange.Menu or StockUiJobChange.ListMenu or StockUiDelivery.Menu or LayoutFloorMenu or LayoutPieceMenu or ClearAllMenu or LayoutMannequinMenu;
 
         /// <summary>The Mannequin window (<see cref="StockUiOpenMenu.Mannequin"/>): the Check window's frame and grid, the DAT's <c>inspect</c>.</summary>
         public const string MannequinMenu = StockUiCheck.MenuName;

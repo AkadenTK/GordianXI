@@ -50,7 +50,7 @@ namespace Gordian.Engine.Ui
         public bool HidesPointerUnderChild => PageRing.Count > 0 || PeoplePurpose == StockUiPeoplePurpose.LinkshellItems || Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase)
             || Name.Equals(StockUiQuestLog.GroupMenu, StringComparison.OrdinalIgnoreCase)
             || Name.Equals(StockUiMogHouse.StyleListMenu, StringComparison.OrdinalIgnoreCase)
-            || Name.Equals(StockUiViewHouse.MenuName, StringComparison.OrdinalIgnoreCase);
+            || StockUiViewHouse.IsStorageMenu(Name);
 
         /// <summary>Search by Level's range (<c>scchar</c>), drawn in its two fields.</summary>
         public byte LevelMin { get; internal set; }

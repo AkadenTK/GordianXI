@@ -1032,7 +1032,8 @@ namespace Gordian.Engine.Ui
                 // A set's "Remove piece." and "Keep same piece." have no help line (retail on local LSB, 2026-12-21, #1480).
                 else if (menu.SelectedItemRow is { SetAction: not StockUiSetRowAction.None }) break;
                 // The Recycling Bin: "Move an item to your inventory." (retail on local LSB, 2026-12-19, #1428).
-                else if (menu.ItemListKind == StockUiItemListKind.RecycleBin) help = StockUiViewHouse.HelpMoveToInventory;
+                // An empty slot has none (2026-12-22).
+                else if (menu.ItemListKind == StockUiItemListKind.RecycleBin) help = menu.SelectedItemRow == null ? -1 : StockUiViewHouse.HelpMoveToInventory;
                 else if (menu.SelectedButton is { HelpTextId: >= 0 } button) help = button.HelpTextId;
                 else if (menu.Menu.Frame.HelpTextId >= 0) help = menu.Menu.Frame.HelpTextId;
                 else if (menu.IsItemList) help = StockUiItems.HelpSelectItem;

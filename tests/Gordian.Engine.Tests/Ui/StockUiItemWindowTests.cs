@@ -817,6 +817,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.All(bin.CompanionRows, row => Assert.True(row.Greyed)); // retail greys the inventory beside the bin (#1428)
             Assert.True(bin.OverlapsAuthored(list)); // the bin replaces the inventory list in its corner
             Assert.Null(list.ItemHelpBar);
+            bin.SelectedButtonId = 3; // an empty slot: no help line (retail on local LSB, 2026-12-22)
+            Assert.Equal(new StockUiItemHelpBar("Recycling Bin", 2, 10, -1), bin.ItemHelpBar);
 
             // One item: restored at once (0x029 to the inventory's first free slot).
             bin.SelectedButtonId = 2;
@@ -1499,6 +1501,20 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(h.Moves);
             Assert.Empty(h.Notices);
             Assert.Empty(h.Errors);
+        }
+
+        /// <summary>#1482: a stack priced in your bazaar and a worn pearlsack are greyed beside a storage; a spare pearlsack is not.</summary>
+        [Fact]
+        public void ViewHouse_GreysBazaarStacks_AndWornLinkshells()
+        {
+            const ushort Pearlsack = 514;
+            var h = new Harness();
+            h.Inventory.SetContainerSizes(ContainerId.MogSatchel, 80, 80);
+            h.Inventory.SetItemAttributes(ContainerId.Inventory, 8, FireCrystal, 5, 100, ItemLockFlag.Normal, default);
+            h.Inventory.SetItem(ContainerId.Inventory, 9, Pearlsack, 1, ItemLockFlag.Linkshell);
+            h.Inventory.SetItem(ContainerId.Inventory, 10, Pearlsack, 1, ItemLockFlag.Normal);
+            var satchel = OpenStorage(h, 4);
+            Assert.Equal(new byte[] { 8, 9 }, satchel.CompanionRows.Where(row => row.Greyed).Select(row => row.Slot).Order());
         }
 
         /// <summary>

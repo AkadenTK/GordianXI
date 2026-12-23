@@ -101,6 +101,7 @@ namespace Gordian.Engine.Tests.Ui
             List(StockUiMogHouse.ClearAllMenu, 16, 256, 2),
             List(StockUiMogHouse.LayoutMannequinMenu, 16, 208, 5),
             List(StockUiViewHouse.MenuName, 384, 48, 15),
+            List(StockUiViewHouse.AwayMenuName, 16, 96, 14),
             List(StockUiMenuEntries.MessageYesNoMenu, 130, 200, 2),
             new UiMenuDefinition
             {
@@ -246,8 +247,8 @@ namespace Gordian.Engine.Tests.Ui
         }
 
         /// <summary>
-        /// #1482: a travelling moogle's Storage moves the Mog Safe's and Locker's items as at home, but only shows Storage's (retail
-        /// on local LSB, 2026-12-22); a Mog Locker with no access stays locked.
+        /// #1482: a travelling moogle's own list of storages has no Storage and moves the Mog Safe's and Locker's items as at home
+        /// (retail on local LSB, 2026-12-22); a Mog Locker with no access stays locked.
         /// </summary>
         [Fact]
         public void AwayMoogle_MovesTheSafesAndLockersItems()
@@ -258,7 +259,10 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(h.Menus.OpenMoogleMenu());
             h.Choose(1); // Storage
             var storages = h.Menus.Top!;
-            Assert.Equal(StockUiViewHouse.MenuName, storages.Name);
+            Assert.Equal(StockUiViewHouse.AwayMenuName, storages.Name);
+            Assert.True(StockUiMogHouse.StandsOnLog(storages.Name));
+            Assert.DoesNotContain(StockUiViewHouse.AwayStorages, s => s.Container == ContainerId.Storage);
+            Assert.True(storages.IsGreyed(4)); // Mog Satchel: no size from the server
 
             foreach (int button in new[] { 1, 3 }) // Mog Safe, Mog Locker
             {
@@ -270,9 +274,6 @@ namespace Gordian.Engine.Tests.Ui
                 h.Menus.CloseTop();
                 Assert.Same(storages, h.Menus.Top);
             }
-            h.Choose(2); // Storage
-            Assert.Null(h.Menus.Top!.StoragePartner);
-            Assert.All(h.Menus.Top!.ItemRows, row => Assert.True(row.Greyed));
             Assert.False(h.Menus.CanMoveFromStorage(ContainerId.MogSafe)); // the main menu's View House
 
             h.Inventory.SetContainerSizes(ContainerId.MogLocker, 80, 0, locked: true);

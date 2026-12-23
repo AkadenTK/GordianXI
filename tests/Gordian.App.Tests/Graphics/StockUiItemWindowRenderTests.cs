@@ -163,6 +163,7 @@ namespace Gordian.App.Tests.Graphics
                 Library = screen.Library,
                 Inventory = inventory,
                 ItemLookup = id => screen.Resources.TryGetItem(id, out var record) ? record : null,
+                ItemMove = (_, _, _, _, _) => Task.CompletedTask,   // without it the move is refused before the count box
             };
             Assert.True(menus.Open(StockUiMenuEntries.MainMenuPage2));
             menus.Top!.SelectedButtonId = 4; // View House
