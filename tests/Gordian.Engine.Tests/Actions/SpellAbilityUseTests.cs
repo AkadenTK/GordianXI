@@ -1125,8 +1125,11 @@ namespace Gordian.Engine.Tests.Actions
             Assert.True(_service.BeginItemSubTarget(ContainerId.Inventory, 8, 4400, 0x04, _world.TryGetByServerId(HareId, out var hare) ? hare : null));
             Assert.Equal(HareId, _service.SubTargeting!.Current.ServerId);
             _service.CancelSubTarget();
+            var errors = new List<string>();
+            _service.Menus.ErrorPosted += errors.Add;
             Assert.False(_service.BeginItemSubTarget(ContainerId.Inventory, 9, 4401, 0x40)); // NPCs only: none here
             Assert.Null(_service.SubTargeting);
+            Assert.Equal([PlayerActionService.NoValidTargetText], errors); // #1548
         }
 
         [Fact]

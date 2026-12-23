@@ -450,7 +450,7 @@ Thirteen job abilities open a list instead of being used, as Blood Pact: Rage do
 - An empty list reads "No abilities available.". Stratagems is empty without Light or Dark Arts, and its info window then reads "Charge 0" / "Next 0:00".
 - Built in `StockUiActionMenu.AbilityListCommands` / `AbilityGroupRows` (`StockUiActionList.AbilityGroup`). When the server lists the shots but not Quick Draw, they stay in Job Abil. so they can still be used.
 - PROVISIONAL: a list's Manual order is kept with Job Abil.'s (`StockUiActionOrder.KeptIn`); where retail keeps it is not checked. The rolls' info window is taken from the empty list.
-- Seen in the same run, not built: an ability used from the main menu's lists closes them back to the main menu, with Abilities selected (Penury, Celerity and Triple Shot); GordianXI brings the list back. A shot confirmed with yourself targeted and no enemy near prints "You must specify a valid target for that ability." in yellow and leaves the list open.
+- Seen in the same run, not built: an ability used from the main menu's lists closes them back to the main menu, with Abilities selected (Penury, Celerity and Triple Shot); GordianXI brings the list back. A Quick Draw shot with no enemy near prints "You must specify a valid target for that ability." in yellow and leaves the list open, as GordianXI does ([#1548](https://github.com/GordianXI/GordianXI/issues/1548)).
 - *Checked:* `StockUiAbilityListsTests` (with the retail command table), `StockUiActionListWindowTests.RendersTheInfoWindowOfAnAbilityList`.
 
 ## Event timer window ([#1035](https://github.com/GordianXI/GordianXI/issues/1035))

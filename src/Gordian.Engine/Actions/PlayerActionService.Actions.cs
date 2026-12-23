@@ -160,11 +160,11 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Prints retail's line for an action chosen in a window with nobody to put the cursor on, and leaves the window open:
         /// <paramref name="line"/> in the Standard battle messages row, or without one <see cref="NoValidTargetText"/> in the error
-        /// pink (Ranged Attack). Returns the result with nothing left to print. Any other result passes through.
+        /// pink (Ranged Attack). Returns the result with nothing left to print. A cursor that opened passes through.
         /// </summary>
         private PlayerActionResult PostNoValidTarget(PlayerActionResult opened, string? line)
         {
-            if (opened.Message != NoValidTargetText) return opened;
+            if (opened.Success) return opened;
             if (line == null) Menus.PostError(NoValidTargetText);
             else Menus.PostSystem(line);
             return PlayerActionResult.Warn(string.Empty);
