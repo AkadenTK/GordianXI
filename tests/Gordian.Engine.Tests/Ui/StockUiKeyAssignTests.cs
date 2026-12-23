@@ -285,7 +285,7 @@ namespace Gordian.Engine.Tests.Ui
 
         /// <summary>
         /// A key changed at Full counts at every size, so it can take a compact size's fixed key away: the compact window then
-        /// takes that key again, shows it, and keeps it beside the next one (#1543).
+        /// takes that key again, and keeps it, unlisted, beside the row's own (#1543).
         /// </summary>
         [Fact]
         public void FixedKeyLostAtFull_CanBePutBackAtACompactSize()
@@ -297,7 +297,9 @@ namespace Gordian.Engine.Tests.Ui
             shared.KeyboardLayout.Mode = KeyboardMode.Compact2;
             Assert.True(KeyboardAssignments.IsAssignable(Resolved(), row, new InputChord(GordianKey.Up)));
             KeyboardAssignments.Assign(shared, row, new InputChord(GordianKey.Up));
-            Assert.Equal("Up", KeyboardAssignments.Describe(Resolved(), row));
+            Assert.Equal("U", KeyboardAssignments.Describe(Resolved(), row));
+            Assert.Contains(new InputChord(GordianKey.Up), Resolved().GetChords(InputAction.MenuUp));
+            Assert.Contains(new InputChord(GordianKey.Up), Resolved().GetChords(InputAction.CameraPitchUp));
             Assert.False(KeyboardAssignments.IsAssignable(Resolved(), Move("Autorun"), new InputChord(GordianKey.Up)));
             KeyboardAssignments.Assign(shared, row, new InputChord(GordianKey.I));
             Assert.Equal("I", KeyboardAssignments.Describe(Resolved(), row));
@@ -338,6 +340,42 @@ namespace Gordian.Engine.Tests.Ui
             string Shown() => KeyboardAssignments.Describe(KeyboardLayout.Resolve(shared, KeyboardMode.Compact2), Move("Open Main Menu"));
         }
 
+        /// <summary>M taken from Open Main Menu and given back is its key again, not the keypad - beside it (#1543).</summary>
+        [Fact]
+        public void MGivenBackToOpenMainMenu_ShowsAndSwaps()
+        {
+            var shared = InputProfile.CreateDefault();
+            shared.KeyboardLayout!.Mode = KeyboardMode.Compact2;
+            KeyboardAssignments.Assign(shared, Move("Autorun"), new InputChord(GordianKey.M));
+            KeyboardAssignments.Assign(shared, Move("Open Main Menu"), new InputChord(GordianKey.M));
+            Assert.Equal("M", Shown("Open Main Menu"));
+            KeyboardAssignments.Assign(shared, Move("Heal"), new InputChord(GordianKey.M));
+            Assert.Equal("H", Shown("Open Main Menu"));
+            KeyboardAssignments.Assign(shared, Move("Open Main Menu"), new InputChord(GordianKey.M));
+            KeyboardAssignments.Assign(shared, Move("Open Main Menu"), new InputChord(GordianKey.G));
+            Assert.Equal("G", Shown("Open Main Menu"));
+            Assert.DoesNotContain(new InputChord(GordianKey.M), KeyboardLayout.Resolve(shared, KeyboardMode.Compact2).GetChords(InputAction.OpenMenu));
+
+            string Shown(string row) => KeyboardAssignments.Describe(KeyboardLayout.Resolve(shared, KeyboardMode.Compact2), Move(row));
+        }
+
+        /// <summary>
+        /// A row whose key went to a row with none to give back is blank, as on retail, though its fixed key goes on working
+        /// (local LSB, 2026-12-22, #1543).
+        /// </summary>
+        [Theory]
+        [InlineData("Move Up", GordianKey.W, GordianKey.NumPad8, InputAction.MoveForward)]
+        [InlineData("Menu Cursor & Camera Up", GordianKey.I, GordianKey.Up, InputAction.CameraPitchUp)]
+        public void RowThatLosesItsKey_IsBlankBesideItsFixedKey(string row, GordianKey key, GordianKey fixedKey, InputAction action)
+        {
+            var shared = InputProfile.CreateDefault();
+            shared.KeyboardLayout!.Mode = KeyboardMode.Compact2;
+            KeyboardAssignments.Assign(shared, Move("Move Camera Up"), new InputChord(key));
+            var profile = KeyboardLayout.Resolve(shared, KeyboardMode.Compact2);
+            Assert.Equal(string.Empty, KeyboardAssignments.Describe(profile, Move(row)));
+            Assert.Contains(new InputChord(fixedKey), profile.GetChords(action));
+        }
+
         /// <summary>A size without the Turn rows gives them no key a player couldn't see (#1543).</summary>
         [Fact]
         public void KeyTakenFromAHiddenTurnRow_IsNotSwapped()
@@ -349,7 +387,7 @@ namespace Gordian.Engine.Tests.Ui
             KeyboardAssignments.Assign(shared, Move("Heal"), new InputChord(GordianKey.G));
             var profile = KeyboardLayout.Resolve(shared, KeyboardMode.Compact1);
             Assert.Equal("G", KeyboardAssignments.Describe(profile, Move("Heal")));
-            Assert.Empty(profile.GetChords(InputAction.CameraPanLeft).Where(c => !c.IsGamepadChord));
+            Assert.DoesNotContain(profile.GetChords(InputAction.CameraPanLeft), c => !c.IsGamepadChord);
         }
 
         /// <summary>

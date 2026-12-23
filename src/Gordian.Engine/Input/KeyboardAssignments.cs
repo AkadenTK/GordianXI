@@ -185,8 +185,8 @@ namespace Gordian.Engine.Input
         /// The keys a function has in <paramref name="profile"/>: the keyboard chords every one of its actions has (a
         /// two-context function shows only the keys that drive both, and a one-action row leaves those to it: I is Menu Cursor
         /// &amp; Camera Up's, not Move Camera Up's) and the row owns (<see cref="KeyboardFunction.Owns"/>), in the order the first
-        /// action lists them. The compact sizes' fixed keys (<see cref="IsFixed"/>) are left out, but one shows when it is
-        /// the row's only key (M given to Open Main Menu, or an arrow put back after a change at Full).
+        /// action lists them. The compact sizes' fixed keys (<see cref="IsFixed"/>) are left out, as on retail, but M, which
+        /// a row can be given, shows when it is the row's only key.
         /// </summary>
         public static IReadOnlyList<InputChord> KeysOf(InputProfile profile, KeyboardFunction function)
         {
@@ -199,8 +199,8 @@ namespace Gordian.Engine.Input
                 if (!IsKeyboard(chord) || !function.Owns(chord) || keys.Contains(chord)) continue;
                 if (function.Actions.Length == 1 && Movement.Any(f => f.Actions.Length > 1 && f.Actions.Contains(function.Actions[0]) && DrivesAll(f, chord))) continue;
                 if (!DrivesAll(function, chord)) continue;
-                if (IsFixed(profile, function.Actions[0], chord)) alone ??= chord;
-                else keys.Add(chord);
+                if (!IsFixed(profile, function.Actions[0], chord)) keys.Add(chord);
+                else if (IsCharacterKey(chord.Key)) alone = chord;
             }
             if (keys.Count == 0 && alone is { } only) keys.Add(only);
             return keys;
@@ -268,8 +268,10 @@ namespace Gordian.Engine.Input
             if (!IsKeyboard(key)) throw new ArgumentException("Assign one keyboard key.", nameof(key));
 
             var keys = function.ChordsFor(key);
-            // A compact size's fixed key stays on its function, even where the row shows it as its only one; M, a letter, goes.
-            var previous = KeysOf(profile, function).Where(c => IsCharacterKey(c.Key) || !function.Actions.Any(a => IsFixed(profile, a, c))).ToList();
+            // A compact size's fixed key put back on its function (a change at Full took it) joins the row's key, which stays: the
+            // row doesn't list the fixed one. M, a letter, replaces it.
+            bool putBack = !IsCharacterKey(key.Key) && keys.All(k => function.Actions.All(a => IsFixed(profile, a, k)));
+            var previous = putBack ? Array.Empty<InputChord>() : KeysOf(profile, function);
             var swapIn = previous.Where(c => c.Key == previous[0].Key && !keys.Contains(c)).ToList();
             // What the windows show before anything changes; the Turn rows show nothing at the sizes that leave them out.
             var movement = MovementOf(profile.KeyboardLayout?.Mode ?? KeyboardMode.Compact2);
@@ -456,7 +458,7 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Whether an action's key is a fixed one at the profile's compact size (<see cref="CompactFixedKeys"/>): the rows don't
-        /// show it, and assigning a row's key leaves it bound.
+        /// show it, and assigning a row's key leaves it bound (M apart, once it is the row's only key).
         /// </summary>
         private static bool IsFixed(InputProfile profile, InputAction action, InputChord chord) =>
             profile.KeyboardLayout is { Mode: KeyboardMode.Compact1 or KeyboardMode.Compact2 } && chord.Modifiers == InputModifiers.None
