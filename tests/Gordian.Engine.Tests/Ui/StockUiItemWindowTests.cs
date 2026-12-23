@@ -1284,7 +1284,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(slot, parsed);
         }
 
-        /// <summary>#1614: the forms without the dot, and <c>ranged</c>, are retail's command error.</summary>
+        /// <summary>#1614: the forms without the dot, <c>ranged</c> and a bare <c>ring</c> are retail's command error.</summary>
         [Theory]
         [InlineData("lear")]
         [InlineData("rear")]
