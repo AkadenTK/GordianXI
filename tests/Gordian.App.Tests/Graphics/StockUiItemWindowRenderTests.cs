@@ -146,11 +146,11 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
-        /// The count box of a stack moved between bags keeps its authored place under the lists, the item box beside it at x 130,
-        /// and the stack's name is orange (retail on local LSB, 2026-12-22, #1482).
+        /// While the count box of a stack moved between bags is open, the item box stands under the lists at x 130, right of the
+        /// count box's authored place, and the stack's name is orange (retail on local LSB, 2026-12-22, #1482).
         /// </summary>
         [Fact]
-        public void RendersAStorageMovesCountBoxUnderTheLists()
+        public void RendersAStorageMovesItemBoxBesideTheCountBox()
         {
             using var screen = StockUiOffscreen.TryCreate();
             if (screen == null) return;

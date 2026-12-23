@@ -729,13 +729,11 @@ namespace Gordian.Engine.Ui
             {
                 // The inventory beside the bin is always greyed, and the bin's items while the inventory is full (retail on local LSB,
                 // 2026-12-22, #1428).
-                rows = new List<StockUiItemRow>(rows);
                 StockUiViewHouse.GreyUnmovable(rows, Inventory, ContainerId.Inventory, ItemLookup);
                 menu.CompanionRows = OrderedRows(ContainerId.Inventory).ConvertAll(r => r with { Greyed = true });
             }
             if (menu.ItemListKind == StockUiItemListKind.Storage)
             {
-                rows = new List<StockUiItemRow>(rows);
                 if (menu.StoragePartner is { } partner)
                 {
                     var companion = OrderedRows(partner);
@@ -1114,7 +1112,7 @@ namespace Gordian.Engine.Ui
                 case StockUiItemListKind.SynthesisMaterials:
                     PickMaterial(list, row);
                     return;
-                case StockUiItemListKind.Storage:
+                case StockUiItemListKind.Storage when !list.IsManualSort:
                     MoveFromStorage(list, row);
                     return;
                 case StockUiItemListKind.Picker:
@@ -1318,6 +1316,8 @@ namespace Gordian.Engine.Ui
                 if (prompt.Parent is { } list) list.ShowsQuantity = false;
             }
             Changed?.Invoke();
+            // The other side filled while the box was open, or the item was put on: its row has gone grey since.
+            if (prompt.Parent?.ItemRows.Any(r => r.Greyed && r.Container == row.Container && r.Slot == row.Slot) == true) return;
             if (prompt.ItemRestore)
             {
                 RestoreItem(row, count);

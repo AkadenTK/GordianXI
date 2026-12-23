@@ -1501,6 +1501,58 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Empty(h.Errors);
         }
 
+        /// <summary>
+        /// #1482: the count box of a storage's stack leaves no cursor on the list, the box or View House, and sends nothing when
+        /// the other side has filled while it was open.
+        /// </summary>
+        [Fact]
+        public void ViewHouse_CountBox_HidesTheCursors_AndSendsNothingOnceTheOtherSideIsFull()
+        {
+            var h = new Harness();
+            h.Inventory.SetContainerSizes(ContainerId.MogSatchel, 80, 80);
+            h.Inventory.SetItem(ContainerId.MogSatchel, 1, EchoDrops, 3, ItemLockFlag.Normal);
+            var satchel = OpenStorage(h, 4);
+            Assert.True(satchel.Parent!.HidesPointerUnderChild);
+            Assert.False(satchel.HidesItemCursor);
+            h.Menus.Activate();
+            var quantity = h.Menus.Top!;
+            Assert.True(quantity.IsQuantity && quantity.ItemStorageMove);
+            Assert.True(satchel.HidesItemCursor && quantity.HidesItemCursor);
+            h.Menus.Activate();
+            Assert.Equal((1u, ContainerId.MogSatchel, (byte)1, ContainerId.Inventory, StockUiItems.AnyFreeSlot), Assert.Single(h.Moves));
+            Assert.Same(satchel, h.Menus.Top);
+
+            h.Menus.Activate();
+            Assert.True(h.Menus.Top!.IsQuantity);
+            h.Inventory.SetContainerSizes(ContainerId.Inventory, 7, 7);
+            h.Menus.OnItemsChanged();
+            h.Menus.Activate();
+            Assert.Same(satchel, h.Menus.Top);
+            Assert.Single(h.Moves);
+        }
+
+        /// <summary>A storage's Options > Manual moves the picked item within the list, and moves nothing to the other side.</summary>
+        [Fact]
+        public void ViewHouse_ManualSort_ReordersTheStorage()
+        {
+            var h = new Harness();
+            h.Inventory.SetContainerSizes(ContainerId.MogSatchel, 80, 80);
+            h.Inventory.SetItem(ContainerId.MogSatchel, 1, EchoDrops, 3, ItemLockFlag.Normal);
+            h.Inventory.SetItem(ContainerId.MogSatchel, 2, Chestnut, 1, ItemLockFlag.Normal);
+            var satchel = OpenStorage(h, 4);
+            Assert.True(h.Menus.ToggleItemOptions());
+            h.Menus.Top!.SelectedButtonId = StockUiItems.ManualSortButton;
+            h.Menus.Activate();
+            Assert.True(satchel.IsManualSort);
+            h.SelectItem(satchel, EchoDrops);
+            h.Menus.Activate();
+            h.SelectItem(satchel, Chestnut);
+            h.Menus.Activate();
+            Assert.Equal(new ushort[] { Chestnut, EchoDrops }, satchel.ItemRows.Select(r => r.ItemId));
+            Assert.Same(satchel, h.Menus.Top);
+            Assert.Empty(h.Moves);
+        }
+
         /// <summary>#1482: a storage opened in the Mog House prints the moogle's line each time; elsewhere none.</summary>
         [Fact]
         public void ViewHouse_MoogleLine_OnlyInTheMogHouse()
