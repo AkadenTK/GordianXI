@@ -93,6 +93,10 @@ namespace Gordian.Core.Tests.Network
             private readonly List<Timer> _pending = new();
             private long _ticks = 1_000_000;
 
+            /// <summary>How far off each timer fires in turn, in milliseconds (negative: early). None: exactly on time.</summary>
+            public double[] TimerErrorsMs { get; init; } = [];
+            private int _fired;
+
             public override long TimestampFrequency => TimeSpan.TicksPerSecond;
             public override long GetTimestamp() => Interlocked.Read(ref _ticks);
             public double Seconds => GetTimestamp() / (double)TimeSpan.TicksPerSecond;
@@ -157,7 +161,8 @@ namespace Gordian.Core.Tests.Network
                 {
                     next = _pending.MinBy(t => t.Due)!;
                     _pending.Remove(next);
-                    _ticks = Math.Max(_ticks, next.Due);
+                    long errorTicks = TimerErrorsMs.Length == 0 ? 0 : TimeSpan.FromMilliseconds(TimerErrorsMs[_fired++ % TimerErrorsMs.Length]).Ticks;
+                    _ticks = Math.Max(_ticks, next.Due + errorTicks);
                 }
                 next.Fire();
                 await WaitUntilWaitingAsync(ended);
@@ -472,6 +477,30 @@ namespace Gordian.Core.Tests.Network
             await h.StartAsync();
             await RunForAsync(clock, 30);
             Assert.InRange(times[^1] - times[^2], 0.249, 0.252);
+        }
+
+        /// <summary>
+        /// Real timers wake a little early or late. Neither may cost a cycle, on a healthy link or a silent one, where a long
+        /// wait is taken in parts: every gap is the last one plus its step, give or take the timers' error.
+        /// </summary>
+        [Theory]
+        [InlineData(SendCycle.Retail, true)]
+        [InlineData(SendCycle.PacketFlow, true)]
+        [InlineData(SendCycle.Retail, false)]
+        public async Task TimersThatWakeEarlyOrLate_SkipNoCycle(SendCycle cycle, bool answers)
+        {
+            var clock = new SteppedClock { TimerErrorsMs = [-3, 5, 15, -2, 0, 12, -1, 8, 15] };
+            await using var h = new Harness(cycle, clock) { Answers = answers };
+            var times = RecordSendTimes(h, clock);
+            await h.StartAsync();
+            await RunForAsync(clock, 60);
+
+            double interval = h.Session.SendInterval.TotalSeconds;
+            for (int i = 1; i < times.Count; i++)
+            {
+                double expected = interval + (answers ? 0 : (i - 1) * 0.05);
+                Assert.InRange(times[i] - times[i - 1], expected - 0.025, expected + 0.025);
+            }
         }
 
         /// <summary>The slowed cycle does not hold up the watchdog: the session still ends at 90 s, between two datagrams.</summary>

@@ -1362,8 +1362,7 @@ namespace Gordian.Core.Network
         /// </summary>
         private void NoteDatagramSentLocked()
         {
-            bool answered = Volatile.Read(ref _answeredSinceSend);
-            Volatile.Write(ref _answeredSinceSend, false);
+            bool answered = Interlocked.Exchange(ref _answeredSinceSend, false);
             if (Profile.SendCycle != SendCycle.Retail) return;
             _sendSlowdown = answered
                 ? Math.Max(0, _sendSlowdown - AnsweredSendIntervalStep.TotalSeconds)
@@ -1419,13 +1418,16 @@ namespace Gordian.Core.Network
             {
                 _loopRestarts = restarts;
                 _loopCycle = 0;
+                _loopTarget = 0;
             }
             long anchor = Volatile.Read(ref _cycleAnchor);
             double interval = SendInterval.TotalSeconds;
             double elapsed = _time.GetElapsedTime(anchor).TotalSeconds - Volatile.Read(ref _cycleDelay);
             // The next cycle after the last one sent and after now: a stall past several cycles sends once, not a burst, and
-            // a timer that wakes a little early does not send the same cycle twice.
-            long cycle = Math.Max(_loopCycle + 1, (long)Math.Floor(elapsed / interval) + 1);
+            // a timer that wakes a little early does not send the same cycle twice. A wait taken in parts keeps the cycle it
+            // began with, so a timer that wakes late in its last part still sends it.
+            long cycle = _loopTarget > _loopCycle ? _loopTarget : Math.Max(_loopCycle + 1, (long)Math.Floor(elapsed / interval) + 1);
+            _loopTarget = cycle;
             double wait = cycle * interval - elapsed;
             // Half a millisecond over is rounding, not a slowed cycle.
             bool slowed = wait > interval + 0.0005;
@@ -1436,9 +1438,10 @@ namespace Gordian.Core.Network
             return true;
         }
 
-        /// <summary>The send loop's own count: the restart it counts from and the last cycle it woke for.</summary>
+        /// <summary>The send loop's own count: the restart it counts from, the last cycle it woke for and the one it waits for.</summary>
         private int _loopRestarts;
         private long _loopCycle;
+        private long _loopTarget;
 
         private async Task OutboundNetworkFlushLoopAsync(Socket socket, CancellationToken token)
         {
