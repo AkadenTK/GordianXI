@@ -159,6 +159,11 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(menus.OpenMainMenu());
             Receive();
             Assert.True(menus.IsOpen);
+
+            // Once in the zone, the next zone change closes them again.
+            session.World.NotifyZoneEntered(231);
+            Receive();
+            Assert.Equal(open, menus.IsOpen);
         }
 
         [Fact]

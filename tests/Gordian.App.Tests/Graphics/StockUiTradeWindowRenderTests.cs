@@ -83,5 +83,52 @@ namespace Gordian.App.Tests.Graphics
             Assert.True(coin, "no Current Gil coin");
             Assert.True(screen.HasLightPixel(pixels, gx + 80, gx + 104, moneyY + 36), "no gil held under Current Gil");
         }
+
+        [Fact]
+        public void AGreyedRowOfTheItemList_StaysGreyUnderTheCursor()
+        {
+            using var screen = StockUiOffscreen.TryCreate();
+            if (screen == null) return;
+
+            // #1588: a Warp Ring (Ex) cannot be traded to a player, a Copper Ring can.
+            int plain = CursorRowPeak(13454, false), grey = CursorRowPeak(28540, true);
+            Assert.True(grey < plain - 60, $"the greyed row under the cursor is not grey: peak {grey} vs {plain}");
+
+            int CursorRowPeak(ushort item, bool greyed)
+            {
+                var inventory = new InventoryState();
+                inventory.SetContainerSizes(ContainerId.Inventory, 30, 30);
+                inventory.SetItem(ContainerId.Inventory, 1, item, 1, ItemLockFlag.Normal);
+                var menus = new StockUiMenuController
+                {
+                    Library = screen.Library,
+                    Inventory = inventory,
+                    ItemLookup = id => screen.Resources.TryGetItem(id, out var record) ? record : null,
+                    TradeTargetOf = id => new StockUiTradeTarget(id ?? 0, 0x405, "Cybin", StockUiTradeTargetKind.Player),
+                };
+                inventory.TradeResultReceived += menus.OnTradeResult;
+                inventory.SetTradeStatus(TradeResultKind.Start, 0x01020304, 0x405);
+                menus.TradeWindow!.SelectedButtonId = 1;
+                menus.Activate();
+                var list = menus.Top!;
+                Assert.Equal(StockUiItemListKind.Picker, list.ItemListKind);
+                Assert.Equal(greyed, list.ItemRows[0].Greyed);
+                var frame = list.Menu.Frame;
+                var placement = StockUiLayout.Place(frame.Anchor, frame.X, frame.Y, frame.Width, frame.Height, 1, screen.Width, screen.Height);
+                var layout = new StockUiScreen(screen.Width, screen.Height, null);
+                byte[] pixels = screen.Render(r => StockUiMenuWindow.Draw(r, screen.Library, screen.Font, list, placement, 0, logFont: screen.LogFont, screen: layout), $"gpu_trade_row_{item}.png");
+                // The first row's name, right of its icon.
+                int peak = 0;
+                for (int y = (int)placement.Y + 6; y < (int)placement.Y + 22; y++)
+                {
+                    for (int x = (int)placement.X + 28; x < (int)placement.X + 98; x++)
+                    {
+                        var p = screen.Pixel(pixels, x, y);
+                        peak = Math.Max(peak, Math.Max(p.R, Math.Max(p.G, p.B)));
+                    }
+                }
+                return peak;
+            }
+        }
     }
 }

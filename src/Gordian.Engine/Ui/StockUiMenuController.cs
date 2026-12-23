@@ -1102,13 +1102,16 @@ namespace Gordian.Engine.Ui
                 if (menu is { IsTradeWindow: true, IsNpcTrade: false } && !ReferenceEquals(menu, ended)) trade = menu;
             }
             if (shop) EndShopSession();
+            bool closeRest = false;
             if (trade != null)
             {
-                _closeMenusAfterTrade = false; // this trade has ended, and the menus with it
+                closeRest = _closeMenusAfterTrade;
+                _closeMenusAfterTrade = false;
                 _ = SendTradeCancelAsync(trade);
                 // Retail prints the line itself here: the server answers only the partner (KO on local LSB, 2026-12-23, #1581).
                 PostTradeLine(StockUiTrade.ResultMessage(TradeResultKind.Cancel), trade.TradePartner.Name);
             }
+            if (closeRest) CloseAll(); // a click on a menu under the trade leaves that menu up
             Changed?.Invoke();
         }
 
@@ -3536,7 +3539,7 @@ namespace Gordian.Engine.Ui
             if (edit is { } e) changed |= ApplyEdit(e.Key, e.Value);
             if (changed) Changed?.Invoke();
             if (cue is { } c) SoundCue?.Invoke(c);
-            if (activate) ConfirmWithCue();
+            if (activate && IsOpen) ConfirmWithCue();
             return true;
         }
 
