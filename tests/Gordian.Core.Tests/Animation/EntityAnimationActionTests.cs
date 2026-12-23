@@ -101,6 +101,26 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>
+        /// Two loaded banks can hold a routine of one name: the bank loaded last wins, one loaded again included (#456, Tenzen's
+        /// second <c>odo0</c> in Upper Jeuno event 10221).
+        /// </summary>
+        [Fact]
+        public void AddEventMotionBank_LoadedAgain_IsTheOneItsRoutinePlaysFrom()
+        {
+            static EventMotionBank Bank(int file, string clip, int ticks) => new(file, [Clip(clip, ticks / 60f)],
+                [MotionRoutineDecoder.Decode(MotionRoutineBuilder.Routine(ticks, MotionRoutineBuilder.PlayClip(clip[..3] + "?", 0, ticks, 4, 4, 1)), "odo0")!]);
+            EventMotionBank first = Bank(32531, "sc00", 160), second = Bank(49797, "aaf0", 112);
+            var state = new EntityAnimationState();
+
+            Assert.True(state.AddEventMotionBank(first));
+            Assert.True(state.AddEventMotionBank(second));
+            Assert.Equal(112, state.GetRoutineFrames("odo0"));
+            Assert.False(state.AddEventMotionBank(first)); // not new: its motion read is not waited for again
+            Assert.Equal(160, state.GetRoutineFrames("odo0"));
+            Assert.Equal(new[] { second, first }, state.EventMotionBanks);
+        }
+
+        /// <summary>
         /// An event gesture that replaces another blends from the looping clip as it plays (#968): the looping clip, long past
         /// its own length, blends on as a loop instead of jumping to its last frame; one played once blends from where it holds.
         /// </summary>
