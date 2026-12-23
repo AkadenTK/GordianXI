@@ -304,6 +304,124 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(-10.0f, localEnt.Position.Y, 2);
         }
 
+        /// <summary>A player standing at <paramref name="feet"/> on the lift of <see cref="LiftWorld"/>, its tick and its clock.</summary>
+        private sealed class Rider
+        {
+            private readonly Gordian.Engine.Input.PlayerLocomotionController _controller;
+
+            public Rider(WorldState world, float feet, double clock)
+            {
+                World = world;
+                Clock = clock;
+                var player = new LocalPlayerState { ServerId = 0x1001 };
+                Entity = new PlayerEntity(player.ServerId, 1) { Position = new Vector3(-56, feet, -12), IsSpawned = true };
+                world.UpsertEntity(Entity);
+                _controller = new Gordian.Engine.Input.PlayerLocomotionController(new Gordian.Engine.Input.InputState(),
+                    Gordian.Engine.Input.InputProfile.CreateCompact(), world, player) { PlatformClock = () => Clock };
+            }
+
+            public WorldState World { get; }
+            public PlayerEntity Entity { get; }
+            public double Clock { get; set; }
+            public string Riding => _controller.RidingPlatformId;
+            public float CarHeight => MovingPlatforms.Evaluate(World.Collision, World, Clock).Single(p => !p.Platform.IsDoor).Height;
+
+            /// <summary>One tick <paramref name="seconds"/> after the last; the App hands the controller at most 100 ms of it.</summary>
+            public void Tick(double seconds = 1.0 / 60.0)
+            {
+                Clock += seconds;
+                _controller.Update(TimeSpan.FromSeconds(Math.Min(seconds, 0.1)));
+            }
+        }
+
+        /// <summary>A tick long enough for the car to move past a step keeps its rider on it, up and down (#1625).</summary>
+        [Theory]
+        [InlineData(MovingPlatforms.AnimationUp, 2.0f, -10.0f, 0.45)]
+        [InlineData(MovingPlatforms.AnimationDown, -10.0f, 2.0f, 0.45)]
+        [InlineData(MovingPlatforms.AnimationUp, 2.0f, -10.0f, 2.0)]
+        [InlineData(MovingPlatforms.AnimationDown, -10.0f, 2.0f, 2.0)]
+        [InlineData(MovingPlatforms.AnimationDown, -10.0f, 2.0f, 20.0)] // the whole leg in one tick
+        public void Locomotion_SlowFrame_KeepsTheRider(byte animation, float from, float to, double stall)
+        {
+            var (world, elevator) = LiftWorld(from);
+            world.Collision!.Doors = new[] { new DoorBlocker("_3z4", new Vector3(-56, -4.0f, -12), 0f, new Vector3(5f, 12.06f, 5f)) }; // a shaft door's top at -10.03
+            elevator.AnimationState = animation;
+            elevator.TransportStartSeconds = 1000;
+            var rider = new Rider(world, from, 999.9);
+            for (int tick = 0; tick < 60; tick++) rider.Tick();
+            Assert.Equal("@6l0", rider.Riding);
+
+            rider.Tick(stall);
+            Assert.Equal("@6l0", rider.Riding);
+            Assert.Equal(rider.CarHeight, rider.Entity.Position.Y, 3);
+
+            for (int tick = 0; tick < 600; tick++) rider.Tick();
+            Assert.Equal(to, rider.Entity.Position.Y, 2);
+        }
+
+        /// <summary>A leg that starts during the slow frame takes the rider too: it leaves from the stop the car stood at (#1625).</summary>
+        [Fact]
+        public void Locomotion_LegStartingDuringASlowFrame_KeepsTheRider()
+        {
+            var (world, elevator) = LiftWorld(2.0f);
+            elevator.AnimationState = MovingPlatforms.AnimationDown;
+            elevator.TransportStartSeconds = 1000;
+            var rider = new Rider(world, 2.0f, 1010.0);
+            rider.Tick();
+
+            elevator.AnimationState = MovingPlatforms.AnimationUp;
+            elevator.TransportStartSeconds = 1011;
+            rider.Tick(2.0);
+            Assert.InRange(rider.Entity.Position.Y, -1.0f, 1.0f);
+            Assert.Equal(rider.CarHeight, rider.Entity.Position.Y, 3);
+        }
+
+        /// <summary>A car that jumps (a leg from elsewhere, its elevator gone, a corrected clock) leaves its rider, as before #1625.</summary>
+        [Theory]
+        [InlineData("leg")]
+        [InlineData("elevator")]
+        [InlineData("clock")]
+        public void Locomotion_PlatformJump_DoesNotThrowTheRider(string cause)
+        {
+            var (world, elevator) = LiftWorld(2.0f);
+            elevator.TransportStartSeconds = 1000;
+            var rider = new Rider(world, 2.0f, 999.9);
+            for (int tick = 0; tick < 60; tick++) rider.Tick();
+            float feet = rider.Entity.Position.Y;
+
+            switch (cause)
+            {
+                case "leg": elevator.TransportStartSeconds = 994; break;
+                case "elevator": elevator.IsSpawned = false; break;
+                case "clock":
+                    world.Clock.SetServerClockOffset(3);
+                    rider.Clock += 3.0;
+                    break;
+            }
+            rider.Tick();
+            Assert.True(MathF.Abs(rider.CarHeight - feet) > 1.0f);
+            Assert.Equal(feet, rider.Entity.Position.Y, 3);
+            Assert.Equal(string.Empty, rider.Riding);
+        }
+
+        /// <summary>A player no longer where the car was at the last tick, or out of its footprint, isn't pulled along by a slow frame.</summary>
+        [Theory]
+        [InlineData(-56f, 1.9f)] // placed on the shaft floor below the car
+        [InlineData(-45f, -4.0f)] // beside the shaft
+        public void Locomotion_SlowFrame_LeavesAPlayerWhoLeftTheCar(float x, float y)
+        {
+            var (world, elevator) = LiftWorld(2.0f);
+            elevator.TransportStartSeconds = 1000;
+            var rider = new Rider(world, 2.0f, 999.9);
+            for (int tick = 0; tick < 240; tick++) rider.Tick();
+            Assert.Equal("@6l0", rider.Riding);
+
+            rider.Entity.Position = new Vector3(x, y, -12);
+            rider.Tick(0.45);
+            Assert.Equal(y, rider.Entity.Position.Y, 3);
+            Assert.Equal(string.Empty, rider.Riding);
+        }
+
         /// <summary>
         /// A closed shaft door whose top lies over the edge of the car doesn't take its rider off, up or down (Palborough Mines'
         /// <c>_3z4</c> over <c>@3z0</c>, #1463).

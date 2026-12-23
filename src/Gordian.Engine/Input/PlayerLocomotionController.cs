@@ -229,6 +229,8 @@ namespace Gordian.Engine.Input
         private bool _airborne;
         private float _fallSpeed;
         private PlatformHeight[] _platforms = Array.Empty<PlatformHeight>();
+        private double _platformClock; // when _platforms was evaluated, and the server clock offset it was read with
+        private long _platformClockOffset;
         private readonly List<DoorBlocker> _closedDoors = new(); // refilled each tick (#724)
 
         /// <summary>
@@ -237,6 +239,14 @@ namespace Gordian.Engine.Input
         internal Func<double>? PlatformClock { get; set; }
 
         private double PlatformNow() => PlatformClock?.Invoke() ?? _world.Clock.GetEarthSecondsSinceEpoch(DateTime.UtcNow);
+
+        /// <summary>Places the zone's platforms (<see cref="_platforms"/>) where they are now.</summary>
+        private void EvaluatePlatforms()
+        {
+            _platformClockOffset = _world.Clock.ServerClockOffsetSeconds;
+            _platformClock = PlatformNow();
+            _platforms = MovingPlatforms.Evaluate(_world.Collision, _world, _platformClock);
+        }
 
         /// <summary>
         /// Downward acceleration of a falling player, in yalms per second squared. Fitted to a Windower capture of three
@@ -1508,11 +1518,17 @@ namespace Gordian.Engine.Input
             }
 
             var previousPlatforms = _platforms;
-            double platformClock = PlatformNow();
-            _platforms = MovingPlatforms.Evaluate(_world.Collision, _world, platformClock);
+            double previousClock = _platformClock;
+            long previousOffset = _platformClockOffset;
+            EvaluatePlatforms();
             ZoneDoors.EvaluateClosed(_world.Collision, _world, _closedDoors);
-            LogPlatformJumps(previousPlatforms, platformClock);
-            RideMovingPlatform(localEnt);
+            // Where the present legs put the platforms at the last tick, for one that has moved far since; with the clock corrected
+            // in between, the two can't be compared.
+            var retraced = PlatformMovedFar(previousPlatforms) && previousOffset == _platformClockOffset
+                ? MovingPlatforms.Evaluate(_world.Collision, _world, previousClock)
+                : Array.Empty<PlatformHeight>();
+            LogPlatformJumps(previousPlatforms, retraced);
+            RideMovingPlatform(localEnt, previousPlatforms, retraced);
             DropThroughOpenedDoor(localEnt);
 
             // A fall, once started by stepping off a height, continues whether or not the player keeps moving.
@@ -2031,7 +2047,7 @@ namespace Gordian.Engine.Input
             var collision = _world.Collision;
             if (collision == null) return;
             // Until the next tick _platforms holds the last zone's, which miss a closed drop floor under the arrival (#1463).
-            _platforms = MovingPlatforms.Evaluate(collision, _world, PlatformNow());
+            EvaluatePlatforms();
             // Under the floor (#427): rise onto the highest floor within ArrivalRiseLimit above the feet.
             if (!TryFindGround(collision, localEnt.Position, FootRadius, out var ground)
                 && !collision.TryGetGround(localEnt.Position, ArrivalRiseLimit, MaxFallDistance, out ground)) return;
@@ -2191,14 +2207,17 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Carries a player standing on a moving platform with it, even while it stands still: the legacy client moves
-        /// riders itself, and the server keeps whatever position the client reports.
+        /// riders itself, and the server keeps whatever position the client reports. A player already riding goes with the
+        /// platform however far it moved since the last tick (#1625: a stall of 150 ms takes a fast lift past a step), unless
+        /// it jumped (<see cref="MovedAlongItsLeg"/>); anyone else is taken up within a step of its floor.
         /// </summary>
-        private void RideMovingPlatform(WorldEntity localEnt)
+        private void RideMovingPlatform(WorldEntity localEnt, PlatformHeight[] previous, PlatformHeight[] retraced)
         {
             if (_platforms.Length == 0 || _airborne || (EffectiveCollision & CollisionLayers.Ground) == 0) return;
             var feet = localEnt.Position;
             string riding = string.Empty;
-            if (MovingPlatforms.TryGetPlatformUnder(_platforms, feet, StepUpHeight, StepUpHeight, out var platform) && !platform.Platform.IsDoor)
+            if (TryKeepRiding(feet, previous, retraced, out var platform)
+                || (MovingPlatforms.TryGetPlatformUnder(_platforms, feet, StepUpHeight, StepUpHeight, out platform) && !platform.Platform.IsDoor))
             {
                 localEnt.Position = feet with { Y = platform.Height };
                 riding = platform.Platform.Id;
@@ -2215,6 +2234,59 @@ namespace Gordian.Engine.Input
                     : $"Stopped riding {_ridingPlatformId}: feet ({feet.X:F2},{feet.Y:F3},{feet.Z:F2}){nearby}");
                 _ridingPlatformId = riding;
             }
+        }
+
+        /// <summary>
+        /// The platform the player rode at the last tick, when it has moved far along its leg since and the feet, still inside
+        /// its footprint, are where it was then (a player the server placed elsewhere in the shaft has left it).
+        /// </summary>
+        private bool TryKeepRiding(Vector3 feet, PlatformHeight[] previous, PlatformHeight[] retraced, out PlatformHeight platform)
+        {
+            platform = default;
+            if (_ridingPlatformId.Length == 0) return false;
+            foreach (var last in previous)
+            {
+                if (last.Platform.IsDoor || last.Platform.Id != _ridingPlatformId) continue;
+                if (!last.Platform.Contains(feet.X, feet.Z) || MathF.Abs(last.Height - feet.Y) > StepUpHeight) return false;
+                return MovedAlongItsLeg(last, retraced) && TryFindPlatform(_platforms, last.Platform, out platform);
+            }
+            return false;
+        }
+
+        /// <summary>A platform that moves further than this (yalms) between two ticks is checked for a jump: about 75 ms of the fastest lift.</summary>
+        private const float FarPlatformMove = 0.3f;
+
+        /// <summary>Whether an elevator moved further than <see cref="FarPlatformMove"/> since <paramref name="previous"/>.</summary>
+        private bool PlatformMovedFar(PlatformHeight[] previous)
+        {
+            foreach (var last in previous)
+            {
+                if (!last.Platform.IsDoor && TryFindPlatform(_platforms, last.Platform, out var now)
+                    && MathF.Abs(now.Height - last.Height) > FarPlatformMove) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Whether a platform got from where it was at the last tick to where it is now by its leg, however long the tick, and
+        /// not by a jump (its elevator first seen, a leg that starts elsewhere, the clock corrected): its present leg, traced
+        /// back to the last tick's time (<paramref name="retraced"/>), has it where it was. A leg that started since then
+        /// traces back to the stop it left.
+        /// </summary>
+        private static bool MovedAlongItsLeg(PlatformHeight last, PlatformHeight[] retraced) =>
+            TryFindPlatform(retraced, last.Platform, out var then) && MathF.Abs(then.Height - last.Height) <= MovingPlatforms.LevelTolerance;
+
+        /// <summary>The entry of this very <paramref name="platform"/> (another zone's lift can share its id).</summary>
+        private static bool TryFindPlatform(PlatformHeight[] platforms, MovingPlatform platform, out PlatformHeight found)
+        {
+            foreach (var candidate in platforms)
+            {
+                if (!ReferenceEquals(candidate.Platform, platform)) continue;
+                found = candidate;
+                return true;
+            }
+            found = default;
+            return false;
         }
 
         /// <summary>
@@ -2249,24 +2321,23 @@ namespace Gordian.Engine.Input
         public string RidingPlatformId => _ridingPlatformId;
 
         /// <summary>
-        /// Diagnostics: logs a platform that moved further in one tick than any leg could (an elevator glitch).
+        /// Diagnostics: logs a platform that jumped since the last tick (an elevator glitch), not one that a slow frame let
+        /// travel far along its leg (<see cref="MovedAlongItsLeg"/>).
         /// </summary>
-        private void LogPlatformJumps(PlatformHeight[] previous, double clock)
+        private void LogPlatformJumps(PlatformHeight[] previous, PlatformHeight[] retraced)
         {
-            if (previous.Length != _platforms.Length) return;
-            for (int i = 0; i < _platforms.Length; i++)
+            foreach (var last in previous)
             {
-                if (_platforms[i].Platform.IsDoor) continue;
-                float moved = MathF.Abs(_platforms[i].Height - previous[i].Height);
-                if (moved <= 0.3f) continue;
+                if (last.Platform.IsDoor || !TryFindPlatform(_platforms, last.Platform, out var now)) continue;
+                if (MathF.Abs(now.Height - last.Height) <= FarPlatformMove || MovedAlongItsLeg(last, retraced)) continue;
                 string detail = "no elevator";
                 foreach (var entity in _world.Entities)
                 {
                     if (entity.Type != EntityType.Elevator) continue;
-                    if (!ReferenceEquals(MovingPlatforms.PlatformOf(_world.Collision!.MovingPlatforms, entity), _platforms[i].Platform)) continue;
+                    if (!ReferenceEquals(MovingPlatforms.PlatformOf(_world.Collision!.MovingPlatforms, entity), now.Platform)) continue;
                     detail = $"elevator 0x{entity.ServerId:X8} anim={entity.AnimationState} stamp={entity.TransportStartSeconds} observed={entity.TransportObservedSeconds:F3} legStart={MovingPlatforms.LegStart(entity, _world.TransportClockSkewSeconds):F3}";
                 }
-                Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.Elevator, $"Platform {_platforms[i].Platform.Id} jumped {previous[i].Height:F3} -> {_platforms[i].Height:F3} at clock {clock:F3}; {detail}");
+                Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.Elevator, $"Platform {now.Platform.Id} jumped {last.Height:F3} -> {now.Height:F3} at clock {_platformClock:F3}; {detail}");
             }
         }
 
