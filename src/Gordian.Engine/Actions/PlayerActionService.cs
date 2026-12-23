@@ -86,7 +86,7 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// The log lines of a refused command, as retail prints them, all white: <paramref name="preface"/> when there is one,
-        /// the typed line with its placeholders filled in after "&gt;&gt; ", then <see cref="CommandErrorText"/> (#1015, #1064).
+        /// the typed line as <see cref="PlayerActionService.ExpandRefusedLine"/> echoes it after "&gt;&gt; ", then <see cref="CommandErrorText"/> (#1015, #1064).
         /// </summary>
         public static IEnumerable<string> CommandErrorLines(string preface, string echoedLine)
         {
@@ -2322,31 +2322,27 @@ namespace Gordian.Engine.Actions
         /// 2026-12-13: a Pebble or a Maple log <c>&lt;me&gt;</c> and Echo Drops on another player all went out as 0x037. The
         /// client refuses with its command error only what it cannot send: no item of that name, a worn item that cannot be
         /// used (the Bronze cap on your head; off, it went out), no target given (even with one selected), a name no one near
-        /// has, or <c>&lt;t&gt;</c> with nothing targeted.
+        /// has, or a placeholder that stands for nobody (<c>&lt;t&gt;</c> with nothing targeted, <c>&lt;bt&gt;</c> out of a fight
+        /// even with something targeted, #1548). <c>&lt;st&gt;</c> and its kin open the sub-target cursor.
         /// </summary>
         public async Task<PlayerActionResult> UseItemCommandAsync(string args)
         {
             var (name, targetText) = StockUiItems.SplitName(args);
             if (name.Length == 0) return PlayerActionResult.CommandError(ChatCommandResultKind.ItemUse); // retail: /item alone (#1064)
             var inventory = Menus.Inventory;
-            var module = InventoryModule;
-            if (inventory == null || module == null) return PlayerActionResult.Fail("/item is unavailable: no inventory.", ChatCommandResultKind.ItemUse);
+            if (inventory == null || InventoryModule == null) return PlayerActionResult.Fail("/item is unavailable: no inventory.", ChatCommandResultKind.ItemUse);
             var item = StockUiItems.FindItem(inventory, Menus.ItemLookup, name, StockUiItems.UsableContainers);
             if (item == null) return PlayerActionResult.CommandError(ChatCommandResultKind.ItemUse); // retail: /item "Fooxyz" (#1064)
             var record = StockUiShop.Lookup(Menus.ItemLookup, item.ItemId);
             bool worn = StockUiItems.EquippedSlots(inventory).Contains((item.Container, item.Slot));
             if (worn && !StockUiItems.IsUsable(record, worn)) return PlayerActionResult.CommandError(ChatCommandResultKind.ItemUse);
+            if (ChatCommandRouter.IsTargetToken(targetText) && !IsSelfWord(targetText))
+            {
+                return await RunOnPlaceholderAsync(targetText, record?.Name ?? name, ItemTargetFlags.ToActionTargets(record?.ValidTargets ?? 0), ActionKind.Item,
+                    item.ItemId, ChatCommandResultKind.ItemUse, entity => SendItemAsync(item.Container, item.Slot, entity.ServerId, entity.TargetIndex), item.Container, item.Slot).ConfigureAwait(false);
+            }
             if (ResolveItemTarget(targetText) is not { } t) return PlayerActionResult.CommandError(ChatCommandResultKind.ItemUse);
-            try
-            {
-                await module.UseItemAsync(t.ServerId, t.TargetIndex, 0, item.Slot, item.Container).ConfigureAwait(false);
-                return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.ItemUse);
-            }
-            catch (Exception ex)
-            {
-                GordianLog.Error(LogCategories.Action, $"/item failed: {ex.Message}", ex);
-                return PlayerActionResult.Fail($"/item failed: {ex.Message}", ChatCommandResultKind.ItemUse);
-            }
+            return await SendItemAsync(item.Container, item.Slot, t.ServerId, t.TargetIndex).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -2415,21 +2411,21 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Whom <c>/item</c> uses an item on: <c>&lt;me&gt;</c>, <c>&lt;t&gt;</c> (other <c>&lt;...&gt;</c> tokens take the current
-        /// target too, until the sub-target cursor exists) or a name; null for none given, nothing targeted or no one of that
-        /// name near. Whether the item can reach the target is the server's to answer, as retail leaves it (#1089).
+        /// Whom <c>/item</c> uses an item on when its target is no placeholder but <c>&lt;me&gt;</c>: yourself or a name; null for
+        /// none given or no one of that name near. Whether the item can reach the target is the server's to answer, as retail
+        /// leaves it (#1089).
         /// </summary>
         private StockUiItemTarget? ResolveItemTarget(string targetText)
         {
             string text = targetText.Trim();
             if (text.Length == 0) return null;
-            string token = text.Trim('<', '>').Trim();
-            if (token.Equals("me", StringComparison.OrdinalIgnoreCase) || token.Equals("self", StringComparison.OrdinalIgnoreCase)) return SelfItemTarget();
-            WorldEntity? entity;
-            if (text.StartsWith('<')) entity = CurrentTarget;
-            else if (!_world.TryGetByName(token, out entity)) entity = null;
-            return entity == null ? null : new StockUiItemTarget(entity.ServerId, entity.TargetIndex, entity.Name);
+            if (IsSelfWord(text)) return SelfItemTarget();
+            return _world.TryGetByName(text, out var entity) && entity != null ? new StockUiItemTarget(entity.ServerId, entity.TargetIndex, entity.Name) : null;
         }
+
+        /// <summary>Whether an <c>/item</c> target is yourself: <c>me</c> or <c>self</c>, with or without brackets.</summary>
+        private static bool IsSelfWord(string target) =>
+            target.Trim('<', '>', ' ').ToLowerInvariant() is "me" or "self";
 
         /// <summary>
         /// The Items window's target for an item (the controller's <see cref="StockUiMenuController.ItemUseTarget"/>): the
@@ -4102,6 +4098,12 @@ namespace Gordian.Engine.Actions
                     return await RunTypedActionAsync(ActionKind.JobAbility, cmd).ConfigureAwait(false);
 
                 case ChatCommandResultKind.CombatRanged:
+                    // A placeholder that stands for nobody is the command error even with something targeted (#1548).
+                    if (cmd.TargetServerId == 0 && cmd.TargetName is { Length: > 0 } rangedTarget)
+                    {
+                        return await RunOnPlaceholderAsync($"<{rangedTarget}>", "Ranged Attack", ActionTargetFlags.Enemy, ActionKind.WeaponSkill, 0,
+                            cmd.Kind, entity => ShootAsync(entity.ServerId, entity.TargetIndex)).ConfigureAwait(false);
+                    }
                     return await ShootAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
 
                 case ChatCommandResultKind.CombatAssist:

@@ -469,6 +469,7 @@ namespace Gordian.Engine.Sessions
             Macros.Runner.IsSubTargeting = () => ActionService.SubTargeting != null;
             Locomotion.Macros = Macros;
             Chat.ExpandTokens = ActionService.ExpandChatTokens;
+            Chat.ExpandRefused = ActionService.ExpandRefusedLine;
             Chat.Macros = () => Macros.Library;
             Events.Attach(NetworkManager.Progression, ProgressionModule, World, LocalPlayer, Chat, ActionService.Menus, () => CharacterName,
                 Party, index => _ = EntityModule.RequestEntityInfoAsync(index, sendNow: false));
