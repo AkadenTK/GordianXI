@@ -307,11 +307,11 @@ public class ViewportKeyboardRoutingTests
     });
 
     /// <summary>
-    /// #1612: with the chat line open over Key Assignment, a clicked row takes the pointer and buzzes but does not wait, and
-    /// the line keeps the keyboard. With the line closed the same click waits.
+    /// #1612, as retail (local LSB, 2026-12-23): menus under an open chat line ignore the mouse, so a clicked Key Assignment
+    /// row takes neither the pointer nor the keyboard. With the line closed the same click waits.
     /// </summary>
     [Fact]
-    public Task KeyAssignmentRowClickedWithChatOpen_LeavesTheKeyboardToChat() => Run(() =>
+    public Task MenusUnderAnOpenChatLine_IgnoreTheMouse() => Run(() =>
     {
         using var session = Session(new InputProfileHub(Compact(KeyboardMode.Compact2)));
         using var shell = new Shell(session);
@@ -324,12 +324,13 @@ public class ViewportKeyboardRoutingTests
         menus.SoundCue += cues.Add;
 
         session.Chat.Input.Open();
-        Assert.True(menus.OnMouseDown(Gordian.Engine.Input.MouseButton.Left, 10, 24)); // the second row
-        menus.OnMouseUp(Gordian.Engine.Input.MouseButton.Left, 10, 24);
-        session.Locomotion.Update(Tick);
-        Assert.Equal(2, list.SelectedButtonId);
+        Assert.True(menus.OnMouseMove(10, 24)); // the second row
+        Click(Gordian.Engine.Input.MouseButton.Left);
+        Click(Gordian.Engine.Input.MouseButton.Right);
+        Assert.Same(list, menus.Top);
+        Assert.Equal(1, list.SelectedButtonId);
         Assert.False(menus.IsCapturingKeyboard);
-        Assert.Equal(new[] { StockUiSoundCue.Unavailable }, cues);
+        Assert.Empty(cues);
 
         Assert.False(Down(window, Key.Q, PhysicalKey.Q, "q").Handled);
         Text(window, "q");
@@ -339,9 +340,44 @@ public class ViewportKeyboardRoutingTests
         Assert.False(session.Chat.Input.IsOpen);
         Assert.Same(list, menus.Top);
 
-        menus.OnMouseDown(Gordian.Engine.Input.MouseButton.Left, 10, 24);
-        menus.OnMouseUp(Gordian.Engine.Input.MouseButton.Left, 10, 24);
+        Click(Gordian.Engine.Input.MouseButton.Left);
+        Assert.Equal(2, list.SelectedButtonId);
         Assert.True(menus.IsCapturingKeyboard);
+
+        void Click(Gordian.Engine.Input.MouseButton button)
+        {
+            Assert.True(menus.OnMouseDown(button, 10, 24));
+            Assert.True(menus.OnMouseUp(button, 10, 24));
+        }
+    });
+
+    /// <summary>#1612: no chat key opens the line over Key Assignment, and Space starts no wait (retail, local LSB, 2026-12-23).</summary>
+    [Theory]
+    [InlineData(KeyboardMode.Compact2, Key.Space, PhysicalKey.Space, " ", KeyModifiers.None)]
+    [InlineData(KeyboardMode.Full, Key.Space, PhysicalKey.Space, " ", KeyModifiers.None)]
+    [InlineData(KeyboardMode.Compact2, Key.OemQuestion, PhysicalKey.Slash, "/", KeyModifiers.None)]
+    [InlineData(KeyboardMode.Full, Key.OemQuestion, PhysicalKey.Slash, "/", KeyModifiers.None)]
+    [InlineData(KeyboardMode.Full, Key.S, PhysicalKey.S, "s", KeyModifiers.Control)]
+    public Task ChatKeysOverKeyAssignment_OpenNoLine(KeyboardMode mode, Key key, PhysicalKey physical, string text, KeyModifiers modifiers) => Run(() =>
+    {
+        using var session = Session(new InputProfileHub(Compact(mode)));
+        using var shell = new Shell(session);
+        var menus = session.ActionService.Menus;
+        OpenAssignment(menus);
+        var list = menus.Top!;
+
+        Down(shell.Window, key, physical, text, modifiers);
+        Text(shell.Window, text);
+        session.Locomotion.Update(Tick);
+        Up(shell.Window, key, physical);
+        session.Locomotion.Update(Tick);
+        Assert.False(session.Chat.Input.IsOpen);
+        Assert.False(menus.IsCapturingKeyboard);
+        Assert.Same(list, menus.Top);
+
+        menus.CloseAll();
+        Down(shell.Window, key, physical, text, modifiers);
+        Assert.True(session.Chat.Input.IsOpen); // the same key opens it from play
     });
 
     /// <summary>#1612: a chat line an event opens over a waiting row gets the keys; Escape closes it, then ends the wait.</summary>
