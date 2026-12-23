@@ -1269,14 +1269,30 @@ namespace Gordian.Engine.Tests.Ui
         [Theory]
         [InlineData("head", EquipSlotId.Head)]
         [InlineData("Range", EquipSlotId.Ranged)]
-        [InlineData("lear", EquipSlotId.Ear1)]
-        [InlineData("rring", EquipSlotId.Ring2)]
+        [InlineData("l.ear", EquipSlotId.Ear1)]
+        [InlineData("r.ear", EquipSlotId.Ear2)]
+        [InlineData("l.ring", EquipSlotId.Ring1)]
+        [InlineData("L.Ring", EquipSlotId.Ring1)]
+        [InlineData("r.ring", EquipSlotId.Ring2)]
+        [InlineData("ear1", EquipSlotId.Ear1)]
+        [InlineData("ear2", EquipSlotId.Ear2)]
         [InlineData("ring1", EquipSlotId.Ring1)]
+        [InlineData("ring2", EquipSlotId.Ring2)]
         public void TryParseSlot_ReadsRetailSlotWords(string word, EquipSlotId slot)
         {
             Assert.True(StockUiItems.TryParseSlot(word, out var parsed));
             Assert.Equal(slot, parsed);
         }
+
+        /// <summary>#1614: the forms without the dot, and <c>ranged</c>, are retail's command error.</summary>
+        [Theory]
+        [InlineData("lear")]
+        [InlineData("rear")]
+        [InlineData("lring")]
+        [InlineData("rring")]
+        [InlineData("ranged")]
+        [InlineData("ring")]
+        public void TryParseSlot_RefusesWordsRetailRefuses(string word) => Assert.False(StockUiItems.TryParseSlot(word, out _));
 
         [Theory]
         [InlineData("\"Echo Drops\" <me>", "Echo Drops", "<me>")]
