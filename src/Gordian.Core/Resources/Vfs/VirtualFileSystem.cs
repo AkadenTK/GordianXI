@@ -496,9 +496,14 @@ namespace Gordian.Core.Resources.Vfs
             {
                 // Start from the file as it is now (a hand edit since the page opened is kept for anything the page
                 // does not set) and from the pack folders on disk, then apply the page's switches and order.
-                if (VfsConfig.Load(configPath, out var config) == VfsConfigLoad.Unreadable)
+                var load = VfsConfig.Load(configPath, out var config);
+                if (load == VfsConfigLoad.Unreadable)
                 {
                     return false; // saving now would drop what the page does not show
+                }
+                if (load == VfsConfigLoad.Invalid)
+                {
+                    KeepBrokenConfig(configPath);
                 }
                 SyncWithPackFolders(config);
                 config.ApplySettings(settings);
@@ -531,6 +536,21 @@ namespace Gordian.Core.Resources.Vfs
             GordianLog.Info(LogCategories.Vfs, "Mod settings saved to vfs.json: reloading the packs.");
             Reload();
             return true;
+        }
+
+        /// <summary>Copies a <c>vfs.json</c> that does not parse to <c>vfs.json.bad</c> before a Save replaces it, as the other settings files do (#358).</summary>
+        private static void KeepBrokenConfig(string configPath)
+        {
+            string badPath = configPath + ".bad";
+            try
+            {
+                File.Copy(configPath, badPath, overwrite: true);
+                GordianLog.Warn(LogCategories.Vfs, $"vfs.json does not parse and is being replaced; the old text is in {badPath}.");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                GordianLog.Warn(LogCategories.Vfs, $"Could not copy the broken vfs.json to {badPath}: {ex.Message}");
+            }
         }
 
         /// <summary>

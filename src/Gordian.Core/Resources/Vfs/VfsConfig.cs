@@ -61,14 +61,9 @@ namespace Gordian.Core.Resources.Vfs
 
             try
             {
-                var loaded = JsonSerializer.Deserialize<VfsConfig>(File.ReadAllText(configPath), JsonOptions);
-                if (loaded != null)
-                {
-                    config = loaded;
-                    return VfsConfigLoad.Loaded;
-                }
-                GordianLog.Error(LogCategories.Vfs, $"Failed to parse vfs.json from {configPath}: it holds no settings.");
-                return VfsConfigLoad.Invalid;
+                config = JsonSerializer.Deserialize<VfsConfig>(File.ReadAllText(configPath), JsonOptions)
+                         ?? throw new JsonException("it holds no settings.");
+                return VfsConfigLoad.Loaded;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

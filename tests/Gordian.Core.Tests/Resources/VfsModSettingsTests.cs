@@ -182,7 +182,7 @@ namespace Gordian.Core.Tests.Resources
             Assert.False(vfs.IsReloadPending);
         }
 
-        /// <summary>A Save replaces a vfs.json that does not parse with what the page shows (#1621).</summary>
+        /// <summary>A Save replaces a vfs.json that does not parse with what the page shows, and keeps a copy of it (#1621).</summary>
         [Fact]
         public void SaveSettings_ReplacesAVfsJsonThatDoesNotParse()
         {
@@ -195,6 +195,39 @@ namespace Gordian.Core.Tests.Resources
 
             Assert.Equal(VfsConfigLoad.Loaded, VfsConfig.Load(ConfigPath, out var saved));
             Assert.True(Assert.Single(saved.Dats).Enabled);
+            Assert.Equal("{ \"dats\": [", File.ReadAllText(ConfigPath + ".bad"));
+        }
+
+        /// <summary>Breaking vfs.json after a Save that waits for a reload keeps what was saved, not the packs from before it (#1621).</summary>
+        [Fact]
+        public void Reload_WithABrokenVfsJson_AfterASaveWithHotReloadOff_MountsWhatWasSaved()
+        {
+            MakeDatPack("A", "a");
+            WriteConfig(false, ("A", false, 20));
+            using var vfs = new VirtualFileSystem(_game, _resources);
+            Assert.True(vfs.SaveSettings(new VfsSettings(true, false, [new VfsPackChoice("A", true)], [])));
+            Assert.Equal("base", ReadResolved(vfs));
+
+            File.WriteAllText(ConfigPath, "{ \"dats\": [");
+            vfs.Reload();
+
+            Assert.Equal("a", ReadResolved(vfs));
+        }
+
+        /// <summary>A second resources folder whose vfs.json does not parse does not take the first one's settings (#1621).</summary>
+        [Fact]
+        public void Initialize_OnAnotherFolderWithABrokenVfsJson_ForgetsTheFirstFoldersPacks()
+        {
+            MakeDatPack("A", "a");
+            WriteConfig(false, ("A", true, 20));
+            using var vfs = new VirtualFileSystem(_game, _resources);
+            string other = Path.Combine(_root, "other");
+            Directory.CreateDirectory(other);
+            File.WriteAllText(Path.Combine(other, VirtualFileSystem.ConfigFileName), "{ \"dats\": [");
+
+            vfs.Initialize(_game, other);
+
+            Assert.Empty(vfs.GetPacks());
         }
 
         [Fact]
