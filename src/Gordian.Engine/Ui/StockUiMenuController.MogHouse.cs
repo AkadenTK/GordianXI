@@ -209,10 +209,8 @@ namespace Gordian.Engine.Ui
 
         private int StorageOf(ushort itemId) => ItemLookup?.Invoke(itemId)?.FurnitureStorage ?? 0;
 
-        /// <summary>Whether Mog Safe 2 is open to the character; set by the session.</summary>
-        public Func<bool>? MogSafe2Unlocked { get; set; }
-
-        private bool Safe2Locked => MogSafe2Unlocked?.Invoke() == false;
+        /// <summary>Whether Mog Safe 2 is closed to the character: it opens with the second floor (#1596).</summary>
+        private bool Safe2Locked => MogHouse is { SecondFloorUnlocked: false };
 
         /// <summary>The mannequin the open Mannequin window dresses, or null: the camera turns to it and it spins.</summary>
         public FurniturePlacement? OpenMannequin

@@ -136,7 +136,7 @@ namespace Gordian.Engine.Ui
         public const int FloorRemoveAllButton = 2, PieceRemoveButton = 2, PieceRemoveAllButton = 4, MannequinRemoveButton = 3, MannequinRemoveAllButton = 5;
 
         /// <summary>
-        /// What the log shows each time Layout opens: the client prints it itself, no 0x009 or 0x053 came (retail, 2026-11-06). It is
+        /// What the log shows each time Layout opens on the first floor: the client prints it itself, no 0x009 or 0x053 came (retail, 2026-11-06). It is
         /// system message 54 (file 7031), whose <c>17 06</c> before the text is the "Moogle : " the log showed, which the message
         /// formatter does not read yet, so the whole line is held here. It shows in the moogle's pale yellow (local LSB, 2026-12-23, #1619).
         /// </summary>
@@ -222,7 +222,10 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Whether the second floor is unlocked (S2C 0x067 mode 2 <c>MogExpansionFlag</c>, <see cref="LocalCharSync.MogExpansionUnlocked"/>).
-        /// Remodel changes the second floor's style, so the moogle's menu greys it until then, as retail does (#1483).
+        /// Remodel changes the second floor's style, so the moogle's menu greys it until then, as retail does (#1483). Mog Safe 2
+        /// opens with it (the retail client's container access table in XiPackets,
+        /// https://github.com/atom0s/XiPackets/tree/main/world/server/0x001C). The safe's size in S2C 0x01C is no signal:
+        /// LandSandBoat sends one to everyone, and retail greys the safe all the same (local LSB, 2026-12-23, #1596).
         /// </summary>
         bool SecondFloorUnlocked => true;
 

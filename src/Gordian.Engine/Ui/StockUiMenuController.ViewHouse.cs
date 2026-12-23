@@ -130,7 +130,7 @@ namespace Gordian.Engine.Ui
         public static bool IsWardrobe(ContainerId container) =>
             container == ContainerId.Wardrobe || container is >= ContainerId.Wardrobe2 and <= ContainerId.Wardrobe8;
 
-        /// <summary>The moogle's "I'll look after your items, kupo!" as a storage opens in the Mog House (ROM/27/76).</summary>
+        /// <summary>The moogle's "I'll look after your items, kupo!" as a storage opens on the Mog House's first floor (ROM/27/76).</summary>
         public const int MoogleMessage = 46;
         public const string MoogleFallback = "I'll look after your items, kupo!";
 
@@ -264,8 +264,8 @@ namespace Gordian.Engine.Ui
                 PushOpen(menu);
             }
             if (IsLockedLocker(container)) ErrorPosted?.Invoke(StockUiViewHouse.LockerNoAccessMessage);
-            // Every storage, each time it opens, but only in the Mog House: a travelling moogle's Storage prints nothing (retail on
-            // local LSB, 2026-12-22, #1482).
+            // Every storage, each time it opens, but only on the Mog House's first floor: a travelling moogle's Storage prints nothing
+            // (retail on local LSB, 2026-12-22, #1482), nor does one on the second floor (2026-12-23, #1619).
             else if (InMogHouse?.Invoke() == true) PostMoogleLine(StockUiViewHouse.MoogleMessage, StockUiViewHouse.MoogleFallback);
             Changed?.Invoke();
             return menu;

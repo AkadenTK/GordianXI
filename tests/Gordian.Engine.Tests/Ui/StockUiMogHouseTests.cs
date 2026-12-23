@@ -948,13 +948,13 @@ namespace Gordian.Engine.Tests.Ui
         public void Safe2_IsGreyedUntilUnlocked_AndReadsSafe2()
         {
             var h = new Harness();
-            h.Menus.MogSafe2Unlocked = () => false;
+            h.House.SecondFloorUnlocked = false;
             h.Moogle(5);
             h.Menus.ConfirmLayoutCell();
             h.Choose(3);
             Assert.True(h.Menus.Top!.IsGreyed(StockUiMogHouse.SafeMenuSafe2Button));
             h.Menus.CloseAll();
-            h.Menus.MogSafe2Unlocked = () => true;
+            h.House.SecondFloorUnlocked = true;
             h.Menus.ConfirmLayoutCell();
             h.Choose(3);
             Assert.False(h.Menus.Top!.IsGreyed(StockUiMogHouse.SafeMenuSafe2Button));
@@ -962,10 +962,10 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.CloseAll();
             h.Menus.CancelLayout();
             h.Menus.CloseAll();
-            h.Menus.MogSafe2Unlocked = () => false;
+            h.House.SecondFloorUnlocked = false;
             h.Moogle(1); // Storage
             Assert.True(h.Menus.Top!.IsGreyed(StockUiViewHouse.HomeStorages.Single(s => s.Container == ContainerId.MogSafe2).Button));
-            h.Menus.MogSafe2Unlocked = () => true;
+            h.House.SecondFloorUnlocked = true;
             h.Moogle(1);
             Assert.False(h.Menus.Top!.IsGreyed(StockUiViewHouse.HomeStorages.Single(s => s.Container == ContainerId.MogSafe2).Button));
             Assert.Equal("Safe 2", StockUiViewHouse.Title(ContainerId.MogSafe2));

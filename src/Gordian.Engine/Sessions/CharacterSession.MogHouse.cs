@@ -19,7 +19,6 @@ namespace Gordian.Engine.Sessions
         {
             var menus = ActionService.Menus;
             menus.MogHouse = new MogHouseActions(this);
-            menus.MogSafe2Unlocked = () => MogSafe2Unlocked;
             _mannequins = new MogHouseMannequins(World, Inventory, menus.MogHouseLayout);
             _statues = new MogHouseStatues(World, menus.MogHouseLayout);
             menus.Changed += SyncMannequins;
@@ -78,13 +77,6 @@ namespace Gordian.Engine.Sessions
             _mannequins?.Sync(inRoom);
             _statues?.Sync(inRoom);
         }
-
-        /// <summary>
-        /// Whether Mog Safe 2 is open: the second floor is unlocked (S2C 0x067 <c>MogExpansionFlag</c>; the retail client's container
-        /// access table in XiPackets, https://github.com/atom0s/XiPackets/tree/main/world/server/0x001C). Its size in S2C 0x01C is no
-        /// signal: LandSandBoat sends one to everyone, and retail greys the safe all the same (local LSB, 2026-12-23, #1596).
-        /// </summary>
-        private bool MogSafe2Unlocked => LocalPlayer.CharSync.MogExpansionUnlocked;
 
         /// <summary>A frame of the Mog House view: the Layout's camera, and the mannequin spinning while its window is open.</summary>
         public void UpdateMogHouseView(float seconds)
