@@ -291,6 +291,15 @@ namespace Gordian.Core.Resources.Graphics
         public bool FootMark { get; set; }
 
         /// <summary>
+        /// Section 3 op 0x53 (xi-model-viewer <c>OcclusionUpdater</c>, after xim: probe size, base opacity): a light's glow,
+        /// drawn only as far as its source can be seen; this is the size of the source in yalms (mostly 0.05 to 0.7, a few
+        /// larger), null without the op. 3,275 generators in 93 zones carry it (census of 2026-12-22, #1575): lamp and torch halos, nearly all
+        /// additive billboards. While the source shows, retail draws the glow over geometry nearer than it, up to the
+        /// generator's z offset (op 0x30); behind a wall it draws none (Western Adoulin's lamps).
+        /// </summary>
+        public float? GlowSourceSize { get; set; }
+
+        /// <summary>
         /// Initial particle rotation in radians, raw DAT axes (Section 2 Opcode 0x09).
         /// </summary>
         public Vector3 Rotation { get; set; } = Vector3.Zero;
@@ -763,6 +772,10 @@ namespace Gordian.Core.Resources.Graphics
                             BinaryPrimitives.ReadSingleLittleEndian(opPayload.Slice(12, 4)),
                             BinaryPrimitives.ReadSingleLittleEndian(opPayload.Slice(16, 4)));
                     }
+                    break;
+
+                case 0x53: // OcclusionUpdater
+                    def.GlowSourceSize = opPayload.Length >= 8 ? BinaryPrimitives.ReadSingleLittleEndian(opPayload.Slice(4, 4)) : 0f;
                     break;
 
                 case 0x05: // RotationUpdater: rotation += velocity per frame
