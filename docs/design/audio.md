@@ -249,7 +249,7 @@ A lift's car sounds come from its own move routines, `mv01` (to floor 1) and `mv
 - Level: 3.0 dB under the file (`LiftSoundGain`), with the authored near and far radius and the positional pan. A sound command has an action sound's level and fall-off (`ActionSoundGain`).
 - Retail client on local LSB, 2026-12-22, music off: Metalworks' 8082 and 8083 start within 0.2 s of the update and stay at -3.0 dB in both ears for the whole ride, on both lifts. Palborough's 8016 keeps its side and level while 8018 fades with height. Davoi's play about 11.5 dB under the file in the near ear 15 yalms away (-10 to -12.4, in combat noise), where the action curve gives -10.
 - A killed sound dies away by the action sounds' rule, 50 dB over the generator's life (400-720 frames here, so it is heard for seconds after the stop; `KilledSoundDecayRate`). Pso'Xja's 9120 at `@091` (life 480), both clients side by side the same day: from the stop at 8 s, retail goes from -4 dB to -7.4, -12.7, -14.8 and -18.5 in the next four half seconds, GordianXI from -1.2 to -5.1, -7.3, -11.8 and -14.9 (the cameras differ, which accounts for the first gap). Every leg timed on both clients (Metalworks, Palborough Mines, Fort Ghelsba, Pso'Xja) started its sound within 0.15 s of the other's.
-- Not measured: what retail plays when a player zones in during a leg (GordianXI plays nothing until the next one).
+- Not measured: what retail plays when a player zones in during a leg (GordianXI plays nothing until the next one), and the one second after which a leg counts as missed (`LiftLegTracker.LateSeconds`, a guess).
 
 ## Event music and volumes (#167)
 
