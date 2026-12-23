@@ -63,7 +63,7 @@ namespace Gordian.Core.Network
 
         /// <summary>
         /// The time in seconds the slowed sending has added to the current gap, and to all gaps since
-        /// <see cref="_cycleAnchor"/>. Written under <see cref="_writeLock"/> (<see cref="NoteDatagramSentLocked"/>).
+        /// <see cref="_cycleAnchor"/>. Written under <see cref="_writeLock"/>, or before the send loop starts.
         /// </summary>
         private double _sendSlowdown;
         private double _cycleDelay;
