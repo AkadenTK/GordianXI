@@ -383,7 +383,8 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Null(StockUiCombatLog.LineFor("Fafnir's strength is impossible to gauge!", 249, me, mob, me, DateTime.Now).FontColor);
             // What you gain by name or number is Basic system messages: gil, a weapon skill, a spell's name (#1459, #1467).
             const uint friend = 0x1002;
-            foreach (ushort id in new ushort[] { 565, 45, 419 })
+            // The Records of Eminence lines without a colour code of their own too (#1584).
+            foreach (ushort id in new ushort[] { 565, 45, 419, 690, 691, 692, 697, 698, 699, 704, 705, 707, 710, 741, 742, 775, 829 })
             {
                 var gained = StockUiCombatLog.LineFor("Me obtains 54 gil.", id, me, me, me, DateTime.Now);
                 Assert.Equal((StockUiFontColorId.BasicSystem, ChatLogType.BasicSystem), (gained.FontColor, gained.Type));
