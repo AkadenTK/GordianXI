@@ -233,7 +233,7 @@ namespace Gordian.Core.Resources.Vfs
             if (_configRetries >= MaxConfigRetries)
             {
                 _configRetries = 0;
-                GordianLog.Warn(LogCategories.Vfs, "vfs.json is still in use or cannot be written: leaving it to the next reload.");
+                GordianLog.Warn(LogCategories.Vfs, "vfs.json is still in use, does not parse or cannot be written: leaving it to the next reload.");
                 return;
             }
 
@@ -254,22 +254,35 @@ namespace Gordian.Core.Resources.Vfs
         /// </summary>
         private void OnConfigRetry(object? state)
         {
+            try
+            {
+                RetryConfig();
+            }
+            catch (Exception ex)
+            {
+                // On a timer thread an exception would end the client, such as when a pack folder goes away while it is listed.
+                GordianLog.Error(LogCategories.Vfs, "Trying vfs.json again failed: leaving it to the next reload.", ex);
+            }
+        }
+
+        private void RetryConfig()
+        {
             lock (_lock)
             {
                 if (_disposed || _configRetryTimer == null) return; // a reload or a Save got there first
 
                 string configPath = Path.Combine(_resourcesDirectory, ConfigFileName);
                 var load = VfsConfig.Load(configPath, out var config, retry: true);
-                if (load == VfsConfigLoad.Unreadable)
+                if (load is VfsConfigLoad.Unreadable or VfsConfigLoad.Invalid)
                 {
-                    ScheduleConfigRetry();
+                    ScheduleConfigRetry(); // a file that does not parse may be half written
                     return;
                 }
                 StopConfigRetry();
 
                 if (!_configUnread)
                 {
-                    if (load != VfsConfigLoad.Invalid && SyncWithPackFolders(config) && !SaveOwnConfig(config, configPath, retry: true))
+                    if (SyncWithPackFolders(config) && !SaveOwnConfig(config, configPath, retry: true))
                     {
                         ScheduleConfigRetry();
                         return;

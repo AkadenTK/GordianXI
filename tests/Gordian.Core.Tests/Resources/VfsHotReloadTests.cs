@@ -80,7 +80,14 @@ namespace Gordian.Core.Tests.Resources
                 }
                 await Task.Delay(50, TestContext.Current.CancellationToken);
             }
-            return condition();
+            try
+            {
+                return condition();
+            }
+            catch (IOException)
+            {
+                return false; // still in use: the caller's message says what it saw
+            }
         }
 
         [Fact]
@@ -151,9 +158,10 @@ namespace Gordian.Core.Tests.Resources
 
             // New packs are discovered switched off (vfs.json gains the entry) ...
             string configPath = Path.Combine(_resources, VirtualFileSystem.ConfigFileName);
-            Assert.True(await WaitUntilAsync(() => File.ReadAllText(configPath).Contains("NewPack")),
+            string held = ""; // what the last look read, for the message: another read could throw
+            Assert.True(await WaitUntilAsync(() => (held = File.ReadAllText(configPath)).Contains("NewPack")),
                 $"pack not discovered: the VFS lists [{string.Join(", ", vfs.GetPacks().Select(p => p.Id))}], a watcher reported " +
-                $"[{string.Join(", ", reported)}], and vfs.json holds: {File.ReadAllText(configPath)}");
+                $"[{string.Join(", ", reported)}], and vfs.json holds: {held}");
             Assert.Equal("base", ReadResolved(vfs));
 
             // ... and saving vfs.json with it switched on mounts it.
@@ -248,6 +256,34 @@ namespace Gordian.Core.Tests.Resources
             Assert.True(await WaitUntilAsync(() => File.ReadAllText(ConfigPath).Contains("NewPack")), "the pack was never saved");
             VfsConfig.Load(ConfigPath, out var saved);
             Assert.True(saved.Dats.Single(p => p.Id == "Other").Enabled);
+        }
+
+        /// <summary>
+        /// An edit the player saves while the VFS waits to add a pack is kept, and mounted when the watcher reports it
+        /// (#1621). The edit is half written at first, which the VFS must not take for the whole file.
+        /// </summary>
+        [Fact]
+        public async Task VfsJsonEditedWhileASaveIsPending_KeepsTheEdit_AndMountsIt()
+        {
+            AddPack("Pack", "pack");
+            WriteConfig(hotReload: false, ("Pack", false));
+            using var vfs = new VirtualFileSystem(_game, _resources) { ConfigRetryDelay = TimeSpan.FromMilliseconds(100) };
+            string edited = File.ReadAllText(ConfigPath).Replace("false, \"priority\"", "true, \"priority\"");
+            AddPack("NewPack", "new pack");
+            FileStream? held = null;
+            vfs.ConfigWriting = () => held ??= new FileStream(ConfigPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+            vfs.Reload();
+            Assert.NotNull(held);
+            held.SetLength(20);
+            held.Dispose();
+            await Task.Delay(300, TestContext.Current.CancellationToken);
+            Assert.Equal(20, new FileInfo(ConfigPath).Length);
+
+            File.WriteAllText(ConfigPath, edited);
+            Assert.True(await WaitUntilAsync(() => File.ReadAllText(ConfigPath).Contains("NewPack")), "the pack was never saved");
+            vfs.HandleWatchedChanges([ConfigPath]);
+            Assert.Equal("pack", ReadResolved(vfs));
         }
 
         /// <summary>A vfs.json that can never be written is given up on, without re-mounting the packs at each try (#1621).</summary>

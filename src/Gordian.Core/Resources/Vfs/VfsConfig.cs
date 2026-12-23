@@ -79,7 +79,9 @@ namespace Gordian.Core.Resources.Vfs
             }
             catch (Exception ex)
             {
-                GordianLog.Error(LogCategories.Vfs, $"Failed to parse vfs.json from {configPath}: {ex.Message}");
+                string message = $"Failed to parse vfs.json from {configPath}: {ex.Message}";
+                if (retry) GordianLog.Debug(LogCategories.Vfs, message);
+                else GordianLog.Error(LogCategories.Vfs, message);
                 return VfsConfigLoad.Invalid;
             }
         }
