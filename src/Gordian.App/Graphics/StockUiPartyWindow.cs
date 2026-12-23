@@ -389,11 +389,11 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
-        /// A row's ball at the window's right edge: red beside the member the party is synced to
-        /// (LandSandBoat's <c>PARTY_SYNC</c> in S2C 0x0DD), green, <see cref="GreenBallShift"/> up and left of that, beside the
-        /// quartermaster (PartyRFlg; none under Lottery), on a member in another zone too (round 3). Round 1 image-27 showed one of each; round 2 (the maintainer's retail check) found
-        /// the green one is the quartermaster, not the other synced members; round 3 image-77 shows a member who is both with
-        /// both balls.
+        /// A row's ball at the window's right edge: red beside the member the party is synced to (LandSandBoat's
+        /// <c>PARTY_SYNC</c> in S2C 0x0DD), green, <see cref="GreenBallShift"/> up and left of that, beside the quartermaster
+        /// (PartyRFlg; none under Lottery), on a member in another zone too (round 3). Round 1 image-27 showed one of each;
+        /// round 2 (the maintainer's retail check) found the green one is the quartermaster, not the other synced members;
+        /// round 3 image-77 shows a member who is both with both balls.
         /// </summary>
         private static void DrawMarkBall(StockUiRenderer renderer, PartyRowVitals row, float frameRight, float rowY, float s)
         {

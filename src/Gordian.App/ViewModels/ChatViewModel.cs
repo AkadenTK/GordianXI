@@ -688,8 +688,7 @@ namespace Gordian.App.ViewModels
                     case ChatCommandResultKind.PartyKick:
                     {
                         var member = SelectedSession.Party.Members.FirstOrDefault(m =>
-                            string.Equals(m.Name, cmd.TargetName, StringComparison.OrdinalIgnoreCase) ||
-                            (cmd.TargetServerId != 0 && m.ServerId == cmd.TargetServerId));
+                            string.Equals(m.Name, cmd.TargetName, StringComparison.OrdinalIgnoreCase));
 
                         if (member != null)
                         {
@@ -711,6 +710,7 @@ namespace Gordian.App.ViewModels
 
                     case ChatCommandResultKind.PartyLeader:
                     case ChatCommandResultKind.PartyLooter:
+                    case ChatCommandResultKind.AllianceCommand:
                         await RunPartyCommandAsync(rawText).ConfigureAwait(false);
                         break;
 

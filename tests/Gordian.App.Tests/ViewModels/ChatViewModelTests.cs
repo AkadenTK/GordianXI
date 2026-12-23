@@ -361,6 +361,7 @@ namespace Gordian.App.Tests.ViewModels
         [InlineData("/pcmd leader", new[] { "Spelling of name is incorrect.", ">> /pcmd leader", "...A command error occurred." })]
         [InlineData("/pcmd looter <bt>", new[] { "Spelling of name is incorrect.", ">> /pcmd looter <bt>", "...A command error occurred." })]
         [InlineData("/pcmd kick <bt>", new[] { "Spelling of name is incorrect.", ">> /pcmd kick <bt>", "...A command error occurred." })]
+        [InlineData("/acmd leader", new[] { "Spelling of name is incorrect.", ">> /acmd leader", "...A command error occurred." })]
         [InlineData("/pcmd add", new string[0])] // nothing targeted (#1563)
         [InlineData("/t <tp>", new[] { ">> /t 0", "...A command error occurred." })] // the echo fills placeholders in
         [InlineData("/foo", new string[0])]
@@ -381,6 +382,7 @@ namespace Gordian.App.Tests.ViewModels
         [Theory]
         [InlineData("/pcmd looter Tarudrake", 4)]
         [InlineData("/pcmd leader Tarudrake", 0)]
+        [InlineData("/acmd leader Tarudrake", 1)]
         public async Task SlashCommand_PartyRoles_AreSent(string line, byte changeKind)
         {
             var sentChunks = new List<byte[]>();

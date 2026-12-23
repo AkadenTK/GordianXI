@@ -208,7 +208,8 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// The character a party command names: a placeholder's entity (<c>&lt;t&gt;</c>), or the name without its quotes, spelt
+        /// The character a party command names: a placeholder's entity (<c>&lt;t&gt;</c>), a party or alliance slot's member even
+        /// in another zone (retail, 2026-12-23: <c>/pcmd looter &lt;p1&gt;</c>), or the name without its quotes, spelt
         /// as the entity in this zone spells it, or else with a capital and the rest in lower case, as retail sends it (local
         /// LSB with a packet log, 2026-12-23: <c>/pcmd looter lEDGERX</c>, <c>/acmd kick NOBODYXYZ</c>; #1563). A placeholder
         /// that stands for nobody, or no name at all, is null, which <see cref="NobodyNamed"/> refuses.
@@ -217,7 +218,7 @@ namespace Gordian.Engine.Actions
         {
             name = name.Trim().Trim('"');
             if (name.Length == 0) return null;
-            if (ChatCommandRouter.IsTargetToken(name)) return PartyPlaceholder(name)?.Name;
+            if (ChatCommandRouter.IsTargetToken(name)) return SlotMember(name[1..^1].ToLowerInvariant())?.Name is { Length: > 0 } member ? member : PartyPlaceholder(name)?.Name;
             return _world.TryGetByName(name, out var found) && found != null ? found.Name : char.ToUpperInvariant(name[0]) + name[1..].ToLowerInvariant();
         }
 
@@ -265,9 +266,15 @@ namespace Gordian.Engine.Actions
             else _world.TryGetByName(name, out invitee);
 
             if (invitee == null) return byTarget ? PlayerActionResult.Warn(string.Empty, kind) : await InviteOutOfZoneAsync(name, partyKind, kind).ConfigureAwait(false);
-            if (byTarget && invitee.Type != EntityType.Player) return PlayerActionResult.Fail(CannotInviteText, kind);
+            if (byTarget && invitee.Type != EntityType.Player) return RefuseInvite(invitee, kind);
             await _partyModule.SendInviteAsync(invitee.ServerId, invitee.TargetIndex, partyKind).ConfigureAwait(false);
             return PlayerActionResult.Ok(string.Empty, kind);
+        }
+
+        private static PlayerActionResult RefuseInvite(WorldEntity target, ChatCommandResultKind kind)
+        {
+            GordianLog.Info(LogCategories.Party, $"Not sending the invite: the target {target.Name} (0x{target.ServerId:X8}) is not a player ({target.Type}).");
+            return PlayerActionResult.Fail(CannotInviteText, kind);
         }
 
         /// <summary>Retail's line, in the error colour, for an invite whose target is not a player (retail on local LSB, 2026-12-23, #1563).</summary>

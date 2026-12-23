@@ -627,6 +627,26 @@ namespace Gordian.Engine.Tests.Network
         }
 
         /// <summary>
+        /// A party slot names its member in another zone too: retail sent <c>/pcmd looter &lt;p1&gt;</c> and
+        /// <c>/pcmd leader &lt;p1&gt;</c> with the member's name (local LSB with a packet log, 2026-12-23, #1563). An empty slot
+        /// is refused.
+        /// </summary>
+        [Fact]
+        public async Task PartySlot_NamesAMemberInAnotherZone()
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out _, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            parser.Party.UpsertMember(new PartyMember { ServerId = 0x102, Name = "Faraway", MemberNumber = 1, ZoneId = 235 });
+
+            await actions.ExecuteCommandAsync("/pcmd looter <p1>");
+            Assert.Equal(PartyPacketBuilder.BuildGroupChange2("Faraway", 0, 4, 0).Skip(4), Assert.Single(sent).Skip(4));
+
+            Assert.Equal(PlayerActionResultKind.CommandError, (await actions.ExecuteCommandAsync("/pcmd looter <p2>")).Kind);
+            Assert.Single(sent);
+        }
+
+        /// <summary>
         /// A kick goes by name (#1461): a placeholder is its target's name, quotes come off, and a placeholder that points at
         /// nobody sends nothing.
         /// </summary>
