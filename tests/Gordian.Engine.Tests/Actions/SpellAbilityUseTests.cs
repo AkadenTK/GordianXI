@@ -253,12 +253,75 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(before, SentCount);
         }
 
+        private void Claim(uint monster, uint by)
+        {
+            Assert.True(_world.TryGetByServerId(monster, out var entity));
+            entity!.ClaimServerId = by;
+        }
+
+        /// <summary>
+        /// #1592: <c>&lt;bt&gt;</c> is a living monster you or a party member has claimed, engaged or not; an engaged monster
+        /// nobody has claimed, or one a stranger has, is not it (retail on local LSB, 2026-12-22 and -23).
+        /// </summary>
+        [Fact]
+        public void BattleTarget_IsTheMonsterYourPartyHasClaimed()
+        {
+            _combat.Engage(HareId, HareIndex);
+            Assert.Null(_service.ResolveTargetToken("bt", out string? problem));
+            Assert.NotNull(problem);
+            Claim(HareId, SelfId);
+            Assert.Equal(HareId, _service.ResolveTargetToken("bt", out _)?.ServerId);
+            _combat.Disengage();
+            Assert.Equal(HareId, _service.ResolveTargetToken("bt", out _)?.ServerId);
+
+            Claim(HareId, FriendId);
+            Assert.Null(_service.ResolveTargetToken("bt", out _));
+            _party.UpsertMember(new PartyMember { ServerId = FriendId, TargetIndex = FriendIndex, Name = "Tarudrake" });
+            Assert.Equal(HareId, _service.ResolveTargetToken("bt", out _)?.ServerId);
+
+            Assert.True(_world.TryGetByServerId(HareId, out var hare));
+            hare!.AnimationState = WorldEntity.StatusDead;
+            Assert.Null(_service.ResolveTargetToken("bt", out _));
+        }
+
+        /// <summary>#1592: with several claimed, the lowest target index wins, whoever claimed it and whichever you are engaged on.</summary>
+        [Fact]
+        public void BattleTarget_WithSeveralClaimed_IsTheLowestIndex()
+        {
+            const uint CrabId = 0x02020203, WormId = 0x02020201;
+            _party.UpsertMember(new PartyMember { ServerId = FriendId, TargetIndex = FriendIndex, Name = "Tarudrake" });
+            _world.UpsertEntity(new WorldEntity(CrabId, HareIndex - 1, EntityType.Monster) { Name = "Crab", Position = new Vector3(40, 5, 20), Hpp = 100, ClaimServerId = FriendId });
+            _world.UpsertEntity(new WorldEntity(WormId, HareIndex + 1, EntityType.Monster) { Name = "Worm", Position = new Vector3(10, 5, 21), Hpp = 100, ClaimServerId = SelfId });
+            Claim(HareId, SelfId);
+            _combat.Engage(HareId, HareIndex);
+            Assert.Equal(CrabId, _service.ResolveTargetToken("bt", out _)?.ServerId);
+            Claim(CrabId, 0);
+            Assert.Equal(HareId, _service.ResolveTargetToken("bt", out _)?.ServerId);
+        }
+
+        /// <summary>
+        /// #1592: a Trust carries its summoner as its claim on LandSandBoat, and retail takes it by index like a monster. A
+        /// player's battle target is no claim.
+        /// </summary>
+        [Fact]
+        public void BattleTarget_TakesATrustByIndex_AndNoPlayer()
+        {
+            const uint TrustId = 0x01FFFF03;
+            Assert.True(_world.TryGetByServerId(FriendId, out var friend));
+            friend!.ClaimServerId = SelfId;
+            Assert.Null(_service.ResolveTargetToken("bt", out _));
+            _world.UpsertEntity(new WorldEntity(TrustId, 0x702, EntityType.Trust) { Name = "Volker", Position = new Vector3(11, 5, 19), ClaimServerId = SelfId });
+            Assert.Equal(TrustId, _service.ResolveTargetToken("bt", out _)?.ServerId);
+            Claim(HareId, SelfId);
+            Assert.Equal(HareId, _service.ResolveTargetToken("bt", out _)?.ServerId);
+        }
+
         /// <summary>#1548: <c>/ra</c> shoots whom its placeholder stands for, opens the cursor for <c>&lt;stnpc&gt;</c>, and refuses an unknown name.</summary>
         [Fact]
         public async Task RangedAttack_TakesPlaceholders()
         {
             _service.SetTargetByName("Tarudrake");
-            _combat.Engage(HareId, HareIndex);
+            Claim(HareId, SelfId);
             Assert.True((await _service.ExecuteCommandAsync("/ra <bt>")).Success);
             Assert.Equal((HareId, HareIndex, CliActionId.Shoot, 0u), LastAction());
 

@@ -2322,7 +2322,7 @@ namespace Gordian.Engine.Actions
         /// 2026-12-13: a Pebble or a Maple log <c>&lt;me&gt;</c> and Echo Drops on another player all went out as 0x037. The
         /// client refuses with its command error only what it cannot send: no item of that name, a worn item that cannot be
         /// used (the Bronze cap on your head; off, it went out), no target given (even with one selected), a name no one near
-        /// has, or a placeholder that stands for nobody (<c>&lt;t&gt;</c> with nothing targeted, <c>&lt;bt&gt;</c> out of a fight
+        /// has, or a placeholder that stands for nobody (<c>&lt;t&gt;</c> with nothing targeted, <c>&lt;bt&gt;</c> with nothing claimed
         /// even with something targeted, #1548). <c>&lt;st&gt;</c> and its kin open the sub-target cursor.
         /// </summary>
         public async Task<PlayerActionResult> UseItemCommandAsync(string args)
@@ -4078,7 +4078,7 @@ namespace Gordian.Engine.Actions
 
                 case ChatCommandResultKind.Check:
                     // A placeholder the router could not name (<me>, <p1>, <bt>...) checks what it stands for; one that stands for
-                    // nobody checks the current target, as retail does (/check <p1> with no party, <bt> out of battle; #1177).
+                    // nobody checks the current target, as retail does (/check <p1> with no party, <bt> with nothing claimed; #1177).
                     if (cmd.TargetServerId == 0 && cmd.TargetName is { Length: > 0 } token && ResolveTargetToken(token.ToLowerInvariant(), out _) is { } placed)
                     {
                         return await CheckAsync(placed.ServerId, placed.TargetIndex).ConfigureAwait(false);
