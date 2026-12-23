@@ -10,10 +10,11 @@ namespace Gordian.Core.Resources.Graphics
     /// Reads how long a zone's lifts take between their stops from the Section 0x07 routines of each lift's directory (named
     /// after its <c>@</c> FourCC: Metalworks' <c>wt_b/even/@6l0</c>, Pso'Xja's <c>d_ga/lift/@090</c>). <c>mv01</c> takes the car
     /// from floor 0 to floor 1 and <c>mv10</c> back; <c>mv00</c> / <c>mv11</c> hold it at a floor. Op 0x1D is the move, over its
-    /// duration in 60 Hz frames (<b>Beyond xi-tools:</b> read from the five retail zones with lifts, 2026-12-22, #1241):
+    /// duration in 60 Hz frames. The routines' names, op 0x1D and a 480-frame (8 s) move are referenced from xi-tools
+    /// (docs/zone/elevators.md, https://github.com/vekien/xi-tools), as are the floors of the Section 0x36 record.
+    /// <b>Beyond xi-tools:</b> the length differs by zone (read from the five retail zones with lifts, 2026-12-22, #1241):
     /// Metalworks and Palborough Mines 480, Davoi 200, Fort Ghelsba 400, Pso'Xja 480 or 720, the same both ways.
-    /// Command layout as <see cref="SceneRoutine"/>; the floors are the Section 0x36 record's (xi-tools
-    /// docs/zone/elevators.md, https://github.com/vekien/xi-tools).
+    /// Command layout as <see cref="SceneRoutine"/>.
     /// </summary>
     public static class LiftRoutineDecoder
     {

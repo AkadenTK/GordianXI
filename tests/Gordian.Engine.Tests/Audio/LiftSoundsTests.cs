@@ -205,7 +205,7 @@ namespace Gordian.Engine.Tests.Audio
             Update(tracker, world, 1000.7);
 
             SetOff(elevator, 1018, 1018.6, MovingPlatforms.AnimationUp);
-            Assert.Empty(Update(tracker, world, 1023.0)); // the window was minimised meanwhile
+            Assert.Empty(Update(tracker, world, 1023.0)); // the updates stalled meanwhile
             Assert.Empty(Update(tracker, world, 1023.1));
         }
 

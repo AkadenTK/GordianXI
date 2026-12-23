@@ -101,7 +101,7 @@ namespace Gordian.Engine.Audio
     /// <summary>
     /// Finds the lifts that set off since the last update: an elevator entity whose new leg was seen arriving within the last
     /// <see cref="LateSeconds"/>. A lift first seen (or seen again), moving or not, starts nothing, nor does a leg found late
-    /// (a window that was minimised draws nothing, so it hears nothing either).
+    /// (after a stall in the updates; a minimised window still updates its sound).
     /// </summary>
     public sealed class LiftLegTracker
     {
