@@ -84,6 +84,40 @@ public class ViewportKeyboardRoutingTests
         Up(window, Key.X, PhysicalKey.X);
     });
 
+    /// <summary>
+    /// A letter pressed over Key Assignment is the pointed row's key: it opens no chat line at Full, and at a compact size
+    /// neither moves the pointer (K) nor closes the window (N). With the menus hidden it types as ever (#1543).
+    /// </summary>
+    [Theory]
+    [InlineData(KeyboardMode.Full, Key.U, PhysicalKey.U, "u", GordianKey.U)]
+    [InlineData(KeyboardMode.Compact2, Key.K, PhysicalKey.K, "k", GordianKey.K)]
+    [InlineData(KeyboardMode.Compact2, Key.N, PhysicalKey.N, "n", GordianKey.N)]
+    public Task LetterOverKeyAssignment_GoesToThePointedRow(KeyboardMode mode, Key key, PhysicalKey physical, string text, GordianKey gordianKey) => Run(() =>
+    {
+        var profile = InputProfile.CreateDefault();
+        profile.KeyboardLayout!.Mode = mode;
+        using var session = Session(new InputProfileHub(profile));
+        using var shell = new Shell(session);
+        var menus = session.ActionService.Menus;
+        OpenAssignment(menus);
+        var list = menus.Top!;
+
+        Down(shell.Window, key, physical, text);
+        Text(shell.Window, text);
+        session.Locomotion.Update(Tick);
+        Up(shell.Window, key, physical);
+        session.Locomotion.Update(Tick);
+        Assert.False(session.Chat.Input.IsOpen);
+        Assert.Same(list, menus.Top);
+        Assert.Equal(1, list.SelectedButtonId);
+        Assert.Contains(new InputChord(gordianKey), session.Locomotion.Profile.GetChords(InputAction.MoveForward));
+
+        if (mode != KeyboardMode.Full) return;
+        session.ActionService.UiVisibility.Hide(StockUiVisibilityState.UserOwner, StockUiElement.Menus);
+        Down(shell.Window, Key.X, PhysicalKey.X, "x");
+        Assert.True(session.Chat.Input.IsOpen);
+    });
+
     [Fact]
     public Task SharedFullChange_DoesNotReinterpretHeldWUntilReleaseAndFreshPress() => Run(() =>
     {
@@ -386,6 +420,15 @@ public class ViewportKeyboardRoutingTests
 
     private static void OpenCapture(StockUiMenuController menus)
     {
+        OpenAssignment(menus);
+        menus.Activate();
+        Assert.True(menus.IsCapturingKeyboard);
+        Assert.Equal(StockUiMenuController.KeyCapturePrompt, menus.Top!.Rows[0].Text);
+    }
+
+    /// <summary>Opens Key Assignment's Movement window with the pointer on its first row, Move Up.</summary>
+    private static void OpenAssignment(StockUiMenuController menus)
+    {
         UiMenuButton Button(int id) => new() { ButtonId = (short)id, Width = 256, Height = 16 };
         menus.Library = UiResourceLibrary.FromDefinitions(new[]
         {
@@ -400,8 +443,5 @@ public class ViewportKeyboardRoutingTests
         menus.Top!.SelectedButtonId = StockUiMenuController.KeyAssignMovementButton;
         menus.Activate();
         menus.Top!.SelectedButtonId = 1;
-        menus.Activate();
-        Assert.True(menus.IsCapturingKeyboard);
-        Assert.Equal(StockUiMenuController.KeyCapturePrompt, menus.Top.Rows[0].Text);
     }
 }

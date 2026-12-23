@@ -220,7 +220,7 @@ numeric keypad, independent of Num Lock. “Fallback” is not a retail assertio
 | Walk/run | Num/ | Z plus Num/ fallback | Z plus Num/ fallback |
 | Heal / lock | Num* contextual LockOnOrHeal | H heal; T/Num* lock-only fallback | as Compact 1 |
 | View | Num5 | V | V |
-| Confirm / cancel | Enter/NumEnter; Esc | Enter/NumEnter plus Y/Space (Space only while the stock chat is hidden or an event's message mode hides the log); N/Esc | Enter/NumEnter plus Y/Space fallback (Space as in Compact 1); Esc plus N fallback |
+| Confirm / cancel | Enter/NumEnter; Esc | Enter/NumEnter plus Y, Space fallback (only while the stock chat is hidden or an event's message mode hides the log); N/Esc | as Compact 1 |
 | Chat | Space, slash, ordinary typing | Space, slash | Space, slash |
 | Select window | Num+ | F, Num+ | F, Num+ |
 | Main menu | Num- | minus, Num-; M fallback | as Compact 1 |
