@@ -911,6 +911,21 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(main, h.Menus.Top);
         }
 
+        [Fact]
+        public void AClickOnTheMenuUnderATrade_CancelsIt()
+        {
+            var h = new Harness();
+            h.MainMenuTrade(null);
+            var main = h.Menus.Top!;
+            h.Open();
+            h.Sent.Clear();
+            h.Menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(main, 300, 300, 1f) });
+            var row = main.Menu.Buttons.Single(b => b.ButtonId == 7);
+            Assert.True(h.Menus.OnMouseDown(MouseButton.Left, 300 + row.X + 2, 300 + row.Y + 2));
+            Assert.Null(h.Menus.TradeWindow);
+            Assert.StartsWith("0x033 Cancel", Assert.Single(h.Sent));
+        }
+
         [Theory]
         [InlineData("shop")]
         [InlineData("guild")]

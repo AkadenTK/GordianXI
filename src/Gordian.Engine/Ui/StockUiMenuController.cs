@@ -3532,11 +3532,7 @@ namespace Gordian.Engine.Ui
                 CancelWithCue();
                 return true;
             }
-            foreach (var m in closed)
-            {
-                m.Cancelled = true;
-                m.Prompt?.TrySetResult(false);
-            }
+            if (closed.Length > 0) FinishClosing(closed);
             if (edit is { } e) changed |= ApplyEdit(e.Key, e.Value);
             if (changed) Changed?.Invoke();
             if (cue is { } c) SoundCue?.Invoke(c);
