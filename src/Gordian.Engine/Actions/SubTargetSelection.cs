@@ -99,6 +99,9 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public bool PicksFromPartyList { get; init; }
 
+        /// <summary>Whether a typed command or a macro opened the cursor: it draws no help bar (retail on local LSB, 2026-12-22, #1589).</summary>
+        public bool IsTyped { get; init; }
+
         /// <summary>
         /// The help bar's line under <see cref="Name"/>, for a cursor that is not a spell, ability or item (Trade's "Select
         /// target to trade with.", #756); null for the line <see cref="Kind"/> picks.

@@ -245,6 +245,9 @@ namespace Gordian.Engine.Ui
         /// <summary>The config page this menu draws, if it is one (<see cref="StockUiConfigPages"/>).</summary>
         public StockUiConfigPage? ConfigPage { get; }
 
+        /// <summary>Misc. 2: the keys on the Compact 1 diagram's caps, by the caps' button id in <c>keylayou</c> (#1543).</summary>
+        public IReadOnlyDictionary<int, string>? KeyDiagram { get; internal set; }
+
         /// <summary>Whether this is the Chat Filters list (client-drawn rows over invisible hit buttons).</summary>
         public bool IsChatFilterList => ListKind == StockUiListKind.ChatFilters;
 
@@ -460,6 +463,8 @@ namespace Gordian.Engine.Ui
             // stays drawn with the item under it while a sale's fee or "Place ... ?" question is up (retail on local LSB,
             // 2026-12-10, #948).
             if (other.AuctionBidConfirm || other.AuctionSaleConfirm) return false;
+            // Misc. 2 stays drawn while Default's question is up on the log (retail on local LSB, 2026-12-22, #1544).
+            if (IsPrompt && other.ConfigPage != null) return false;
             // A shop list stays drawn under its Buy / Cancel window, which stands where the Buy / Sell window was (#1011).
             if (IsShopConfirm && other.IsShopList) return false;
             // A set's options lie 17 px over the Equipment Sets list's frame, and the list stays drawn beside them (#385, retail
@@ -709,6 +714,9 @@ namespace Gordian.Engine.Ui
 
         /// <summary>Posts a client message to the log in the error colour (the attack key's "Cannot attack target.", #739).</summary>
         public void PostError(string message) => ErrorPosted?.Invoke(message);
+
+        /// <summary>Posts a client message to the log in the Standard battle messages row (<see cref="SystemPosted"/>; a spell with nobody to cast it on, #1548).</summary>
+        public void PostSystem(string message) => SystemPosted?.Invoke(message);
 
         /// <summary>Posts a client message to the log in the echo colour (talking to an NPC out of range, "Target out of range.", #955).</summary>
         public void PostEcho(string message) => EchoPosted?.Invoke(message);
@@ -1543,6 +1551,7 @@ namespace Gordian.Engine.Ui
                 menu.SetGreyed(greyed);
                 menu.SliderFractions = sliders;
                 if (values != null) menu.SideTexts = values;
+                if (page.Menu == StockUiConfigPages.Misc2Page) menu.KeyDiagram = KeyDiagram();
                 if (page.Menu.Equals(StockUiConfigPages.FontColorEditPage, StringComparison.OrdinalIgnoreCase))
                 {
                     // The colour editor shows the row being set in the colour of its sliders (provisional: where retail
@@ -1758,7 +1767,7 @@ namespace Gordian.Engine.Ui
         public bool ProcessInput(InputState input, TimeSpan elapsed)
         {
             if (ProcessGamepadCapture(input, elapsed)) return true;
-            if (ProcessKeyboardCapture(input, elapsed)) return true;
+            if (ProcessKeyboardCapture(input)) return true;
             if (CursorHasInput) return true;
             if (ProcessAuctionPrice(input)) return true; // the Auction House's Price Set (#90)
             if (ProcessMacroField(input)) return true; // a macro title or line being typed (#339)
@@ -3151,9 +3160,10 @@ namespace Gordian.Engine.Ui
             // A treasure row you passed on, and a greyed Cast Lot (retail se4 on local LSB, 2026-12-22, #1541).
             if (top is { IsTreasureList: true }) return top.SelectedTreasureRow is { Entry: TreasureEntryKind.Pass };
             if (top is { TreasureActionSlot: not null }) return top.IsGreyed(top.SelectedButtonId);
-            // A greyed row of the synthesis lists or an Items list, and the grid's OK when it is greyed or refuses what the grid
-            // holds (retail on local LSB, 2026-12-19, #1411).
-            if (top is { ItemListKind: StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.Items, IsManualSort: false })
+            // A greyed row of the synthesis lists, an Items list, a storage's or the Recycling Bin's (retail on local LSB, 2026-12-22,
+            // #1482, #1428), and the grid's OK when it is greyed or refuses what the grid holds (2026-12-19, #1411).
+            if (top is { ItemListKind: StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.Items
+                or StockUiItemListKind.Storage or StockUiItemListKind.RecycleBin, IsManualSort: false })
                 return top.SelectedItemRow is { Greyed: true };
             // The command menu's list refuses a worn piece whose Use is not ready too (retail, a Chocobo Shirt, 2026-12-20, #1411).
             if (top is { ItemListKind: StockUiItemListKind.Usable }) return top.SelectedItemRow is { } item && item.IsGreyedAt(DateTime.UtcNow);

@@ -80,7 +80,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Quests > Records of Eminence (Current, Objective List, accept / remove) | done | | | | `StockUiRecordsOfEminence.cs`; #493 |
 | Quests > Vana'Bout | n/a | | | Greyed in retail too; no packet known | `StockUiRecordsOfEminence.cs` summary |
 | Key Items | done | | | | `StockUiKeyItems.cs`; #91 |
-| View House (Mog Safe 1/2, Storage, Locker, Satchel, Sack, Case, Wardrobe 1-8; move items) | done | | | Locker area rule unverified; #1200 (1.0) | stock-ui.md "View House window"; #23, #1150 |
+| View House (Mog Safe 1/2, Storage, Locker, Satchel, Sack, Case, Wardrobe 1-8; move items) | done | | | Locker area rule unverified; #1200 (1.0) | stock-ui.md "View House window"; #23, #1150, #1482 |
 | Bazaar (main menu; set prices, browse, buy; Check > View Wares) | missing | Beta | #1232 | "not available yet" | `StockUiMenuEntries.cs` (Bazaar NotAvailable); `StockUiMenuController.Check.cs:71` |
 | Macros > Edit Macro (books, palette, editor) | done | | | Label colours #1188, #1189 (1.0) | stock-ui.md "Macro windows"; #339 |
 | Macros > Edit Equip. Set | done | | | | `StockUiEquipSets.cs`; #92 |
@@ -138,7 +138,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Misc. 2: Animation Frame Rate | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Misc. 2: Keyboard Size | done | | | | `StockUiMenuController.Keyboard.cs` |
 | Misc. 2: Background Aspect Ratio | missing | Beta | #1288 | Stored only; range unknown | `StockUiSettings.cs` only |
-| Misc. 2: Key Assignment (Movement, Commands, Default) | done | | | Commands has all 29 retail rows; Movement lacks four two-function cursor rows | stock-ui.md "Keyboard key assignment"; #337, #1484 |
+| Misc. 2: Key Assignment (Movement, Commands, Default) | done | | | All retail rows; a taken key swaps where retail blanks the other row, and at Full Movement lists the Full keys, not the compact ones | stock-ui.md "Keyboard key assignment"; #337, #1484, #1543, #1544, #1514 |
 | Misc. 2: Macro Palette Size / Position | done | | | | `StockUiHud.cs:871-873` |
 | Misc. 3: Weapon Effect | missing | Beta | #1288 | Stored only | `StockUiSettings.cs` only |
 | Misc. 3: Style Lock (Normal / Static) | done | | | | `PlayerActionService.cs`; #386 |

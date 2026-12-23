@@ -142,8 +142,8 @@ namespace Gordian.Engine.Actions
             }
             if (request.Type == StockUiActionType.RangedAttack)
             {
-                return Task.FromResult(StartSubTarget(request.Name, ActionTargetFlags.Enemy,
-                    entity => ShootAsync(entity.ServerId, entity.TargetIndex), preferred, SubTargetMenus.StepAside, ActionKind.WeaponSkill, 0, default, 0));
+                return Task.FromResult(PostNoValidTarget(StartSubTarget(request.Name, ActionTargetFlags.Enemy,
+                    entity => ShootAsync(entity.ServerId, entity.TargetIndex), preferred, SubTargetMenus.StepAside, ActionKind.WeaponSkill, 0, default, 0), null));
             }
             var kind = request.Type switch
             {
@@ -153,7 +153,21 @@ namespace Gordian.Engine.Actions
             };
             ushort id = request.Id;
             var allowed = WithPianissimo(kind, id, request.TargetFlags == ActionTargetFlags.None ? ActionTargetFlags.Self : request.TargetFlags);
-            return Task.FromResult(StartSubTarget(request.Name, allowed, entity => UseActionAsync(kind, id, entity), preferred, SubTargetMenus.StepAside, kind, id, default, 0));
+            return Task.FromResult(PostNoValidTarget(StartSubTarget(request.Name, allowed, entity => UseActionAsync(kind, id, entity), preferred, SubTargetMenus.StepAside, kind, id, default, 0),
+                kind == ActionKind.Spell ? NoValidSpellTargetText : NoValidAbilityTargetText));
+        }
+
+        /// <summary>
+        /// Prints retail's line for an action chosen in a window with nobody to put the cursor on, and leaves the window open:
+        /// <paramref name="line"/> in the Standard battle messages row, or without one <see cref="NoValidTargetText"/> in the error
+        /// pink (Ranged Attack). Returns the result with nothing left to print. A cursor that opened passes through.
+        /// </summary>
+        private PlayerActionResult PostNoValidTarget(PlayerActionResult opened, string? line)
+        {
+            if (opened.Success) return opened;
+            if (line == null) Menus.PostError(NoValidTargetText);
+            else Menus.PostSystem(line);
+            return PlayerActionResult.Warn(string.Empty);
         }
 
         /// <summary>
@@ -225,20 +239,8 @@ namespace Gordian.Engine.Actions
             {
                 if (ChatCommandRouter.IsTargetToken(targetArg))
                 {
-                    string token = targetArg[1..^1].Trim().ToLowerInvariant();
-                    if (TypedSubTarget(token) is { } typed)
-                    {
-                        // The placeholder alone says what the target keys move through, whatever the action's bits (retail,
-                        // #811); the bits still pick where the cursor starts and the area guide.
-                        var bits = typed.Bits is { } narrowed
-                            ? (flags == ActionTargetFlags.None ? narrowed : flags & (narrowed | ActionTargetFlags.NoTrust))
-                            : (flags == ActionTargetFlags.None ? AnyKind : flags);
-                        return StartSubTarget(label, bits, entity => UseActionAsync(kind, actionId, entity), null, SubTargetMenus.Close,
-                            kind, actionId, default, 0, picks: typed.Picks, placeholder: token, typed: true);
-                    }
-                    var entity = ResolveTargetToken(token, out string? problem);
-                    if (entity == null) return PlayerActionResult.Warn(problem ?? $"{targetArg}: no such target.", resultKind);
-                    return await UseActionAsync(kind, actionId, entity).ConfigureAwait(false);
+                    return await RunOnPlaceholderAsync(targetArg, label, flags, kind, actionId, resultKind,
+                        entity => UseActionAsync(kind, actionId, entity)).ConfigureAwait(false);
                 }
                 if (_world.TryGetByName(targetArg, out var named) && named != null)
                 {
@@ -251,6 +253,52 @@ namespace Gordian.Engine.Actions
             GordianLog.Info(LogCategories.Action, $"Not sending {Describe(kind)} {label}: no target given (retail's command error).");
             return PlayerActionResult.CommandError(resultKind);
         }
+
+        /// <summary>
+        /// Runs a typed action, ranged attack or item on the entity its placeholder (brackets and all) stands for, or opens the
+        /// sub-target cursor for <c>&lt;st&gt;</c> and its kin. One that stands for nobody is retail's command error, whatever
+        /// is targeted, and sends nothing: <c>&lt;t&gt;</c> with nothing targeted, <c>&lt;bt&gt;</c> out of a fight,
+        /// <c>&lt;lastst&gt;</c>, <c>&lt;pet&gt;</c>, <c>&lt;p1&gt;</c>, <c>&lt;a10&gt;</c>, <c>&lt;r&gt;</c>, <c>&lt;ht&gt;</c>,
+        /// <c>&lt;scan&gt;</c>, <c>&lt;ft&gt;</c>, <c>&lt;focust&gt;</c> and an unknown <c>&lt;foo&gt;</c> alike (retail on local
+        /// LSB, 2026-12-22, #1548). The log keeps the reason.
+        /// </summary>
+        private async Task<PlayerActionResult> RunOnPlaceholderAsync(string placeholder, string label, ActionTargetFlags flags, ActionKind kind, ushort id,
+            ChatCommandResultKind resultKind, Func<WorldEntity, Task<PlayerActionResult>> run, ContainerId container = default, byte slot = 0)
+        {
+            string token = placeholder[1..^1].Trim().ToLowerInvariant();
+            if (TypedSubTarget(token) is { } typed)
+            {
+                // The placeholder alone says what the target keys move through, whatever the action's bits (retail,
+                // #811); the bits still pick where the cursor starts and the area guide.
+                // <stpt> and <stal> open on yourself even for an action that takes only monsters or other members (retail on
+                // local LSB, 2026-12-22, #1548: /ra <stpt>, /ja "Provoke" <stpt>, /ma "Raise" <stpt>, all solo).
+                var bits = typed.Bits is { } narrowed
+                    ? ((flags & narrowed) == ActionTargetFlags.None ? narrowed : ActionTargetFlags.Self | (flags & (narrowed | ActionTargetFlags.NoTrust)))
+                    : (flags == ActionTargetFlags.None ? AnyKind : flags);
+                return StartSubTarget(label, bits, run, null, SubTargetMenus.Close, kind, id, container, slot,
+                    picks: typed.Picks, placeholder: token, typed: true);
+            }
+            if (ResolveTargetToken(token, out string? problem) is { } entity) return await run(entity).ConfigureAwait(false);
+            GordianLog.Info(LogCategories.Action, $"Not sending {label}: {placeholder} stands for nobody ({problem}) (retail's command error).");
+            return PlayerActionResult.CommandError(resultKind);
+        }
+
+        /// <summary>
+        /// Retail's line, in the error pink and with no echo, for a sub-target placeholder with nobody to put the cursor on
+        /// (<c>/ra &lt;stnpc&gt;</c> and <c>/ma "Dia" &lt;stnpc&gt;</c> with no monster or NPC around, retail on local LSB,
+        /// 2026-12-22, #1548), and for Ranged Attack chosen in the Abilities menu. PROVISIONAL: the same for an item from the
+        /// Items windows.
+        /// </summary>
+        public const string NoValidTargetText = "You must specify a valid target.";
+
+        /// <summary>
+        /// Retail's lines for a spell or ability chosen in its window with nobody to put the cursor on; the window stays open
+        /// (Dia and Provoke with no monster around, retail on local LSB, 2026-12-22, #1548). They take the Standard battle
+        /// messages row: beside "Bevel starts casting Cure on Bevel." Dia's line is the same yellow, and "Equipment removed."
+        /// (Basic system messages) is paler. PROVISIONAL: a weapon skill takes the ability's.
+        /// </summary>
+        public const string NoValidSpellTargetText = "You must specify a valid target for that spell.",
+            NoValidAbilityTargetText = "You must specify a valid target for that ability.";
 
         /// <summary>
         /// Retail's line for a weapon skill typed out of battle, with a target or without, in place of its command error (retail
@@ -339,11 +387,13 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// A typed sub-target placeholder (without its brackets): what its cursor's target keys move through, whatever the
         /// action's bits (<c>Picks</c>), or for <c>stpt</c> and <c>stal</c> the kinds the action's bits are narrowed to
-        /// (<c>Bits</c>); null for other tokens. Retail on local LandSandBoat (#811, 2026-12-06 and -07): <c>/ma "Curaga"
+        /// (<c>Bits</c>), always with yourself, and all of them when the action takes none (#1548); null for
+        /// other tokens. Retail on local LandSandBoat (#811, 2026-12-06 and -07): <c>/ma "Curaga"
         /// &lt;st&gt;</c> offers everyone and everything targetable, NPCs and monsters too (so do Cure, Protect, Regen,
         /// Raise, Protectra and Dia); <c>/ma "Curaga" &lt;stpc&gt;</c> offers players outside the party and every pet;
         /// <c>/ma "Cure" &lt;stnpc&gt;</c> offers monsters and your pet, not players. Trusts follow <c>stpc</c> and stay
-        /// out of <c>stnpc</c> (PROVISIONAL); <c>stpt</c> and <c>stal</c> are not checked.
+        /// out of <c>stnpc</c> (PROVISIONAL). <c>stpt</c> is checked solo only, where it opens on you; <c>stal</c> is not
+        /// checked.
         /// </summary>
         private (ActionTargetFlags? Bits, Func<WorldEntity, bool>? Picks)? TypedSubTarget(string token) => token switch
         {
@@ -595,7 +645,7 @@ namespace Gordian.Engine.Actions
         /// entity; a monster is passed over when the action may land on yourself (#562). <paramref name="menus"/> says what
         /// the open menus do meanwhile: close, step aside (<see cref="StockUiMenuController.Suspended"/>) and come back when
         /// the cursor ends, as retail's do for an action chosen in them, or stay on screen without input
-        /// (<see cref="StockUiMenuController.InputHeld"/>). Warns when nothing around may be the target.
+        /// (<see cref="StockUiMenuController.InputHeld"/>). Warns when nothing around may be the target (<see cref="NoValidTargetText"/>).
         /// <paramref name="startOnPreferred"/> starts the cursor on <paramref name="preferred"/> even when the action
         /// may not land on it: retail's Trade starts on yourself, whom the target keys then leave and Confirm refuses (#756).
         /// <paramref name="help"/> replaces the help bar's "Select target of spell." line. <paramref name="filter"/> narrows
@@ -630,7 +680,11 @@ namespace Gordian.Engine.Actions
                 start = Nearest(self, Starts);
                 if (start == null && picks != null) start = Nearest(self, picks);
             }
-            if (start == null) return PlayerActionResult.Warn($"{name}: there is no one here it can be used on.");
+            if (start == null)
+            {
+                GordianLog.Info(LogCategories.Action, $"No sub-target cursor for {name}: nobody here to put it on.");
+                return PlayerActionResult.Warn(NoValidTargetText);
+            }
 
             // A monster is not where an action that may land on yourself starts, even one that may land on monsters too
             // (Cure, which hurts the undead): retail starts Cure on yourself with a mob targeted, also from that mob's
@@ -661,6 +715,7 @@ namespace Gordian.Engine.Actions
                 ItemContainer = container,
                 ItemSlot = slot,
                 PicksFromPartyList = placeholder is "stpt" or "stal",
+                IsTyped = typed,
             };
             // A typed self-only action (/ma "Stoneskin" <st>) starts unseen too (retail on local LSB, 2026-12-22, #1540).
             bool typedOnSelf = typed && allowed == ActionTargetFlags.Self;
@@ -671,7 +726,7 @@ namespace Gordian.Engine.Actions
             // targeted, nothing when it starts on the target you hold; #1073). One a menu Confirm opened adds nothing to that
             // Confirm's se2, whatever it starts on (retail, same day).
             if (typed && start.ServerId != CurrentTarget?.ServerId) Menus.RaiseSoundCue(StockUiSoundCue.TargetSwitch);
-            return PlayerActionResult.Info($"{name}: select a target.");
+            return PlayerActionResult.Ok(string.Empty); // retail prints nothing, typed or from a menu (local LSB, 2026-12-22, #1589)
         }
 
         /// <summary>
@@ -785,13 +840,14 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Item use through the sub-target cursor (Lane B's Items window, <c>/item ... &lt;st&gt;</c>): starts the cursor on
+        /// Item use through the sub-target cursor from the Items windows (a typed <c>/item ... &lt;st&gt;</c> opens it through
+        /// <see cref="RunOnPlaceholderAsync"/>): starts the cursor on
         /// the entities the item's <paramref name="validTargets"/> allow (the item DAT's bits, mapped by
         /// <see cref="ItemTargetFlags.ToActionTargets"/>), on <paramref name="preferred"/> (a command menu's target) when
         /// allowed; Confirm sends C2S 0x037 with count 0 (LandSandBoat rejects any other count) for the item at
         /// <paramref name="container"/> / <paramref name="slot"/>. Open menus step aside and come back afterwards (retail
         /// capture 2026-10-11: a potion from the command menu's Items goes to the sub-target cursor). Returns whether the
-        /// cursor started; without a target allowed nearby, a notice is posted and nothing starts. <paramref name="helpTitle"/>
+        /// cursor started; without a target allowed nearby, <see cref="NoValidTargetText"/> is posted and nothing starts. <paramref name="helpTitle"/>
         /// and <paramref name="help"/> replace the help bar's item name and "Select target of item." (the Items windows'
         /// "Items" / "Select target to use item on.", #1090).
         /// </summary>
@@ -801,26 +857,27 @@ namespace Gordian.Engine.Actions
             var allowed = ItemTargetFlags.ToActionTargets(validTargets);
             if (allowed == ActionTargetFlags.None) allowed = ActionTargetFlags.Self;
             string name = Menus.ItemLookup?.Invoke(itemId)?.Name is { Length: > 0 } itemName ? itemName : $"Item #{itemId}";
-            var result = StartSubTarget(name, allowed, entity => UseItemOnAsync(container, slot, itemId, entity), preferred,
+            var result = StartSubTarget(name, allowed, entity => SendItemAsync(container, slot, entity.ServerId, entity.TargetIndex), preferred,
                 SubTargetMenus.StepAside, ActionKind.Item, itemId, container, slot, onFinished, help: help, helpTitle: helpTitle);
-            if (!result.Success) Menus.PostNotice(result.Message);
+            if (!result.Success) Menus.PostError(result.Message);
             return result.Success;
         }
 
-        /// <summary>Sends C2S 0x037 (use an item) on a target: count 0, the item's container and slot.</summary>
-        private async Task<PlayerActionResult> UseItemOnAsync(ContainerId container, byte slot, ushort itemId, WorldEntity target)
+        /// <summary>Sends C2S 0x037 (use an item) on a target: count 0, the item's container and slot. Prints nothing: the server's lines answer it (#1089).</summary>
+        private async Task<PlayerActionResult> SendItemAsync(ContainerId container, byte slot, uint targetId, ushort targetIndex)
         {
+            const ChatCommandResultKind Kind = ChatCommandResultKind.ItemUse;
             var inventory = InventoryModule;
-            if (inventory == null) return PlayerActionResult.Warn("Items are not available in this session.");
+            if (inventory == null) return PlayerActionResult.Warn("Items are not available in this session.", Kind);
             try
             {
-                await inventory.UseItemAsync(target.ServerId, target.TargetIndex, 0, slot, container).ConfigureAwait(false);
-                return PlayerActionResult.Ok($"Using item #{itemId} on {target.Name}.");
+                await inventory.UseItemAsync(targetId, targetIndex, 0, slot, container).ConfigureAwait(false);
+                return PlayerActionResult.Ok(string.Empty, Kind);
             }
             catch (Exception ex)
             {
                 GordianLog.Error(LogCategories.Action, $"Item use failed: {ex.Message}", ex);
-                return PlayerActionResult.Fail($"Item use failed: {ex.Message}");
+                return PlayerActionResult.Fail($"Item use failed: {ex.Message}", Kind);
             }
         }
 

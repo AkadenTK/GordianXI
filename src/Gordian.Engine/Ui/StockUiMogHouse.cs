@@ -117,7 +117,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>The menus that stand on the log window, as the command menu does (round 2).</summary>
         public static bool StandsOnLog(string menuName) =>
-            menuName is MoogleMenu or AwayMoogleMenu or StockUiJobChange.Menu or StockUiJobChange.ListMenu or StockUiDelivery.Menu or LayoutFloorMenu or LayoutPieceMenu or ClearAllMenu or LayoutMannequinMenu;
+            menuName is MoogleMenu or AwayMoogleMenu or StockUiViewHouse.AwayMenuName or StockUiJobChange.Menu or StockUiJobChange.ListMenu or StockUiDelivery.Menu or LayoutFloorMenu or LayoutPieceMenu or ClearAllMenu or LayoutMannequinMenu;
 
         /// <summary>The Mannequin window (<see cref="StockUiOpenMenu.Mannequin"/>): the Check window's frame and grid, the DAT's <c>inspect</c>.</summary>
         public const string MannequinMenu = StockUiCheck.MenuName;
@@ -145,7 +145,6 @@ namespace Gordian.Engine.Ui
         public const string StorageFullNotice = "You must take items out of your Storage before removing that.";
         public const string LockedGearNotice = "Another mannequin is wearing that.";
         public const string OtherFloorNotice = "That is placed on the other floor.";
-        public const string PlacedNotice = "That is placed in your Mog House.";
 
         /// <summary>The mannequin slot index of an equipment slot, or -1 for one a mannequin does not wear.</summary>
         public static int MannequinIndex(EquipSlotId slot)
