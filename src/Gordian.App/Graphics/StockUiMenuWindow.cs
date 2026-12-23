@@ -35,6 +35,13 @@ namespace Gordian.App.Graphics
             && !menu.IsTreasureWindow;
 
         /// <summary>
+        /// The gradient a Treasure Pool window's background takes, with the cursor or without it (<paramref name="hideCursor"/>,
+        /// #1542); null for every other window.
+        /// </summary>
+        public static StockUiBodyAlpha? BodyAlpha(StockUiOpenMenu menu, bool hideCursor) =>
+            !menu.IsTreasureWindow ? null : hideCursor ? StockUiBodyAlpha.Inactive : StockUiBodyAlpha.Active;
+
+        /// <summary>
         /// Draws one open menu: the frame, its buttons' label sprites (the page arrows only on a paged menu; the
         /// selected entry tinted orange, glyphs and capsule, as retail does), the red bar under the
         /// option in effect, a prompt's message, and the animated DAT cursor (the frame's kind-6 reference, "anc_s" on
@@ -82,7 +89,7 @@ namespace Gordian.App.Graphics
                 frameHeight: frame.AuthoredHeight > 0 ? frame.Height : null,
                 // The lobby's windows have no client border lines (the lobby Config window, #554).
                 border: border,
-                bodyAlpha: !menu.IsTreasureWindow ? null : hideCursor ? StockUiBodyAlpha.Inactive : StockUiBodyAlpha.Active);
+                bodyAlpha: BodyAlpha(menu, hideCursor));
 
             if (font != null) StockUiStatusPagesWindow.DrawJobPointTitle(renderer, library, font, menu, placement);
             if (font != null && menu.IsQuestFrameList) StockUiQuestLogWindow.DrawRoeTitle(renderer, library, font, logFont, menu, placement);

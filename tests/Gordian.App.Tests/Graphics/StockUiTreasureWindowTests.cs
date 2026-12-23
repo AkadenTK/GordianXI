@@ -26,7 +26,14 @@ namespace Gordian.App.Tests.Graphics
             Assert.False(StockUiMenuWindow.HasOpaqueBody(list));
             Assert.False(StockUiMenuWindow.HasOpaqueBody(action));
             Assert.False(StockUiMenuWindow.HasOpaqueBody(done));
-            Assert.True(StockUiMenuWindow.HasOpaqueBody(new StockUiOpenMenu(definition, null, Array.Empty<string>(), null)));
+            var other = new StockUiOpenMenu(definition, null, Array.Empty<string>(), null);
+            Assert.True(StockUiMenuWindow.HasOpaqueBody(other));
+            Assert.Null(StockUiMenuWindow.BodyAlpha(other, hideCursor: false));
+            foreach (var menu in new[] { list, action, done })
+            {
+                Assert.Equal(StockUiBodyAlpha.Active, StockUiMenuWindow.BodyAlpha(menu, hideCursor: false));
+                Assert.Equal(StockUiBodyAlpha.Inactive, StockUiMenuWindow.BodyAlpha(menu, hideCursor: true));
+            }
             // Under Cast Lot / Pass or Done the list shows no pointer and draws fainter (#1542).
             Assert.True(list.HidesPointerUnderChild);
         }
@@ -130,6 +137,8 @@ namespace Gordian.App.Tests.Graphics
             // With Cast Lot / Pass closed the countdowns show at the rows' right.
             var listOnly = screen.Render(r => StockUiMenuWindow.Draw(r, screen.Library, screen.Font, list, at, 0, logFont: screen.LogFont, screen: layout));
             Assert.True(screen.HasLightPixel(listOnly, px + 140, px + 176, py + 5 + 8), "no countdown on the first row");
+            // With the cursor the list is solid low down; under Cast Lot / Pass the green clear colour still shows (#1542).
+            Assert.True(screen.Pixel(shot, px + 100, py + 80).G > screen.Pixel(listOnly, px + 100, py + 80).G, "the list is as solid under Cast Lot / Pass");
             // The cloth was lotted: its name is orange-red, not white.
             bool lotted = false;
             for (int x = px + 22; x < px + 120 && !lotted; x++)
