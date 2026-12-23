@@ -712,7 +712,7 @@ namespace Gordian.Engine.Ui
             {
                 var close = Top;
                 if (close != null && close.Picker != null) CloseMenu(close);
-                _ = SendMogHouseAsync(() => house.MannequinAsync(row.Equipped ? SubcontainerKind.Unequip : SubcontainerKind.Equip, mannequin, subSlot, row.Equipped ? (byte)0 : row.Slot), "Mannequin");
+                _ = SendMogHouseAsync(() => house.MannequinAsync(row.Equipped ? SubcontainerKind.Unequip : SubcontainerKind.Equip, mannequin, subSlot, row.Slot), "Mannequin");
             }, StockUiMogHouse.LayoutTitle, IsMogHouse: true);
             OpenItemPicker(window, StockUiMogHouse.MannequinListX, picker);
         }

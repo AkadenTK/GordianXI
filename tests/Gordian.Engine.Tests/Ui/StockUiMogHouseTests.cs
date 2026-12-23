@@ -768,11 +768,11 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Same(window, h.Menus.Top);
             Assert.Equal($"0x03B Equip {(byte)ContainerId.MogSafe}:2 Body 4", h.House.Sent.Last());
 
-            // Confirm on what a slot wears takes it off, naming no item.
+            // Confirm on what a slot wears takes it off.
             h.Choose(2);
             Assert.True(h.Menus.Top!.ItemRows[0].Equipped);
             h.Pick(BronzeCap);
-            Assert.Equal($"0x03B Unequip {(byte)ContainerId.MogSafe}:2 Head 0", h.House.Sent.Last());
+            Assert.Equal($"0x03B Unequip {(byte)ContainerId.MogSafe}:2 Head 3", h.House.Sent.Last());
 
             // Unequip All asks first, No under the cursor.
             h.Choose(StockUiMogHouse.UnequipAllButton);
@@ -923,7 +923,7 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(list.DescribedItemWorn); // its name is white in the item window
             h.Menus.Activate();
             Assert.Same(window, h.Menus.Top);
-            Assert.Equal($"0x03B Unequip {(byte)ContainerId.MogSafe}:2 SubWeapon 0", h.House.Sent.Last());
+            Assert.Equal($"0x03B Unequip {(byte)ContainerId.MogSafe}:2 SubWeapon 6", h.House.Sent.Last());
         }
 
         /// <summary>#1619: Unequip All is greyed on a mannequin that wears nothing (retail on local LSB, 2026-12-23).</summary>

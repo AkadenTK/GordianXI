@@ -1022,7 +1022,6 @@ namespace Gordian.Engine.Ui
                 else if (menu.IsSortConfirm) helpText = MenuStringText?.Invoke(StockUiItems.SortItemsText) is { Length: > 0 } sortText ? sortText : StockUiItems.SortItemsPrompt;
                 else if (menu.ItemDropConfirm != null) help = StockUiItems.HelpDisposeOfItem;
                 else if (menu.ItemListKind == StockUiItemListKind.SynthesisMaterials) help = StockUiSynthesis.HelpSelectMaterials;
-                else if (menu.Picker is { HelpTextId: >= 0 } pickerHelp) help = pickerHelp.HelpTextId;
                 else if (menu.IsMannequinWindow) help = StockUiMogHouse.MannequinHelp;
                 // The History capture shows "Synthesize this combination of items." while the list has the cursor.
                 else if (menu.ItemListKind == StockUiItemListKind.SynthesisHistory) help = StockUiSynthesis.HelpSynthesize;
