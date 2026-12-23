@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Gordian.App.Graphics
 {
@@ -33,8 +34,11 @@ namespace Gordian.App.Graphics
 
         private readonly Dictionary<Glow, Sight> _sights = new();
 
-        /// <summary>The last share seen of any glow of each emitter or layer: what its next particle starts from.</summary>
-        private readonly Dictionary<object, float> _ownerShares = new(ReferenceEqualityComparer.Instance);
+        /// <summary>
+        /// The last share seen of any glow of each emitter or layer: what its next particle starts from. Held weakly, as a
+        /// model's or an event's emitters go with it.
+        /// </summary>
+        private readonly ConditionalWeakTable<object, StrongBox<float>> _ownerShares = new();
 
         /// <summary>The glows drawn, or held back, since the last casts were listed.</summary>
         private readonly Dictionary<Glow, (object Owner, Vector3 Source, float Size)> _wanted = new();
@@ -48,7 +52,7 @@ namespace Gordian.App.Graphics
         internal float Share(object owner, Glow glow, Vector3 source, float size)
         {
             _wanted[glow] = (owner, source, size);
-            return _sights.TryGetValue(glow, out var sight) ? sight.Seen : _ownerShares.GetValueOrDefault(owner);
+            return _sights.TryGetValue(glow, out var sight) ? sight.Seen : _ownerShares.TryGetValue(owner, out var last) ? last.Value : 0f;
         }
 
         /// <summary>The casts the glows asked for since the last call need, seen from <paramref name="eye"/>.</summary>
@@ -75,7 +79,7 @@ namespace Gordian.App.Graphics
         internal void Take(Cast cast, float seen, Vector3 eye, long time)
         {
             foreach (var glow in cast.Glows) _sights[glow] = new Sight(seen, eye, cast.Source, time);
-            _ownerShares[cast.Owner] = seen;
+            _ownerShares.GetOrCreateValue(cast.Owner).Value = seen;
         }
 
         internal void Clear()

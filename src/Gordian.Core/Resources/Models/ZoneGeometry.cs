@@ -81,8 +81,9 @@ namespace Gordian.Core.Resources.Models
         public bool IsRenderDataReleased { get; private set; }
 
         /// <summary>
-        /// The vertex positions kept for CPU ray queries after <see cref="ReleaseRenderData"/> (sun occlusion and floor
-        /// tests, <c>ZoneRaycaster</c>); null while <see cref="Vertices"/> is held, or when the group is not ray-tested.
+        /// The vertex positions kept for CPU ray queries after <see cref="ReleaseRenderData"/> (sun occlusion, floor
+        /// tests and light glows, <c>ZoneRaycaster</c>); null while <see cref="Vertices"/> is held, or when the
+        /// group is not ray-tested.
         /// </summary>
         public Vector3[]? RayPositions { get; private set; }
 

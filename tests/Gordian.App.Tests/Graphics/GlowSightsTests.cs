@@ -1,6 +1,8 @@
 // tests/Gordian.App.Tests/Graphics/GlowSightsTests.cs
+using System;
 using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Gordian.App.Graphics;
 using Xunit;
 using Glow = Gordian.App.Graphics.GlowSights.Glow;
@@ -78,6 +80,27 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(1, _sights.Count);
             Assert.Empty(_sights.NextCasts(Eye, At(GlowSights.ForgetSeconds + 1)));
             Assert.Equal(0, _sights.Count);
+        }
+
+        /// <summary>A model's emitters go when it does, so its glows must not keep them.</summary>
+        [Fact]
+        public void AnEmitterThatIsGone_IsNotKept()
+        {
+            var emitter = CastOneOfItsOwn();
+            _sights.NextCasts(Eye, At(GlowSights.ForgetSeconds + 1));
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Assert.False(emitter.IsAlive);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private WeakReference CastOneOfItsOwn()
+        {
+            var emitter = new object();
+            _sights.Share(emitter, _first, Low, Size);
+            CastAll(visible: Low, 0);
+            return new WeakReference(emitter);
         }
 
         /// <summary>The rays are cast again once the eye or the light has moved, or the cast is old (a door may have opened).</summary>
