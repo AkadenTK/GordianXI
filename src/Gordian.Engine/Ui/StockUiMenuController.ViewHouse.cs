@@ -110,16 +110,19 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The help bar's title over a storage's list (retail on local LSB, 2026-12-22, #1482: "Mog Safe", "Storage", "Locker",
-        /// "Satchel", "Mog Sack", "Mog Case", "M.Ward." and "M.Ward. 5"). "Safe 2" is GordianXI's.
+        /// The help bar's title over a storage's list. "Mog Safe", "Storage", "Locker", "Satchel" and "M.Ward." are retail's (local
+        /// LSB, 2026-12-22, #1482). Retail's "Mog Sack", "Mog Case" and "M.Ward. 5" fit beside its raised count only: GordianXI's
+        /// "12/80" on one line would print over their end, so they are shortened, as "Safe 2" is.
         /// </summary>
         public static string Title(ContainerId container) => container switch
         {
             ContainerId.MogSafe2 => "Safe 2",
             ContainerId.MogLocker => "Locker",
             ContainerId.MogSatchel => "Satchel",
+            ContainerId.MogSack => "Sack",
+            ContainerId.MogCase => "Case",
             ContainerId.Wardrobe => "M.Ward.",
-            >= ContainerId.Wardrobe2 and <= ContainerId.Wardrobe8 => $"M.Ward. {(int)container - (int)ContainerId.Wardrobe2 + 2}",
+            >= ContainerId.Wardrobe2 and <= ContainerId.Wardrobe8 => $"M.Ward.{(int)container - (int)ContainerId.Wardrobe2 + 2}",
             _ => StockUiItems.ContainerName(container),
         };
     }

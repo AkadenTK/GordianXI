@@ -1570,10 +1570,10 @@ namespace Gordian.Engine.Tests.Ui
 
         [Theory]
         [InlineData(ContainerId.MogSatchel, "Satchel")]
-        [InlineData(ContainerId.MogSack, "Mog Sack")]
-        [InlineData(ContainerId.MogCase, "Mog Case")]
+        [InlineData(ContainerId.MogSack, "Sack")]
+        [InlineData(ContainerId.MogCase, "Case")]
         [InlineData(ContainerId.Wardrobe, "M.Ward.")]
-        [InlineData(ContainerId.Wardrobe5, "M.Ward. 5")]
+        [InlineData(ContainerId.Wardrobe5, "M.Ward.5")]
         public void ViewHouse_Titles(ContainerId container, string title) => Assert.Equal(title, StockUiViewHouse.Title(container));
 
         private static StockUiOpenMenu OpenStorage(Harness h, int button)
