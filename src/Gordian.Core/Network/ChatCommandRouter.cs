@@ -693,7 +693,8 @@ namespace Gordian.Core.Network
 
         /// <summary>
         /// A command that takes a target: a placeholder or a name, looked up here. A name nobody here has is retail's command
-        /// error for <c>/check</c>, and nothing at all for <c>/attack</c> and <c>/assist</c> (retail on local LSB, 2026-12-11, #1064).
+        /// error for <c>/check</c> and <c>/ra</c> (#1548, 2026-12-22), and nothing at all for <c>/attack</c> and <c>/assist</c>
+        /// (retail on local LSB, 2026-12-11, #1064).
         /// </summary>
         private static ChatCommandResult ParseCombatTargetCommand(ChatCommandResultKind kind, string args, WorldState? world)
         {
@@ -718,7 +719,7 @@ namespace Gordian.Core.Network
                 }
                 if (!placeholder)
                 {
-                    if (kind == ChatCommandResultKind.Check) return CommandError();
+                    if (kind is ChatCommandResultKind.Check or ChatCommandResultKind.CombatRanged) return CommandError();
                     if (kind is ChatCommandResultKind.CombatAttack or ChatCommandResultKind.CombatAssist) return Ignored();
                 }
             }

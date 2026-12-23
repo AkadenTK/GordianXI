@@ -118,12 +118,45 @@ namespace Gordian.Engine.Tests.Actions
         [InlineData("/item \"Echo Drops\"", true)]
         [InlineData("/item \"Echo Drops\" <t>", false)]
         [InlineData("/item \"Echo Drops\" Zaccc", true)]
+        [InlineData("/item \"Echo Drops\" <bt>", true)] // an empty placeholder never falls back to the target (#1548)
+        [InlineData("/item \"Echo Drops\" <p1>", true)]
+        [InlineData("/item \"Echo Drops\" <lastst>", true)]
+        [InlineData("/item \"Echo Drops\" <foo>", true)]
         public async Task Item_ThatCannotBeSent_IsACommandError(string input, bool targeted)
         {
             if (targeted && _world.TryGetByServerId(HareId, out var hare)) _actions.SetTarget(hare);
             var result = await _actions.ExecuteCommandAsync(input);
             Assert.Equal(PlayerActionResultKind.CommandError, result.Kind);
             Assert.Empty(_sent);
+        }
+
+        /// <summary>#1548: a placeholder is whom it stands for, not the current target (retail: <c>/item "Potion" &lt;p0&gt;</c> with a monster targeted).</summary>
+        [Fact]
+        public async Task Item_OnAPlaceholder_GoesToWhomItStandsFor()
+        {
+            _world.TryGetByServerId(HareId, out var hare); _actions.SetTarget(hare);
+            Assert.True((await _actions.ExecuteCommandAsync("/item Potion <p0>")).Success);
+            Assert.Equal(SelfId, BinaryPrimitives.ReadUInt32LittleEndian(SentPacket(0x037).AsSpan(4)));
+        }
+
+        /// <summary>#1548: <c>&lt;stpc&gt;</c> opens the cursor and sends nothing until Confirm, which uses the item (retail on local LSB, 2026-12-22).</summary>
+        [Fact]
+        public async Task Item_WithASubTargetPlaceholder_OpensTheCursor()
+        {
+            _world.TryGetByServerId(HareId, out var hare); _actions.SetTarget(hare);
+            var opened = await _actions.ExecuteCommandAsync("/item Potion <stpc>");
+            Assert.Equal((true, string.Empty), (opened.Success, opened.Message)); // retail prints nothing (#1589)
+            Assert.Empty(_sent);
+            Assert.Equal(SelfId, _actions.SubTargeting!.Current.ServerId);
+            Assert.True(_actions.SubTargeting.IsTyped);
+            Assert.True((await _actions.ConfirmSubTargetAsync()).Success);
+            byte[] p = SentPacket(0x037);
+            Assert.Equal(SelfId, BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4)));
+            Assert.Equal(3, p[14]);
+
+            // The Items window's cursor keeps its help bar.
+            Assert.True(_actions.BeginItemSubTarget(ContainerId.Inventory, 3, Potion, StockUiItems.TargetSelf));
+            Assert.False(_actions.SubTargeting!.IsTyped);
         }
 
         [Fact]

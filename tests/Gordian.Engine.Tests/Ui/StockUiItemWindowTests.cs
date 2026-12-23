@@ -204,6 +204,25 @@ namespace Gordian.Engine.Tests.Ui
             }
         }
 
+        /// <summary>#1548: a refused sub-target cursor has printed its own line: the window adds none and uses nothing.</summary>
+        [Fact]
+        public void Use_WithTheCursorRefused_PrintsNothingMore_AndSendsNothing()
+        {
+            var h = new Harness();
+            int asked = 0;
+            h.Menus.ItemSubTarget = (_, _, _) => { asked++; return false; };
+            h.Menus.ItemUseTarget = (_, _) => (null, "a second line");
+            var list = h.OpenFromMainMenu(4);
+            h.SelectItem(list, Potion);
+            h.Menus.Activate();
+            h.Menus.Top!.SelectedButtonId = StockUiItems.UseButton;
+            h.Menus.Activate();
+            Assert.Equal(1, asked);
+            Assert.Empty(h.Notices);
+            Assert.Empty(h.Uses);
+            Assert.Same(list, h.Menus.Top);
+        }
+
         [Fact]
         public void DescribedLinkshellItem_TakesItsShellsColour()
         {

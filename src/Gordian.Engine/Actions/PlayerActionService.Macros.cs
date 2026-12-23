@@ -318,6 +318,25 @@ namespace Gordian.Engine.Actions
         /// </summary>
         public string ExpandChatTokens(string text) => ChatTextTokens.Expand(text, ResolveChatToken);
 
+        /// <summary>
+        /// The echo of a line refused with the command error. A command that takes a target (<c>/ma</c>, <c>/ja</c>, <c>/pet</c>,
+        /// <c>/ws</c>, <c>/item</c>) keeps its target placeholder as typed and fills in only party slots and values
+        /// (<c>&lt;hp&gt;</c>, <c>&lt;job&gt;</c> ...); every other command fills in all of them, as chat does. <c>&lt;wait n&gt;</c>
+        /// stays in both. Retail on local LSB, 2026-12-22 (#1226): <c>/ma "Foox" &lt;me&gt;</c>, <c>&lt;t&gt;</c>, <c>&lt;bt&gt;</c>,
+        /// <c>&lt;lastst&gt;</c> and <c>&lt;pet&gt;</c> stay, <c>/ma "Foox" &lt;p0&gt;</c> reads "Ledger", and <c>/recast &lt;t&gt;</c>
+        /// reads "RigDummy". PROVISIONAL: <c>&lt;r&gt;</c>, <c>&lt;ht&gt;</c>, <c>&lt;scan&gt;</c>, <c>&lt;ft&gt;</c> and
+        /// <c>&lt;focust&gt;</c>, taken like <c>&lt;t&gt;</c>, and alliance slots, taken like party slots.
+        /// </summary>
+        public string ExpandRefusedLine(string line, ChatCommandResultKind command)
+        {
+            bool takesTarget = command is ChatCommandResultKind.CombatCast or ChatCommandResultKind.CombatJobAbility
+                or ChatCommandResultKind.CombatWeaponskill or ChatCommandResultKind.ItemUse;
+            return ChatTextTokens.ExpandKeepingWaits(line, word => takesTarget && IsKeptTarget(word) ? null : ResolveChatToken(word));
+        }
+
+        /// <summary>The target placeholders a refused line's echo keeps as typed (<see cref="ExpandRefusedLine"/>).</summary>
+        private static bool IsKeptTarget(string word) => word is "me" or "t" or "bt" or "ht" or "lastst" or "pet" or "r" or "scan" or "ft" or "focust";
+
         private string? ResolveChatToken(string word)
         {
             var player = _localPlayer;
