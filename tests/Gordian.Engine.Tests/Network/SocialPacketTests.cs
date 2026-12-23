@@ -568,6 +568,7 @@ namespace Gordian.Engine.Tests.Network
         [Theory]
         [InlineData("/pcmd add", EntityType.Player, 0, "")]
         [InlineData("/pcmd add <t>", EntityType.Player, 0, "")]
+        [InlineData("/pcmd add Gemini extra", EntityType.Player, 0, "")]
         [InlineData("/acmd add", EntityType.Player, 5, "")]
         [InlineData("/acmd add <t>", EntityType.Player, 5, "")]
         [InlineData("/pcmd add", EntityType.Monster, null, PlayerActionService.CannotInviteText)]
@@ -595,6 +596,34 @@ namespace Gordian.Engine.Tests.Network
             Assert.Equal(message, result.Message);
             if (partyKind == null) { Assert.Empty(sent); return; }
             Assert.Equal((0x06E, partyKind.Value), (Header(Assert.Single(sent)).Id, sent[0][10]));
+        }
+
+        /// <summary>
+        /// The party roles and the alliance kick take a placeholder's name, and an unknown one's first word, capitalised (retail
+        /// on local LSB with a packet log, 2026-12-23, #1563).
+        /// </summary>
+        [Theory]
+        [InlineData("/pcmd leader <t>", "Gemini", 0, 0)]
+        [InlineData("/pcmd looter <t>", "Gemini", 0, 4)]
+        [InlineData("/acmd leader <t>", "Gemini", 5, 1)]
+        [InlineData("/acmd kick <t>", "Gemini", 5, null)]
+        [InlineData("/acmd kick nOBODYXYZ extra", "Nobodyxyz", 5, null)]
+        public async Task PartyRolesAndAllianceKick_SendTheName(string line, string name, byte kind, int? changeKind)
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out _, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            var gemini = new WorldEntity(0x101, 0x101, EntityType.Player) { Name = "Gemini" };
+            parser.World.UpsertEntity(gemini);
+            actions.SetTarget(gemini);
+            sent.Clear();
+
+            await actions.ExecuteCommandAsync(line);
+
+            byte[] expected = changeKind is { } change
+                ? PartyPacketBuilder.BuildGroupChange2(name, kind, (byte)change, 0)
+                : PartyPacketBuilder.BuildGroupStrike(name, kind, 0);
+            Assert.Equal(expected.Skip(4), Assert.Single(sent).Skip(4));
         }
 
         /// <summary>

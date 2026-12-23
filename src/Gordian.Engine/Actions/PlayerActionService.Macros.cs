@@ -211,15 +211,26 @@ namespace Gordian.Engine.Actions
         /// The character a party command names: a placeholder's entity (<c>&lt;t&gt;</c>), or the name without its quotes, spelt
         /// as the entity in this zone spells it, or else with a capital and the rest in lower case, as retail sends it (local
         /// LSB with a packet log, 2026-12-23: <c>/pcmd looter lEDGERX</c>, <c>/acmd kick NOBODYXYZ</c>; #1563). A placeholder
-        /// that points at nobody comes back as typed.
+        /// that stands for nobody, or no name at all, is null, which <see cref="NobodyNamed"/> refuses.
         /// </summary>
-        private string NameOrTokenName(string name)
+        private string? NameOrTokenName(string name)
         {
             name = name.Trim().Trim('"');
-            if (ChatCommandRouter.IsTargetToken(name)) return ResolveTargetToken(name[1..^1].ToLowerInvariant(), out _)?.Name ?? name;
-            if (name.Length == 0) return name;
+            if (name.Length == 0) return null;
+            if (ChatCommandRouter.IsTargetToken(name)) return PartyPlaceholder(name)?.Name;
             return _world.TryGetByName(name, out var found) && found != null ? found.Name : char.ToUpperInvariant(name[0]) + name[1..].ToLowerInvariant();
         }
+
+        /// <summary>The entity a party command's placeholder stands for; null, with the reason in the log, for nobody.</summary>
+        private WorldEntity? PartyPlaceholder(string placeholder)
+        {
+            var entity = ResolveTargetToken(placeholder[1..^1].ToLowerInvariant(), out string? problem);
+            if (entity == null) GordianLog.Info(LogCategories.Party, $"Not sending the party command: {placeholder} stands for nobody ({problem}).");
+            return entity;
+        }
+
+        /// <summary>Retail's refusal of a party command that names nobody: "Spelling of name is incorrect.", then the command error (#1563).</summary>
+        private static PlayerActionResult NobodyNamed(ChatCommandResultKind kind) => PlayerActionResult.CommandError(kind, PlayerActionResult.NameMisspeltText);
 
         /// <summary>
         /// <c>/pcmd leader name</c> passes party leadership and <c>/pcmd looter name</c> makes a member the quartermaster, who
@@ -232,10 +243,9 @@ namespace Gordian.Engine.Actions
         public async Task<PlayerActionResult> PartyRoleAsync(ChatCommandResultKind kind, string name)
         {
             const byte SetPartyLeader = 0, SetQuartermaster = 4;
-            name = NameOrTokenName(name);
-            if (name.Length == 0 || ChatCommandRouter.IsTargetToken(name)) return PlayerActionResult.CommandError(kind, PlayerActionResult.NameMisspeltText);
+            if (NameOrTokenName(name) is not { } member) return NobodyNamed(kind);
             byte changeKind = kind == ChatCommandResultKind.PartyLooter ? SetQuartermaster : SetPartyLeader;
-            await _partyModule.SendGroupChange2Async(name, (byte)PartyKind.Party, changeKind).ConfigureAwait(false);
+            await _partyModule.SendGroupChange2Async(member, (byte)PartyKind.Party, changeKind).ConfigureAwait(false);
             return PlayerActionResult.Ok(string.Empty, kind);
         }
 
@@ -251,7 +261,7 @@ namespace Gordian.Engine.Actions
             bool byTarget = name.Length == 0 || ChatCommandRouter.IsTargetToken(name);
             WorldEntity? invitee;
             if (name.Length == 0) invitee = CurrentTarget;
-            else if (byTarget) invitee = ResolveTargetToken(name[1..^1].ToLowerInvariant(), out _);
+            else if (byTarget) invitee = PartyPlaceholder(name);
             else _world.TryGetByName(name, out invitee);
 
             if (invitee == null) return byTarget ? PlayerActionResult.Warn(string.Empty, kind) : await InviteOutOfZoneAsync(name, partyKind, kind).ConfigureAwait(false);
@@ -325,14 +335,12 @@ namespace Gordian.Engine.Actions
                     await _partyModule.DisbandPartyAsync(PartyKind.Alliance).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, kind);
                 case "kick":
-                    name = NameOrTokenName(name);
-                    if (name.Length == 0 || ChatCommandRouter.IsTargetToken(name)) return PlayerActionResult.CommandError(kind, PlayerActionResult.NameMisspeltText);
-                    await _partyModule.KickMemberAsync(name, AllianceKind).ConfigureAwait(false);
+                    if (NameOrTokenName(name) is not { } kicked) return NobodyNamed(kind);
+                    await _partyModule.KickMemberAsync(kicked, AllianceKind).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, kind);
                 case "leader":
-                    name = NameOrTokenName(name);
-                    if (name.Length == 0 || ChatCommandRouter.IsTargetToken(name)) return PlayerActionResult.CommandError(kind, PlayerActionResult.NameMisspeltText);
-                    await _partyModule.SendGroupChange2Async(name, AllianceKind, SetAllianceLeader).ConfigureAwait(false);
+                    if (NameOrTokenName(name) is not { } leader) return NobodyNamed(kind);
+                    await _partyModule.SendGroupChange2Async(leader, AllianceKind, SetAllianceLeader).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, kind);
                 default:
                     return PlayerActionResult.Warn(string.Empty, kind);

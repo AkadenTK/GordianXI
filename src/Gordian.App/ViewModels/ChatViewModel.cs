@@ -654,13 +654,7 @@ namespace Gordian.App.ViewModels
                         }
                         else
                         {
-                            DispatchToUi(() =>
-                            {
-                                var notice = ChatItemViewModel.CreatePartyNotification($"Cannot invite: Player '{cmd.TargetName}' was not found in this area.", "#E06C75");
-                                AddMessageItem(notice);
-                                OutgoingMessage = string.Empty;
-                                StatusText = $"Player '{cmd.TargetName}' not found in area.";
-                            });
+                            await RunPartyCommandAsync(rawText).ConfigureAwait(false);
                         }
                         break;
                     }
@@ -710,16 +704,15 @@ namespace Gordian.App.ViewModels
                         }
                         else
                         {
-                            DispatchToUi(() =>
-                            {
-                                var notice = ChatItemViewModel.CreatePartyNotification($"Player '{cmd.TargetName}' is not in your party.", "#E5C07B");
-                                AddMessageItem(notice);
-                                OutgoingMessage = string.Empty;
-                                StatusText = $"Player '{cmd.TargetName}' not in party.";
-                            });
+                            await RunPartyCommandAsync(rawText).ConfigureAwait(false);
                         }
                         break;
                     }
+
+                    case ChatCommandResultKind.PartyLeader:
+                    case ChatCommandResultKind.PartyLooter:
+                        await RunPartyCommandAsync(rawText).ConfigureAwait(false);
+                        break;
 
                     case ChatCommandResultKind.LocalEcho:
                     {
@@ -733,20 +726,8 @@ namespace Gordian.App.ViewModels
                     }
 
                     case ChatCommandResultKind.CommandError:
-                    {
-                        // Retail echoes the refused line with its placeholders filled in, then its error (#1045, #1064).
-                        string echoed = SelectedSession.ActionService.ExpandRefusedLine(rawText, ChatCommandResultKind.CommandError);
-                        DispatchToUi(() =>
-                        {
-                            foreach (string line in PlayerActionResult.CommandErrorLines(cmd.Message, echoed))
-                            {
-                                AddMessageItem(ChatItemViewModel.CreateLocalNotice(line));
-                            }
-                            OutgoingMessage = string.Empty;
-                            StatusText = PlayerActionResult.CommandErrorText;
-                        });
+                        ShowCommandError(SelectedSession, rawText, cmd.Message);
                         break;
-                    }
 
                     case ChatCommandResultKind.Unrecognized:
                     case ChatCommandResultKind.Ignored:
@@ -788,6 +769,42 @@ namespace Gordian.App.ViewModels
                     StatusText = $"Execution error: {ex.Message}";
                 });
             }
+        }
+
+        /// <summary>
+        /// Runs a party command through the character's action service, as the stock UI's chat does, and prints what it answers:
+        /// retail's refusal of a name or target, or nothing (#1563).
+        /// </summary>
+        private async Task RunPartyCommandAsync(string rawText)
+        {
+            if (SelectedSession is not { } session) return;
+            var result = await session.ActionService.ExecuteCommandAsync(rawText).ConfigureAwait(false);
+            if (result.Kind == PlayerActionResultKind.CommandError)
+            {
+                ShowCommandError(session, rawText, result.Preface);
+                return;
+            }
+            DispatchToUi(() =>
+            {
+                if (result.Message.Length > 0) AddMessageItem(ChatItemViewModel.CreateLocalNotice(result.Message));
+                OutgoingMessage = string.Empty;
+                StatusText = result.Message;
+            });
+        }
+
+        /// <summary>Retail's answer to a refused line: the lead line if any, the line with its placeholders filled in, then its error (#1045, #1064).</summary>
+        private void ShowCommandError(CharacterSession session, string rawText, string preface)
+        {
+            string echoed = session.ActionService.ExpandRefusedLine(rawText, ChatCommandResultKind.CommandError);
+            DispatchToUi(() =>
+            {
+                foreach (string line in PlayerActionResult.CommandErrorLines(preface, echoed))
+                {
+                    AddMessageItem(ChatItemViewModel.CreateLocalNotice(line));
+                }
+                OutgoingMessage = string.Empty;
+                StatusText = PlayerActionResult.CommandErrorText;
+            });
         }
 
         public async Task ExecuteRequestLsMotdAsync()

@@ -4189,8 +4189,7 @@ namespace Gordian.Engine.Actions
 
                 case ChatCommandResultKind.PartyKick:
                     // By name, so a member in another zone goes too; retail prints nothing (#1425).
-                    string kicked = NameOrTokenName(cmd.TargetName);
-                    if (kicked.Length == 0 || ChatCommandRouter.IsTargetToken(kicked)) return PlayerActionResult.CommandError(cmd.Kind, PlayerActionResult.NameMisspeltText);
+                    if (NameOrTokenName(cmd.TargetName) is not { } kicked) return NobodyNamed(cmd.Kind);
                     await _partyModule.KickMemberAsync(kicked).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, cmd.Kind);
 

@@ -588,7 +588,8 @@ namespace Gordian.Core.Network
 
         private static ChatCommandResult ParseInvite(string name, WorldState? world)
         {
-            string targetName = name.Trim(); // empty for /pcmd add alone, which invites the current target (#1563)
+            // The first word, as retail (2026-12-23); empty for /pcmd add alone, which invites the current target (#1563).
+            string targetName = name.Trim().Split(' ', 2)[0].Trim('"');
             if (world != null && world.TryGetByName(targetName, out var entity) && entity != null)
             {
                 return new ChatCommandResult
