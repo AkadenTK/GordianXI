@@ -190,6 +190,17 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal((-1, -1), font.CellOrigin('\u0081'));
         }
 
+        /// <summary>The native ∮ (rightmost ink 10) advances 14 px on retail, not the ink rule's 12 (#1570).</summary>
+        [Fact]
+        public void Integral_TakesRetailsAdvance_OnTheNativeSheet()
+        {
+            var sheet = Sheet(16, 1009, set =>
+            {
+                for (int y = 0; y < 16; y++) for (int x = 6; x < 11; x++) set(x, y, 0xF0, 0xFF);
+            });
+            Assert.Equal(14, StockUiLogFont.Build(sheet, "integral")!.GetAdvance('∮'));
+        }
+
         [Fact]
         public void SheetOutsideTheLayout_BuildsNoFont()
         {
