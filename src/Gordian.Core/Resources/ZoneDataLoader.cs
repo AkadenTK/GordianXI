@@ -1622,7 +1622,10 @@ namespace Gordian.Core.Resources
                 bool isWeather = !string.IsNullOrEmpty(genWeather);
                 // Sprite-sheet and weighted-mesh particles always run through the emitter (billboarding, card selection and
                 // morph weights are per particle); an actor's generators always do, so each actor runs its own instance.
-                bool isEmitter = setup.MaxLifeSpan != 0 || isSprite || isWeighted || isDistortion || actorEffects || actorAttached;
+                // A light's glow that never expires but faces the camera runs as one too: a static layer is drawn at a fixed
+                // turn, and Western Adoulin's street lamps (t_ad/effe/gai2 gl1u) showed theirs edge-on from the side (#1575).
+                bool facingGlow = gen.GlowSourceSize != null && setup.BillBoardType != ParticleBillBoardType.None;
+                bool isEmitter = setup.MaxLifeSpan != 0 || isSprite || isWeighted || isDistortion || facingGlow || actorEffects || actorAttached;
                 // Camera-following generators are weather emitters; the persistent ones are the sky layers above. A cutscene
                 // scene DAT's (cameraEffects) are screen overlays the scene plays in front of the camera (Port Jeuno 324's blink).
                 // The exception (#613): a finite-life one outside the weather directories that only an on-demand routine

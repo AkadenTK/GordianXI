@@ -8,7 +8,7 @@ namespace Gordian.Engine.Tests.Graphics
 {
     public class ZoneRaycasterTests
     {
-        private static MeshGroup Wall(float x, bool isWater = false) => new()
+        internal static MeshGroup Wall(float x, bool isWater = false) => new()
         {
             Vertices =
             [
@@ -52,60 +52,6 @@ namespace Gordian.Engine.Tests.Graphics
             Assert.True(ZoneRaycaster.IsOccluded(zone, Vector3.Zero, Vector3.UnitX, 100f));
             Assert.False(ZoneRaycaster.IsOccluded(zone, Vector3.Zero, -Vector3.UnitX, 100f));
             Assert.Same(floor, ZoneRaycaster.FindFloor(zone, Vector3.Zero, 10f));
-        }
-
-        /// <summary>
-        /// #1575: a glow shows as far as its light does. The wall is a triangle at x = 5 whose edges meet at z = 10; retail
-        /// draws no glow for a lamp behind a pillar, a fainter one for a light its lantern's frame hides in part.
-        /// </summary>
-        [Theory]
-        [InlineData(10f, 0f, 0.2f, 0f)]     // the wall stands between
-        [InlineData(5.15f, 0f, 0.2f, 1f)]   // the wall is within the light's size: part of the lamp
-        [InlineData(5.5f, 0f, 0.2f, 0f)]    // a frame around a small light
-        [InlineData(-10f, 0f, 0.2f, 1f)]    // the other way
-        [InlineData(10f, 19.6f, 0.5f, 0.7f)] // just inside the wall's tip: most of the light shows around it
-        [InlineData(0.5f, 0f, 0.2f, 1f)]    // the eye is at the lamp
-        public void VisibleShare_FollowsWhatHidesTheLight(float x, float z, float size, float expected)
-        {
-            var zone = new ZoneGeometry();
-            zone.MeshGroups.Add(Wall(5f));
-            float share = ZoneRaycaster.VisibleShare([new(zone.MeshGroups, Matrix4x4.Identity)], Vector3.Zero, new Vector3(x, 0f, z), Vector3.UnitZ, Vector3.UnitY, size);
-            Assert.InRange(share, expected - 0.05f, expected + 0.05f);
-        }
-
-        /// <summary>#1575: a single-sided wall is not drawn from behind, so it does not hide a light there.</summary>
-        [Theory]
-        [InlineData(0f, 10f, false, 0f)]
-        [InlineData(10f, 0f, false, 1f)]
-        [InlineData(10f, 0f, true, 0f)]
-        public void VisibleShare_SeesThroughTheBackOfASingleSidedWall(float eyeX, float sourceX, bool noCull, float expected)
-        {
-            var zone = new ZoneGeometry();
-            var wall = Wall(5f);
-            wall.NoCull = noCull;
-            zone.MeshGroups.Add(wall);
-            Assert.Equal(expected, ZoneRaycaster.VisibleShare([new(zone.MeshGroups, Matrix4x4.Identity)], new Vector3(eyeX, 0f, 0f), new Vector3(sourceX, 0f, 0f), Vector3.UnitZ, Vector3.UnitY, 0.2f));
-        }
-
-        /// <summary>#1575: a set hides a light where it is drawn (an open door does not), and cutouts and undrawn groups don't.</summary>
-        [Fact]
-        public void VisibleShare_TestsWhatIsDrawnWhereItIsDrawn()
-        {
-            var wall = Wall(5f);
-            float Share(RayMeshSet set)
-            {
-                float share = ZoneRaycaster.VisibleShare([set], Vector3.Zero, new Vector3(10f, 0f, 0f), Vector3.UnitZ, Vector3.UnitY, 0.2f);
-                Assert.Equal(share, ZoneRaycaster.VisibleShare([set.Blocking()], Vector3.Zero, new Vector3(10f, 0f, 0f), Vector3.UnitZ, Vector3.UnitY, 0.2f));
-                return share;
-            }
-
-            Assert.Equal(0f, Share(new([wall], Matrix4x4.Identity)));
-            Assert.Equal(1f, Share(new([wall], Matrix4x4.CreateTranslation(0f, 0f, 500f))));
-            Assert.Equal(1f, Share(new([wall], Matrix4x4.CreateRotationY(MathF.PI / 2))));
-            Assert.Equal(1f, Share(new([wall], Matrix4x4.Identity, _ => false)));
-            wall.IsFoliage = true;
-            Assert.Equal(1f, Share(new([wall], Matrix4x4.Identity)));
-            Assert.Equal(0f, Share(new([wall], Matrix4x4.Identity, SolidCutouts: true))); // a door
         }
 
         [Fact]

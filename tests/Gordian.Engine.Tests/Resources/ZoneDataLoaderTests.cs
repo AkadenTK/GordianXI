@@ -436,6 +436,24 @@ namespace Gordian.Engine.Tests.Resources
             Assert.Equal(-2f, layer.DepthOffset);
         }
 
+        /// <summary>
+        /// #1575: a glow that never expires but faces the camera runs as an emitter, which turns it; Western Adoulin's street
+        /// lamps showed theirs edge-on from the side as a static layer.
+        /// </summary>
+        [Theory]
+        [InlineData(true, true, true)]
+        [InlineData(true, false, false)]
+        [InlineData(false, true, false)]
+        public void ANeverExpiringGlowThatFacesTheCamera_RunsAsAnEmitter(bool billboard, bool probed, bool emitter)
+        {
+            byte[] payload = BuildGlowGenerator(lifeSpan: 0, probed: probed);
+            if (billboard) payload[0x84] |= 0x01;
+
+            var layer = Assert.Single(LoadEffects(SharedGlow(), null, BuildChunk(DatSectionType.ParticleGenerator, payload, "gl1u")).EffectLayers);
+
+            Assert.Equal(emitter, layer.Emitter != null);
+        }
+
         [Fact]
         public void ParseZoneContainer_MoonLensFlareBuildsFlareLayerWithOffsets()
         {

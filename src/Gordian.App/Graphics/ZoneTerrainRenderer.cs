@@ -2412,6 +2412,10 @@ namespace Gordian.App.Graphics
                 visible += _entityRenderer.VisibleEntities;
                 culled += _entityRenderer.CulledEntities;
             }
+            else
+            {
+                _entityRenderer?.ForgetDrawnBodies();
+            }
             UpdateActorEffects(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateWeaponEffects(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateIndiAuras(camera, environment, entities, resourceManager, deltaSeconds);

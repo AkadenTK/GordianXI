@@ -51,6 +51,26 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(1f, _sights.Share(_emitter, copy, High, Size));
         }
 
+        /// <summary>A passer-by is quicker than the wait for doors: the glow is cast every time one is there, and once after.</summary>
+        [Fact]
+        public void ACharacterOnTheWay_HasTheGlowCastEachTime()
+        {
+            bool there = true;
+            int Next(double seconds)
+            {
+                _sights.Share(_emitter, _first, Low, Size);
+                var casts = _sights.NextCasts(Eye, At(seconds), (_, _) => there);
+                foreach (var cast in casts) _sights.Take(cast, 0f, Eye, At(seconds));
+                return casts.Count;
+            }
+
+            Assert.Equal(1, Next(0));
+            Assert.Equal(1, Next(0.02));
+            there = false;
+            Assert.Equal(1, Next(0.04));
+            Assert.Equal(0, Next(0.06));
+        }
+
         [Fact]
         public void ParticlesOfOneEmitterInOnePlace_ShareACast()
         {
@@ -116,5 +136,14 @@ namespace Gordian.App.Tests.Graphics
             _sights.Share(_emitter, _first, Low + new Vector3(0f, lightMoved, 0f), Size);
             Assert.Equal(expected ? 1 : 0, _sights.NextCasts(Eye + new Vector3(eyeMoved, 0f, 0f), At(seconds)).Count);
         }
+
+        /// <summary>Casts start at most about 60 times a second, every frame at 60 fps, and a failed one waits a second.</summary>
+        [Theory]
+        [InlineData(1 / 60.0, false, true)]
+        [InlineData(1 / 144.0, false, false)]
+        [InlineData(0.5, true, false)]
+        [InlineData(1.1, true, true)]
+        public void Casts_AreSpacedOut(double seconds, bool failed, bool expected) =>
+            Assert.Equal(expected, GlowSights.IsCastDue(At(10), failed, At(10 + seconds)));
     }
 }
