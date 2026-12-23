@@ -40,6 +40,12 @@ namespace Gordian.Engine.Ui
         /// <summary>The question Default asks: config row 143, wrapped onto two lines as retail draws it (local LSB, 2026-12-20, #1484).</summary>
         public const string KeyResetPrompt = "Reset keyboard assignment to default?";
 
+        /// <summary>
+        /// Whether the chat line is open. It owns the keyboard, so a clicked row does not start waiting for a key the line
+        /// would take (#1612).
+        /// </summary>
+        public Func<bool>? ChatLineOpen { get; set; }
+
         private StockUiOpenMenu? _keyCaptureList;
         private int _keyCaptureEntry = -1;
         private bool _keyCaptureRelease;
@@ -121,9 +127,13 @@ namespace Gordian.Engine.Ui
             menu.Rows = rows;
         }
 
-        /// <summary>Confirm on a row: wait for its key.</summary>
+        /// <summary>
+        /// Confirm on a row: wait for its key. Nothing while the chat line is open, when only a click gets here (#1612); it
+        /// buzzes (<see cref="RefusesConfirm"/>).
+        /// </summary>
         private void ActivateKeyAssign(StockUiOpenMenu list, int buttonId)
         {
+            if (ChatLineOpen?.Invoke() == true) return;
             int index = list.EntryIndex(buttonId);
             if (index < 0 || index >= KeyFunctionsOf(list).Count) return;
             if (GamepadProfile?.Invoke() == null || GamepadProfileEdited == null)

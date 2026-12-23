@@ -3144,7 +3144,7 @@ namespace Gordian.Engine.Ui
         /// guild's stock, or one the shop will not buy), for which retail plays se4 and nothing else (#1012); or an action list's
         /// row the list refuses (<see cref="RowRefusal"/>), for which retail plays se4 before its line (#1072); or a greyed item
         /// row or the synthesis grid's OK with nothing it can make (#1411); or a treasure row you passed on or a greyed Cast Lot
-        /// or Pass (#1541).
+        /// or Pass (#1541); or a key-assignment row while the chat line is open (#1612).
         /// </summary>
         private bool RefusesConfirm()
         {
@@ -3153,6 +3153,8 @@ namespace Gordian.Engine.Ui
             // A greyed Search entry (Friend, Linkshell, Ballista): retail buzzes (se4; #1147, local LSB 2026-12-12).
             if (top != null && top.Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase))
                 return top.SelectedButton is { } entry && top.IsGreyed(entry.ButtonId);
+            // A key-assignment row clicked while the chat line has the keyboard (GordianXI's own wait, #1612).
+            if (top is { ListKind: StockUiListKind.KeyAssign }) return ChatLineOpen?.Invoke() == true;
             if (top is { IsJobList: true }) return RefusesJob(top);
             // Support Job before the character has one (retail, maintainer's check 2026-12-16, #1284).
             if (top is { IsJobChangeMenu: true }) return top.IsGreyed(top.SelectedButtonId);

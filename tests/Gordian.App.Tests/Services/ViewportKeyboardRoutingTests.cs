@@ -306,6 +306,79 @@ public class ViewportKeyboardRoutingTests
         }
     });
 
+    /// <summary>
+    /// #1612: with the chat line open over Key Assignment, a clicked row takes the pointer and buzzes but does not wait, and
+    /// the line keeps the keyboard. With the line closed the same click waits.
+    /// </summary>
+    [Fact]
+    public Task KeyAssignmentRowClickedWithChatOpen_LeavesTheKeyboardToChat() => Run(() =>
+    {
+        using var session = Session(new InputProfileHub(Compact(KeyboardMode.Compact2)));
+        using var shell = new Shell(session);
+        var window = shell.Window;
+        var menus = session.ActionService.Menus;
+        OpenAssignment(menus);
+        var list = menus.Top!;
+        menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(list, 0, 0, 1) });
+        var cues = new List<StockUiSoundCue>();
+        menus.SoundCue += cues.Add;
+
+        session.Chat.Input.Open();
+        Assert.True(menus.OnMouseDown(Gordian.Engine.Input.MouseButton.Left, 10, 24)); // the second row
+        menus.OnMouseUp(Gordian.Engine.Input.MouseButton.Left, 10, 24);
+        session.Locomotion.Update(Tick);
+        Assert.Equal(2, list.SelectedButtonId);
+        Assert.False(menus.IsCapturingKeyboard);
+        Assert.Equal(new[] { StockUiSoundCue.Unavailable }, cues);
+
+        Assert.False(Down(window, Key.Q, PhysicalKey.Q, "q").Handled);
+        Text(window, "q");
+        Up(window, Key.Q, PhysicalKey.Q);
+        Assert.Equal("q", session.Chat.Input.Text);
+        PressEscape(session, window);
+        Assert.False(session.Chat.Input.IsOpen);
+        Assert.Same(list, menus.Top);
+
+        menus.OnMouseDown(Gordian.Engine.Input.MouseButton.Left, 10, 24);
+        menus.OnMouseUp(Gordian.Engine.Input.MouseButton.Left, 10, 24);
+        Assert.True(menus.IsCapturingKeyboard);
+    });
+
+    /// <summary>#1612: a chat line an event opens over a waiting row gets the keys; Escape closes it, then ends the wait.</summary>
+    [Fact]
+    public Task ChatOpenedOverAWaitingRow_HasTheKeyboardUntilItCloses() => Run(() =>
+    {
+        using var session = Session(new InputProfileHub(Compact(KeyboardMode.Compact2)));
+        using var shell = new Shell(session);
+        var window = shell.Window;
+        var menus = session.ActionService.Menus;
+        OpenCapture(menus);
+        var list = menus.Top!;
+        session.Chat.Input.OpenNumber(3, _ => { });
+
+        Assert.False(Down(window, Key.D4, PhysicalKey.Digit4, "4").Handled);
+        Text(window, "4");
+        Up(window, Key.D4, PhysicalKey.Digit4);
+        session.Locomotion.Update(Tick);
+        Assert.Equal("4", session.Chat.Input.Text);
+        Assert.True(menus.IsCapturingKeyboard);
+
+        PressEscape(session, window);
+        Assert.False(session.Chat.Input.IsOpen);
+        Assert.True(menus.IsCapturingKeyboard);
+        PressEscape(session, window);
+        Assert.False(menus.IsCapturingKeyboard);
+        Assert.Same(list, menus.Top);
+    });
+
+    private static void PressEscape(CharacterSession session, ViewportWindow window)
+    {
+        Down(window, Key.Escape, PhysicalKey.Escape, "\u001b");
+        session.Locomotion.Update(Tick);
+        Up(window, Key.Escape, PhysicalKey.Escape);
+        session.Locomotion.Update(Tick);
+    }
+
     private static InputProfile Compact(KeyboardMode mode)
     {
         var profile = InputProfile.CreateDefault();
@@ -429,7 +502,7 @@ public class ViewportKeyboardRoutingTests
     /// <summary>Opens Key Assignment's Movement window with the pointer on its first row, Move Up.</summary>
     private static void OpenAssignment(StockUiMenuController menus)
     {
-        UiMenuButton Button(int id) => new() { ButtonId = (short)id, Width = 256, Height = 16 };
+        UiMenuButton Button(int id) => new() { ButtonId = (short)id, Y = (short)(16 * (id - 1)), Width = 256, Height = 16 };
         menus.Library = UiResourceLibrary.FromDefinitions(new[]
         {
             new UiMenuDefinition { Name = StockUiConfigPages.Misc2Page,
