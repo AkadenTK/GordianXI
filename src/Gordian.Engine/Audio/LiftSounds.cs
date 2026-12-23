@@ -17,14 +17,15 @@ namespace Gordian.Engine.Audio
     /// <param name="Near">Full-volume radius.</param>
     /// <param name="Far">Audible range; a sound command's own, 0 when it gives none.</param>
     /// <param name="StopFrame">The frame at which the routine kills the generator, 0 when the file plays to its end.</param>
-    public readonly record struct LiftSound(int SoundId, Vector3? Position, Vector3 Velocity, float Near, float Far, int StopFrame)
+    /// <param name="LifeFrames">The generator's particle life, over which a killed sound dies away.</param>
+    public readonly record struct LiftSound(int SoundId, Vector3? Position, Vector3 Velocity, float Near, float Far, int StopFrame, int LifeFrames = 0)
     {
         private const double FramesPerSecond = 60.0;
 
         /// <summary>Whether a sound command (op 0x0B) plays it, not a generator.</summary>
         public bool IsCommand => Position == null;
 
-        /// <summary>Seconds after the start at which the sound is cut, or null when the file plays to its end.</summary>
+        /// <summary>Seconds after the start at which the sound starts to die away, or null when the file plays to its end.</summary>
         public double? StopSeconds => StopFrame > 0 ? StopFrame / FramesPerSecond : null;
 
         /// <summary>Where the sound is <paramref name="seconds"/> after its start, for a lift entity at <paramref name="lift"/>.</summary>
@@ -63,7 +64,7 @@ namespace Gordian.Engine.Audio
                     foreach (ZoneSoundEmitter emitter in emitters)
                     {
                         if (emitter.Name != command.Reference || emitter.Directory != directory) continue;
-                        sounds.Add(new LiftSound(emitter.SoundId, emitter.Position, emitter.Velocity, emitter.Near, emitter.Far, KillFrame(routine, emitter.Name)));
+                        sounds.Add(new LiftSound(emitter.SoundId, emitter.Position, emitter.Velocity, emitter.Near, emitter.Far, KillFrame(routine, emitter.Name), emitter.LifeFrames));
                         break;
                     }
                 }

@@ -26,9 +26,12 @@ namespace Gordian.Engine.Audio
     /// <param name="AttachType">The generator's attach type: one that rides an actor sounds at the routine's entity.</param>
     /// <param name="Velocity">How far the sound moves per 60 Hz frame from its start (init op 0x02 stepped by update op 0x02, as a
     /// particle's): a lift's rumble travels with the car (#1241). Read by the lifts' sounds only.</param>
+    /// <param name="LifeFrames">The generator's particle life (60 Hz frames), over which its sound dies away once killed (#876). Read
+    /// by the lifts' sounds only.</param>
     public sealed record ZoneSoundEmitter(string Name, int SoundId, Vector3 Position, float Near, float Far,
         IReadOnlyList<Vector3> Path, KeyFrameCurve? TimeVolume, bool AutoRun, int FramesPerEmission,
-        string Directory = "", ParticleAttachType AttachType = ParticleAttachType.None, Vector3 Velocity = default)
+        string Directory = "", ParticleAttachType AttachType = ParticleAttachType.None, Vector3 Velocity = default,
+        int LifeFrames = 0)
     {
         /// <summary>
         /// The weather whose <c>weat</c> directory holds this generator (Eastern Altepa's tornadoes in <c>weat/sand</c>), or
@@ -180,7 +183,7 @@ namespace Gordian.Engine.Audio
 
                 near = float.IsFinite(near) ? Math.Clamp(near, 0f, far) : 0f;
                 result.Add(new ZoneSoundEmitter(entry.DatId, soundId, setup.BasePosition, near, far, path, timeVolume,
-                    def.AutoRun, def.FramesPerEmission, PathOf(dir), def.AttachType, velocity));
+                    def.AutoRun, def.FramesPerEmission, PathOf(dir), def.AttachType, velocity, setup.MaxLifeSpan));
             }
 
             return result;

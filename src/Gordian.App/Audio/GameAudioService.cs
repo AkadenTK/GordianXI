@@ -554,9 +554,19 @@ namespace Gordian.App.Audio
         private const double LiftVoiceSeconds = 20.0;
 
         /// <summary>
+        /// The level of a lift's sound generators (#1241): 3.0 dB under the file, straight ahead within the near radius. Retail
+        /// plays Metalworks' 8082 and 8083 at -3.0 dB in both ears for the whole ride (retail client on local LSB, 2026-12-22),
+        /// as it does every centred voice (<see cref="AudioMixer.PanGains"/>, #1054).
+        /// </summary>
+        public const float LiftSoundGain = 0.7071f;
+
+        /// <summary>
         /// Plays a lift's own sounds as it sets off, from its move routine (#1241): Metalworks' rumble, which ends with the clunk
-        /// of the stop. A generator's sound moves as authored, with the car; a sound command's (Davoi) stays at the lift's entity
-        /// and has an action sound's level and fall-off: 0.33 of the file 15 yalms from Davoi's lift, where that curve gives 0.32
+        /// of the stop. A generator's sound moves as authored, with the car, at <see cref="LiftSoundGain"/>; one its routine kills
+        /// dies away as an action's does (<see cref="KilledSoundDecayRate"/>: Pso'Xja's 9120, life 480, falls about 7 dB a second
+        /// from the stop on retail). A sound command's (Davoi)
+        /// stays at the lift's entity and has an action sound's level and fall-off: retail plays Davoi's about 11.5 dB under the
+        /// file in the near ear 15 yalms away (from -10 to -12.4 a second, in combat noise), where that curve gives -10
         /// (retail client on local LSB, 2026-12-22).
         /// </summary>
         private void PlayLiftSounds(WorldState world)
@@ -573,7 +583,7 @@ namespace Gordian.App.Audio
             {
                 LiftVoice voice = _liftVoices[i];
                 double seconds = System.Diagnostics.Stopwatch.GetElapsedTime(voice.StartedAt).TotalSeconds;
-                if (voice.Sound.StopSeconds is { } stop && seconds >= stop) _engine.Mixer.Stop(voice.Handle, 0.3f);
+                if (voice.Sound.StopSeconds is { } stop && seconds >= stop) _engine.Mixer.Decay(voice.Handle, KilledSoundDecayRate(voice.Sound.LifeFrames));
                 else if (seconds < LiftVoiceSeconds)
                 {
                     _engine.Mixer.SetEmitter(voice.Handle, LiftEmitter(voice.Sound, seconds, voice.Lift));
@@ -590,7 +600,7 @@ namespace Gordian.App.Audio
             var ticket = _zoneRoutineSounds.Begin(key);
             Vector3 lift = leg.Elevator.Position;
             long startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
-            int handle = await PlayEffectAsync(sound.SoundId, AudioCategory.Zone, sound.IsCommand ? ActionSoundGain : 1f, LiftEmitter(sound, 0.0, lift), loop: null).ConfigureAwait(false);
+            int handle = await PlayEffectAsync(sound.SoundId, AudioCategory.Zone, sound.IsCommand ? ActionSoundGain : LiftSoundGain, LiftEmitter(sound, 0.0, lift), loop: null).ConfigureAwait(false);
             if (handle == 0) return;
             StopHandles(_zoneRoutineSounds.Add(ticket, handle, replace: true), 0.3f);
             _startedLiftVoices.Enqueue(new LiftVoice(handle, sound, lift, startedAt));

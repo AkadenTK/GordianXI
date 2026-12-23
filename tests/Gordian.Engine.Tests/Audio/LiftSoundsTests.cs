@@ -65,6 +65,7 @@ namespace Gordian.Engine.Tests.Audio
             Assert.Equal(400 / 60.0, ReadZone(141)[("@3x0", "mv01")].Single().StopSeconds!.Value, 3);
             var psoxja = ReadZone(9);
             Assert.Equal(22, psoxja.Count);
+            Assert.All(psoxja.Values, sounds => Assert.True(sounds.Single().LifeFrames > 0));
             Assert.Equal(12.0, psoxja[("@093", "mv10")].Single().StopSeconds!.Value, 3);
         }
 

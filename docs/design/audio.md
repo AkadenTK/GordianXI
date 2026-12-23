@@ -63,6 +63,7 @@ Sound pointers (`SoundEffectPointer`, DAT section 0x3D, xi-tools `docs/audio/ref
 | `weat/<weather>/indo` | The weather's indoor loop, while the camera stands on a floor linked to a sub-environment (#1026, [Ambient loops](#music-and-ambience-42-114)) | Bibiki Bay: four `1064` → 1064; Eastern Altepa: `0000` → 1061 in every weather |
 | `<area>/fses`, `<area>/fser` | Footsteps on dry ground and in the rain, named `0<terrain><move><shake+1>` (xi-tools `docs/sounds/footsteps.md`); their `fefs` / `fefr` sub-directories hold the foot effects ([particles.md](../rendering/particles.md#footprints-and-foot-effects-40)) | `0111` → 100001 (dry) / 100011 (rain) |
 | `door/<door>` | A door's open / close sounds | `_6e1`: 9021, 9022 |
+| `<lift>` (`@...`) | A lift's move sounds ([Lift sounds](#lift-sounds-1241)) | Metalworks `@6l0`: 8082, 8083 |
 | `effe/...` | Effect sounds the zone's routines use | `seso`: 2060, 2003, 2175, 2197 |
 
 **Beyond xi-tools:** the `fser` rain set (#342, [Footsteps](#footsteps-40)), and the `HHMM` time keys of the weather ambient loops (our reading: it matches the 06:00 / 18:00 switch; provisional). A `weat` pointer that one of the zone's sound generators links to is that generator's sound, not a time key (#1026): Eastern Altepa's `sand/torn` (2211, its tornadoes), zone 70's rain `1042`, the `2309` of zones 72-77; 51 such pointers in zones 0-299, 41 of them named like a time. Read as time keys, `1042` replaced the rain loop from 10:42 and `2088` from midnight.
@@ -116,7 +117,7 @@ With both sliders at Max, retail plays every voice without a position 3.0 dB und
 - 2026-12-12, GordianXI main: loops 1005 / 1007 (East Ronfaure), 1061 (Eastern Altepa tunnel), 1085 (Bastok Markets), 1077 (West Sarutabaruta), 1066 (Zeruhn Mines), 1081 (Southern San d'Oria) and the main menu cue se14 all at -3.0 dB in retail (both ears alike) and 0.0 in GordianXI; track 108 at -5.4 dB in retail (8 of 8 chunks within -5.2 to -5.6) and 0.0 in GordianXI.
 - 2026-12-13, after the change, both clients side by side: 1007 retail -2.95 / -3.02 dB (left / right), GordianXI -2.97 / -3.11; 1077 retail -3.43 / -2.48, GordianXI -3.48 / -2.70; se14 -3.0 in both; tracks 108 and 113 (`changeMusic` on the day and night slots) within 0.25 dB of retail per ear by RMS over the same 16 s of track.
 
-Not measured: the sliders below Max, the event sounds that play without a position (0x60 / 0x4A / 0x53) and the tell cue (Notification bus), which take the same -3.0 dB, the lobby's title music level (`LobbyVolume` goes through the same buses), zone sound generators (positional, Zone bus).
+Not measured: the sliders below Max, the event sounds that play without a position (0x60 / 0x4A / 0x53) and the tell cue (Notification bus), which take the same -3.0 dB, the lobby's title music level (`LobbyVolume` goes through the same buses), zone sound generators (positional, Zone bus) other than the lifts', which retail plays at -3.0 dB too ([Lift sounds](#lift-sounds-1241)).
 
 ## Volume (#44)
 
@@ -231,6 +232,24 @@ Playback (`ZoneEmitterAudio`, App): each auto-run source starts when the listene
 A source under `weat/<weather>` runs only while the weather resolves to that directory: the weather itself when the zone authors it, else the first of `fine`, `suny`, `clod`, `mist` it has, the sky's fall back (#1024), but never "any weather" (`ZoneSoundEmitter.Weather`, `ZoneSoundTable.GeneratorWeather`; #1026): Eastern Altepa's nine tornadoes (`weat/sand/se01`-`se09`, sound 2211, near 30, far 100, each audible a few hours a day) ran in every weather. *Inference* from the data, not compared with retail: none of them is in range of a place the #1026 takes stood. A weather counts as authored when the zone has a `weat` directory for it, whatever it holds (a sky, effects, a loop, or only a generator's pointer, as zone 75's `wind` with `2027`), so the sound and the sky agree on which set a weather uses. Only server weather names gate: zones 72-77 also keep sets named `sun1`, `clo1`, `rai1` and so on that no weather selects, and their `2309` generators play ungated, as before (not checked against retail).
 
 Provisional: the nearest-point reading of path sounds, the replay of one-shot files (retail re-emits on the generator's own timing), the flat-path height, and the unknown third 0x4C float and path `w`. Generators that routines start on demand (doors, scheduler effects) play through `GameAudioService.PlayZoneRoutineSounds`, at their place or at the actor they ride: a one-shot file once, a looped one until a routine kills or stops its generator, as an open Promyvion stream's hum (#1476). When the zone's sounds have just loaded (arriving, or turning to another character), the looped ones still running start and the one-shots of before are dropped (`WorldState.TakeLastZoneSounds`); more in [particles.md](../rendering/particles.md).
+
+## Lift sounds (#1241)
+
+A lift's car sounds come from its own move routines, `mv01` (to floor 1) and `mv10` (to floor 0) in its `@` directory, the ones that also set its [travel time](../world/collision-and-physics.md). `LiftSoundDecoder` reads them, `LiftLegTracker` finds the lifts that set off (an elevator update with a new leg start; a lift first seen starts nothing), and `GameAudioService.PlayLiftSounds` plays them on the Zone bus:
+
+| Zone | Sounds | Kind |
+|---|---|---|
+| Metalworks (237) | 8083 up, 8082 down, the stop's clunk at the end of the file | generator, travels with the car |
+| Palborough Mines (143) | 8016 / 8017, travelling with the car, and 8018, its machinery, staying put | generators (8016 / 8017 also as commands; one copy plays) |
+| Fort Ghelsba (141) | 8010 up, 8011 down, killed as the car stops | generator, travels with the car |
+| Pso'Xja (9) | 9120 or 9121, killed as the car stops | generator, stays put |
+| Davoi (149) | 8055 (`mv10`), 8054 (`mv01`) | sound command (op 0x0B) |
+
+- A generator travels by its start velocity (init op 0x02, yalms per 60 Hz frame, when update op 0x02 is there too): Metalworks' 0.025 is the car's own 12 yalms in 480 frames. Metalworks' `@6l1` has no sound pointer of its own and uses `@6l0`'s.
+- Level: 3.0 dB under the file (`LiftSoundGain`), with the authored near and far radius and the positional pan. A sound command has an action sound's level and fall-off (`ActionSoundGain`).
+- Retail client on local LSB, 2026-12-22, music off: Metalworks' 8082 and 8083 start within 0.2 s of the update and stay at -3.0 dB in both ears for the whole ride, on both lifts. Palborough's 8016 keeps its side and level while 8018 fades with height. Davoi's play about 11.5 dB under the file in the near ear 15 yalms away (-10 to -12.4, in combat noise), where the action curve gives -10.
+- A killed sound dies away by the action sounds' rule, 50 dB over the generator's life (400-720 frames here, so it is heard for seconds after the stop; `KilledSoundDecayRate`). Pso'Xja's 9120 at `@091` (life 480), both clients side by side the same day: from the stop at 8 s, retail goes from -4 dB to -7.4, -12.7, -14.8 and -18.5 in the next four half seconds, GordianXI from -1.2 to -5.1, -7.3, -11.8 and -14.9 (the cameras differ, which accounts for the first gap). Every leg timed on both clients (Metalworks, Palborough Mines, Fort Ghelsba, Pso'Xja) started its sound within 0.15 s of the other's.
+- Not measured: what retail plays when a player zones in during a leg (GordianXI plays nothing until the next one).
 
 ## Event music and volumes (#167)
 
