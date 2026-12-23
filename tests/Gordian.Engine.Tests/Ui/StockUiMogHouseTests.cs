@@ -161,6 +161,7 @@ namespace Gordian.Engine.Tests.Ui
                 Menus.InMogHouse = () => InMogHouse;
                 Menus.NoticePosted += Notices.Add;
                 Menus.MogHouseLayout.InfoOf = id => Furniture.TryGetValue(id, out var info) ? info : null;
+                Inventory.SetContainerSizes(ContainerId.Inventory, 80, 80);
                 Inventory.SetContainerSizes(ContainerId.MogSafe, 80, 80);
                 Inventory.SetContainerSizes(ContainerId.MogSafe2, 80, 80);
                 // A placed bed at (2, 16), a mannequin at (16, 4), an oak bed and a flowerpot in the safes.

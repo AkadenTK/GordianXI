@@ -80,7 +80,7 @@ Each source below can be listed in full, so a pass over it finds every gap, not 
 | Quests > Records of Eminence (Current, Objective List, accept / remove) | done | | | | `StockUiRecordsOfEminence.cs`; #493 |
 | Quests > Vana'Bout | n/a | | | Greyed in retail too; no packet known | `StockUiRecordsOfEminence.cs` summary |
 | Key Items | done | | | | `StockUiKeyItems.cs`; #91 |
-| View House (Mog Safe 1/2, Storage, Locker, Satchel, Sack, Case, Wardrobe 1-8; move items) | done | | | Locker area rule unverified; #1200 (1.0) | stock-ui.md "View House window"; #23, #1150 |
+| View House (Mog Safe 1/2, Storage, Locker, Satchel, Sack, Case, Wardrobe 1-8; move items) | done | | | Locker area rule unverified; #1200 (1.0) | stock-ui.md "View House window"; #23, #1150, #1482 |
 | Bazaar (main menu; set prices, browse, buy; Check > View Wares) | missing | Beta | #1232 | "not available yet" | `StockUiMenuEntries.cs` (Bazaar NotAvailable); `StockUiMenuController.Check.cs:71` |
 | Macros > Edit Macro (books, palette, editor) | done | | | Label colours #1188, #1189 (1.0) | stock-ui.md "Macro windows"; #339 |
 | Macros > Edit Equip. Set | done | | | | `StockUiEquipSets.cs`; #92 |

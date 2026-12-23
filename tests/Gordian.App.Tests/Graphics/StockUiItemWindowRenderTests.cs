@@ -146,6 +146,49 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
+        /// The count box of a stack moved between bags keeps its authored place under the lists, the item box beside it at x 130,
+        /// and the stack's name is orange (retail on local LSB, 2026-12-22, #1482).
+        /// </summary>
+        [Fact]
+        public void RendersAStorageMovesCountBoxUnderTheLists()
+        {
+            using var screen = StockUiOffscreen.TryCreate();
+            if (screen == null) return;
+            var inventory = new InventoryState();
+            inventory.SetContainerSizes(ContainerId.Inventory, 80, 80);
+            inventory.SetContainerSizes(ContainerId.MogSatchel, 80, 80);
+            inventory.SetItem(ContainerId.MogSatchel, 1, 4112, 12, ItemLockFlag.Normal);   // Potion x12
+            var menus = new StockUiMenuController
+            {
+                Library = screen.Library,
+                Inventory = inventory,
+                ItemLookup = id => screen.Resources.TryGetItem(id, out var record) ? record : null,
+            };
+            Assert.True(menus.Open(StockUiMenuEntries.MainMenuPage2));
+            menus.Top!.SelectedButtonId = 4; // View House
+            menus.Activate();
+            menus.Top!.SelectedButtonId = 4; // Mog Satchel
+            menus.Activate();
+            var list = menus.Top!;
+            menus.Activate();
+            var prompt = menus.Top!;
+            Assert.True(prompt.IsQuantity);
+            Assert.True(StockUiWindowPlacement.KeepsOwnPlace(prompt));
+            Assert.Equal((16, (int)StockUiItemWindow.DescriptionTop), (prompt.Menu.Frame.X, prompt.Menu.Frame.Y));
+
+            var frame = list.Menu.Frame;
+            var placement = StockUiLayout.Place(frame.Anchor, frame.X, frame.Y, frame.Width, frame.Height, 1, screen.Width, screen.Height);
+            int px = (int)placement.X, py = (int)placement.Y;
+            byte[] shot = screen.Render(r => StockUiMenuWindow.Draw(r, screen.Library, screen.Font, list, placement, 0, logFont: screen.LogFont,
+                screen: new StockUiScreen(screen.Width, screen.Height, null)), "gpu_viewhouse_count.png");
+            int boxX = px + StockUiItems.EquipDescriptionX - frame.X, boxY = py + (int)StockUiItemWindow.DescriptionTop - frame.Y;
+            Assert.True(screen.HasLightPixel(shot, boxX + 51, boxX + 200, boxY + 4 + 8), "no item description beside the count box");
+            bool orange = false;
+            for (int x = px + 24; x < px + 84 && !orange; x++) orange = screen.Pixel(shot, x, py + 6 + 8) is { R: > 200, B: < 140 };
+            Assert.True(orange, "the stack's name is not orange");
+        }
+
+        /// <summary>
         /// A storage only viewed (the Mog Safe outside the Mog House: its list alone) keeps the Items list's place for the item
         /// box, at the bottom left on the log, not under the list (the maintainer's retail capture, PR #1167 review).
         /// </summary>

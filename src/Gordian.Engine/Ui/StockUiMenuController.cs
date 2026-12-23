@@ -3151,9 +3151,10 @@ namespace Gordian.Engine.Ui
             // A treasure row you passed on, and a greyed Cast Lot (retail se4 on local LSB, 2026-12-22, #1541).
             if (top is { IsTreasureList: true }) return top.SelectedTreasureRow is { Entry: TreasureEntryKind.Pass };
             if (top is { TreasureActionSlot: not null }) return top.IsGreyed(top.SelectedButtonId);
-            // A greyed row of the synthesis lists or an Items list, and the grid's OK when it is greyed or refuses what the grid
-            // holds (retail on local LSB, 2026-12-19, #1411).
-            if (top is { ItemListKind: StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.Items, IsManualSort: false })
+            // A greyed row of the synthesis lists, an Items list, a storage's or the Recycling Bin's (retail on local LSB, 2026-12-22,
+            // #1482, #1428), and the grid's OK when it is greyed or refuses what the grid holds (2026-12-19, #1411).
+            if (top is { ItemListKind: StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.Items
+                or StockUiItemListKind.Storage or StockUiItemListKind.RecycleBin, IsManualSort: false })
                 return top.SelectedItemRow is { Greyed: true };
             // The command menu's list refuses a worn piece whose Use is not ready too (retail, a Chocobo Shirt, 2026-12-20, #1411).
             if (top is { ItemListKind: StockUiItemListKind.Usable }) return top.SelectedItemRow is { } item && item.IsGreyedAt(DateTime.UtcNow);

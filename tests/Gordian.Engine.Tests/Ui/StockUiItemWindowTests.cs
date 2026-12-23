@@ -812,7 +812,9 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(StockUiItemListKind.RecycleBin, bin.ItemListKind);
             Assert.Equal(new ushort[] { Chestnut, EchoDrops }, bin.ItemRows.Select(r => r.ItemId));
             Assert.Equal(list.ItemRows.Select(r => r.ItemId), bin.CompanionRows.Select(r => r.ItemId));
-            Assert.Equal(new StockUiItemHelpBar("Recycling Bin", 2, 10, StockUiItems.HelpSelectItem), bin.ItemHelpBar);
+            Assert.Equal(new StockUiItemHelpBar("Recycling Bin", 2, 10, StockUiViewHouse.HelpMoveToInventory), bin.ItemHelpBar);
+            Assert.All(bin.ItemRows, row => Assert.False(row.Greyed));
+            Assert.All(bin.CompanionRows, row => Assert.True(row.Greyed)); // retail greys the inventory beside the bin (#1428)
             Assert.True(bin.OverlapsAuthored(list)); // the bin replaces the inventory list in its corner
             Assert.Null(list.ItemHelpBar);
 
@@ -825,6 +827,7 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             var quantity = h.Menus.Top!;
             Assert.True(quantity.IsQuantity && quantity.ItemRestore);
+            Assert.True(bin.HidesItemCursor && quantity.HidesItemCursor); // no cursor on the list or in the count box (#1428)
             h.Menus.Move(InputAction.MenuLeft); // All
             h.Menus.Activate();
             Assert.Equal((4u, ContainerId.RecycleBin, (byte)1, ContainerId.Inventory, StockUiItems.AnyFreeSlot), h.Moves[1]);
@@ -1388,7 +1391,7 @@ namespace Gordian.Engine.Tests.Ui
             h.SelectItem(wardrobe, Chestnut);
             h.Menus.Activate();
             Assert.Equal(moves, h.Moves.Count);
-            Assert.Contains("cannot be stored in your Mog Wardrobe", h.Notices[^1]);
+            Assert.Empty(h.Notices); // a greyed row only buzzes (#1482)
             h.SelectItem(wardrobe, BronzeCap);
             var stored = wardrobe.SelectedItemRow!.Value;
             h.Menus.Activate();
@@ -1415,8 +1418,15 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(safe.StorageInventorySide);
             h.Menus.Activate();
             Assert.Single(h.Moves);
-            Assert.Contains("Mog House", h.Notices[^1]);
+            Assert.Empty(h.Notices);
+            Assert.True(Assert.Single(safe.ItemRows).Greyed); // retail greys what is only viewed (#1482)
+            Assert.Equal(new StockUiItemHelpBar("Mog Safe", 1, 50, -1), safe.ItemHelpBar);
+            Assert.False(h.Menus.HasStorageOptions(safe));
+
+            h.Menus.CloseMenu(safe);
             inMogHouse = true;
+            h.Menus.Activate();
+            safe = h.Menus.Top!;
             // A stack of 7: the quantity prompt first, then 0x029 for the count chosen.
             h.Menus.Activate();
             var quantity = h.Menus.Top!;
@@ -1426,6 +1436,76 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.Activate();
             Assert.Equal((5u, ContainerId.MogSafe, (byte)3, ContainerId.Inventory, StockUiItems.AnyFreeSlot), h.Moves[1]);
             Assert.Same(safe, h.Menus.Top);
+        }
+
+        /// <summary>
+        /// #1482: a full Mog Satchel greys every inventory row and a full inventory the satchel's; Confirm on one buzzes, moves nothing
+        /// and prints nothing. Worn equipment is greyed on either side.
+        /// </summary>
+        [Fact]
+        public void ViewHouse_GreysWhatCannotMove()
+        {
+            var h = new Harness();
+            var cues = new List<StockUiSoundCue>();
+            h.Menus.SoundCue += cues.Add;
+            h.Inventory.SetContainerSizes(ContainerId.MogSatchel, 1, 1);
+            h.Inventory.SetItem(ContainerId.MogSatchel, 1, EchoDrops, 2, ItemLockFlag.Normal);
+            h.Inventory.SetEquip(EquipSlotId.Head, ContainerId.Inventory, 4); // the Bronze Cap
+
+            var satchel = OpenStorage(h, 4);
+            Assert.False(Assert.Single(satchel.ItemRows).Greyed); // the inventory has room
+            Assert.All(satchel.CompanionRows, row => Assert.True(row.Greyed));
+            h.Menus.Move(InputAction.MenuRight);
+            Assert.All(satchel.ItemRows, row => Assert.True(row.Greyed));
+            cues.Clear();
+            new MenuKeyboard(h.Menus).Press(GordianKey.Enter);
+            Assert.Equal(StockUiSoundCue.Unavailable, Assert.Single(cues));
+            Assert.Same(satchel, h.Menus.Top);
+
+            // Room in the satchel: only the worn cap stays greyed. An inventory with no slot left greys the satchel's items.
+            h.Inventory.SetContainerSizes(ContainerId.MogSatchel, 80, 80);
+            h.Inventory.SetContainerSizes(ContainerId.Inventory, 7, 7);
+            satchel = OpenStorage(h, 4);
+            Assert.True(Assert.Single(satchel.ItemRows).Greyed);
+            Assert.Equal(BronzeCap, Assert.Single(satchel.CompanionRows, row => row.Greyed).ItemId);
+            Assert.Empty(h.Moves);
+            Assert.Empty(h.Notices);
+            Assert.Empty(h.Errors);
+        }
+
+        /// <summary>#1482: a storage opened in the Mog House prints the moogle's line each time; elsewhere none.</summary>
+        [Fact]
+        public void ViewHouse_MoogleLine_OnlyInTheMogHouse()
+        {
+            var h = new Harness();
+            bool inMogHouse = true;
+            h.Menus.InMogHouse = () => inMogHouse;
+            OpenStorage(h, 7);
+            OpenStorage(h, 2); // Storage with no slots opens too
+            Assert.Equal(new[] { "Moogle : I'll look after your items, kupo!", "Moogle : I'll look after your items, kupo!" }, h.Notices);
+            inMogHouse = false;
+            OpenStorage(h, 7);
+            Assert.Equal(2, h.Notices.Count);
+        }
+
+        [Theory]
+        [InlineData(ContainerId.MogSatchel, "Satchel")]
+        [InlineData(ContainerId.MogSack, "Mog Sack")]
+        [InlineData(ContainerId.MogCase, "Mog Case")]
+        [InlineData(ContainerId.Wardrobe, "M.Ward.")]
+        [InlineData(ContainerId.Wardrobe5, "M.Ward. 5")]
+        public void ViewHouse_Titles(ContainerId container, string title) => Assert.Equal(title, StockUiViewHouse.Title(container));
+
+        private static StockUiOpenMenu OpenStorage(Harness h, int button)
+        {
+            h.Menus.CloseAll();
+            Assert.True(h.Menus.Open(StockUiMenuEntries.MainMenuPage2));
+            h.Menus.Top!.SelectedButtonId = 4; // View House
+            h.Menus.Activate();
+            h.Menus.Top!.SelectedButtonId = button;
+            h.Menus.Activate();
+            Assert.Equal(StockUiItemListKind.Storage, h.Menus.Top!.ItemListKind);
+            return h.Menus.Top!;
         }
 
         /// <summary>

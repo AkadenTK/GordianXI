@@ -145,7 +145,6 @@ namespace Gordian.Engine.Ui
         public const string StorageFullNotice = "You must take items out of your Storage before removing that.";
         public const string LockedGearNotice = "Another mannequin is wearing that.";
         public const string OtherFloorNotice = "That is placed on the other floor.";
-        public const string PlacedNotice = "That is placed in your Mog House.";
 
         /// <summary>The mannequin slot index of an equipment slot, or -1 for one a mannequin does not wear.</summary>
         public static int MannequinIndex(EquipSlotId slot)

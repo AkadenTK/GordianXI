@@ -107,13 +107,15 @@ namespace Gordian.Engine.Ui
         /// list under its "No. of Items", that count prompt, and the History grid while the History list has the cursor
         /// (retail on local LSB, 2026-12-12, #1156). The synthesis grid shows none under its material list or count prompt
         /// either: only the slot's orange marks it (retail on local LSB, 2026-12-14, #1255). Nor does the Equipment Sets list under a
-        /// set's options or question, its row still lit (2026-12-21, #1480).
+        /// set's options or question, its row still lit (2026-12-21, #1480). Nor do a storage's list and the Recycling Bin's under
+        /// their count box, nor that box: the stack's name turns orange instead (2026-12-22, #1482, #1428).
         /// </summary>
         public bool HidesItemCursor =>
             ((ItemListKind == StockUiItemListKind.Items || (IsItemOptions || ItemAction != null) && Parent is { ItemListKind: StockUiItemListKind.Items }
                     || ItemListKind == StockUiItemListKind.Equipment || IsSynthesisGrid || IsEquipSetList)
                 && ItemOwner is { } owner && !ReferenceEquals(owner.Top, this))
-            || (ItemListKind == StockUiItemListKind.SynthesisMaterials && ShowsQuantity) || SynthesisPickRow != null;
+            || (ItemListKind is StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.Storage or StockUiItemListKind.RecycleBin && ShowsQuantity)
+            || SynthesisPickRow != null || ItemStorageMove || ItemRestore;
 
         /// <summary>A History grid with the History list beside it taking the cursor.</summary>
         private bool ShowsHistoryList => IsSynthesisHistory && ItemOwner?.HasChild(this, m => m.ItemListKind == StockUiItemListKind.SynthesisHistory) == true;
@@ -723,28 +725,31 @@ namespace Gordian.Engine.Ui
                     StockUiItems.GreyInBazaar(WithTemporaryItems(OrderedRows(ContainerId.Inventory), usableOnly: false), Inventory),
                 _ => OrderedRows(menu.ItemContainer),
             };
-            if (menu.ItemListKind == StockUiItemListKind.RecycleBin) menu.CompanionRows = OrderedRows(ContainerId.Inventory);
-            // A Mog Locker with no access shows its items greyed (retail on local LSB, 2026-12-14, #1200).
-            if (menu.ItemListKind == StockUiItemListKind.Storage && IsLockedLocker(menu.StorageContainer))
+            if (menu.ItemListKind == StockUiItemListKind.RecycleBin)
             {
-                var greyed = new List<StockUiItemRow>(rows.Count);
-                foreach (var row in rows) greyed.Add(row with { Greyed = true });
-                rows = greyed;
+                // The inventory beside the bin is always greyed, and the bin's items while the inventory is full (retail on local LSB,
+                // 2026-12-22, #1428).
+                rows = new List<StockUiItemRow>(rows);
+                StockUiViewHouse.GreyUnmovable(rows, Inventory, ContainerId.Inventory, ItemLookup);
+                menu.CompanionRows = OrderedRows(ContainerId.Inventory).ConvertAll(r => r with { Greyed = true });
             }
-            if (menu.ItemListKind == StockUiItemListKind.Storage && menu.StoragePartner is { } partner)
+            if (menu.ItemListKind == StockUiItemListKind.Storage)
             {
-                // A Mog Wardrobe takes equipment only: the inventory's other items are greyed (round 2).
-                bool wardrobe = StockUiViewHouse.IsWardrobe(menu.StorageContainer);
-                var companion = OrderedRows(partner);
-                if (!menu.StorageInventorySide)
+                rows = new List<StockUiItemRow>(rows);
+                if (menu.StoragePartner is { } partner)
                 {
-                    rows = new List<StockUiItemRow>(rows);
-                    GreyPlacedFurniture((List<StockUiItemRow>)rows);
+                    var companion = OrderedRows(partner);
+                    GreyPlacedFurniture(menu.StorageInventorySide ? companion : rows);
+                    StockUiViewHouse.GreyUnmovable(rows, Inventory, partner, ItemLookup);
+                    StockUiViewHouse.GreyUnmovable(companion, Inventory, menu.ItemContainer, ItemLookup);
+                    menu.CompanionRows = companion;
                 }
-                else GreyPlacedFurniture(companion);
-                if (wardrobe && !menu.StorageInventorySide) StockUiViewHouse.GreyForWardrobe(companion, menu.StorageContainer, ItemLookup);
-                if (wardrobe && menu.StorageInventorySide) rows = StockUiViewHouse.GreyForWardrobe(new List<StockUiItemRow>(rows), menu.StorageContainer, ItemLookup);
-                menu.CompanionRows = companion;
+                else
+                {
+                    // Only viewed here: a Mog Safe outside the Mog House (retail on local LSB, 2026-12-22, #1482), a Mog Locker with
+                    // no access (2026-12-14, #1200).
+                    for (int i = 0; i < rows.Count; i++) rows[i] = rows[i] with { Greyed = true };
+                }
             }
             var listRows = new List<StockUiListRow>(rows.Count);
             foreach (var row in rows) listRows.Add(new StockUiListRow(listRows.Count + 1, row.Name, false));
@@ -1020,17 +1025,16 @@ namespace Gordian.Engine.Ui
                 // The History capture shows "Synthesize this combination of items." while the list has the cursor.
                 else if (menu.ItemListKind == StockUiItemListKind.SynthesisHistory) help = StockUiSynthesis.HelpSynthesize;
                 else if (menu.IsManualSort) help = StockUiItems.HelpSelectItemToMove;
-                // View House (#23): "Move an item to your inventory." / "... to your Mog Wardrobe." where it can be, else the
-                // storage's own line ("View content of Mog Safe ..."). With no item under the cursor (an empty Mog Safe or
-                // inventory) retail shows the title and count alone (local LSB, 2026-12-12, #1150).
-                // A locked Mog Locker shows no help line at all (#1200).
+                // View House (#23): "Move an item to your inventory." / "... to your Mog Wardrobe." where it can be. With no item
+                // under the cursor (an empty Mog Safe or inventory) retail shows the title and count alone (local LSB, 2026-12-12, #1150).
+                // A storage only viewed here shows no help line at all (#1200, #1482).
                 else if (menu.ItemListKind == StockUiItemListKind.Storage)
-                    help = IsLockedLocker(menu.StorageContainer) ? -1
-                        : !CanMoveFromStorage(menu.StorageContainer) ? menu.Parent?.SelectedButton?.HelpTextId ?? -1
-                        : menu.SelectedItemRow == null ? -1
+                    help = menu.StoragePartner == null || menu.SelectedItemRow == null ? -1
                         : menu.StorageInventorySide ? StockUiViewHouse.HelpMoveTo(menu.StorageContainer) : StockUiViewHouse.HelpMoveToInventory;
                 // A set's "Remove piece." and "Keep same piece." have no help line (retail on local LSB, 2026-12-21, #1480).
                 else if (menu.SelectedItemRow is { SetAction: not StockUiSetRowAction.None }) break;
+                // The Recycling Bin: "Move an item to your inventory." (retail on local LSB, 2026-12-19, #1428).
+                else if (menu.ItemListKind == StockUiItemListKind.RecycleBin) help = StockUiViewHouse.HelpMoveToInventory;
                 else if (menu.SelectedButton is { HelpTextId: >= 0 } button) help = button.HelpTextId;
                 else if (menu.Menu.Frame.HelpTextId >= 0) help = menu.Menu.Frame.HelpTextId;
                 else if (menu.IsItemList) help = StockUiItems.HelpSelectItem;
@@ -1099,6 +1103,7 @@ namespace Gordian.Engine.Ui
                     UseItem(row, list.ItemTarget, list);
                     return;
                 case StockUiItemListKind.RecycleBin:
+                    if (row.Greyed) return;
                     if (row.Count > 1) OpenItemQuantity(list, list, row, restore: true);
                     else RestoreItem(row, 1);
                     return;
@@ -1277,7 +1282,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The quantity prompt (<c>itemctrl</c>) for restoring part of a bin stack or moving part of a storage stack, starting at 1;
-        /// the HUD draws it at the bottom left with the description beside it (retail capture 2026-10-11, the bin's restore).
+        /// it stands under the lists with the description beside it (retail on local LSB, 2026-12-22, #1482, #1428).
         /// </summary>
         private void OpenItemQuantity(StockUiOpenMenu over, StockUiOpenMenu list, StockUiItemRow row, bool restore, bool storageMove = false)
         {
@@ -1386,15 +1391,10 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// Restores a Recycling Bin item to the inventory: C2S 0x029 from container 17 to the inventory's first free slot
         /// (<see cref="StockUiItems.AnyFreeSlot"/>); LandSandBoat allows the bin's items to go back to the inventory or the
-        /// Mog Locker only. A full inventory prints the error message instead.
+        /// Mog Locker only. A full inventory greys the bin's rows (<see cref="FillItemRows"/>).
         /// </summary>
         private void RestoreItem(StockUiItemRow row, uint count)
         {
-            if (StockUiItems.IsInventoryFull(Inventory))
-            {
-                ErrorPosted?.Invoke(StockUiItems.InventoryFullMessage);
-                return;
-            }
             var move = ItemMove;
             if (move == null)
             {

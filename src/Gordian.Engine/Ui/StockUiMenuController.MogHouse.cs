@@ -720,7 +720,7 @@ namespace Gordian.Engine.Ui
                 if (row.Container is not (ContainerId.MogSafe or ContainerId.MogSafe2) || !MogHouseFurniture.IsFurniture(row.ItemId, ItemLookup)) continue;
                 if (inventory.TryGetItem(row.Container, row.Slot, out var item) && FurniturePlacement.Read(item).Installed)
                 {
-                    rows[i] = row with { Greyed = true, GreyedReason = StockUiMogHouse.PlacedNotice };
+                    rows[i] = row with { Greyed = true };
                 }
             }
         }

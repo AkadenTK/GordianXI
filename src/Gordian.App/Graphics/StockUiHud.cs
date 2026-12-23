@@ -1107,8 +1107,11 @@ namespace Gordian.App.Graphics
                 // Weapon Skl. and Mount theirs where the Abilities window was; Pet Command's lists leave it empty (retail 2026-12-12, #1071).
                 for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].HidesActionCategories && (menu.Name.Equals(StockUiActionMenu.MagicCategoryMenu, StringComparison.OrdinalIgnoreCase)
                     || menu.Name.Equals(StockUiActionMenu.AbilityMenu, StringComparison.OrdinalIgnoreCase));
-                // A View House storage puts its Options window where the storage list was (#23, round 1 image-8).
-                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.Storage && menu.Name.Equals(StockUiViewHouse.MenuName, StringComparison.OrdinalIgnoreCase);
+                // A View House storage puts its Options window where the storage list was (#23, round 1 image-8); one only viewed
+                // has no options and leaves the list up (retail on local LSB, 2026-12-22, #1482).
+                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.Storage && menus.HasStorageOptions(open[j]) && menu.Name.Equals(StockUiViewHouse.MenuName, StringComparison.OrdinalIgnoreCase);
+                // The Recycling Bin's list shows no options beside it (retail on local LSB, 2026-12-19, #1428).
+                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.RecycleBin && menu.IsItemOptions;
                 if (covered) continue;
 
                 StockUiPlacement placement;
@@ -1135,14 +1138,9 @@ namespace Gordian.App.Graphics
                         float lowest = Math.Max(0, height - frame.Height * root.Scale);
                         y = Math.Min(lowest, shopWindow || underHelp ? y + push : Math.Max(y, authored.Y + push));
                     }
-                    if (menu.ItemDropRow != null && menu.PickerRow == null && menu.SynthesisPickRow == null)
-                    {
-                        // A Drop / Recycling Bin count box sits at the bottom left, its description beside it (retail capture 2026-10-11).
-                        // A picker's count box keeps its authored place under the trade windows, in Current Gil's (retail 2026-12-07, #868),
-                        // and a synthesis material's under the grid (retail on local LSB, 2026-12-12, #1156).
-                        y = Math.Max(0, StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _logTop), root.Scale) - frame.Height * root.Scale);
-                    }
-                    else if (menu.Comment != null)
+                    // The count boxes keep their authored place: under the storage and Recycling Bin lists (retail on local LSB, 2026-12-22,
+                    // #1482, #1428), under the trade windows in Current Gil's (2026-12-07, #868) and under the synthesis grid (2026-12-12, #1156).
+                    if (menu.Comment != null)
                     {
                         // The search comment box stands on the log's top edge, or at the screen's bottom while the log is hidden
                         // (retail on local LSB, 2026-12-21, #1494); the DAT authors it for the eight-line log.
@@ -1234,11 +1232,11 @@ namespace Gordian.App.Graphics
                     var f = spoils.Frame;
                     renderer.DrawMenu(spoils, AtOwnPlace(f, placement.Scale), opaqueBody: true);
                 }
-                if (menu.ItemListKind == StockUiItemListKind.Storage && i == open.Count - 1 && menus.HasStorageOptions(menu)
+                if (menu.ItemListKind == StockUiItemListKind.Storage && (i == open.Count - 1 || menu.ShowsQuantity) && menus.HasStorageOptions(menu)
                     && library.TryGetMenu(StockUiViewHouse.OptionsMenu, out var storageOptions))
                 {
-                    // A storage's options ("+ : Sort": Auto, Manual, Switch) stand at the top right while its list takes input (image-8);
-                    // a locked Mog Locker has none (#1200).
+                    // A storage's options ("+ : Sort": Auto, Manual, Switch) stand at the top right while its list or its count
+                    // box takes input (image-8; #1482); a storage only viewed has none (#1200, #1482).
                     var f = storageOptions.Frame;
                     renderer.DrawMenu(storageOptions, AtOwnPlace(f, placement.Scale), includeButtons: true, opaqueBody: true);
                 }
