@@ -33,6 +33,32 @@ namespace Gordian.App.Tests.Graphics
         }
 
         /// <summary>
+        /// Key Assignment's Default question with no log up ends 16 px above the screen's bottom (retail on local LSB at UI 1:1,
+        /// 1080 tall, 2026-12-22, #1544).
+        /// </summary>
+        [Fact]
+        public void Question_WithoutALog_StandsAtTheScreensBottom()
+        {
+            var frame = new UiMenuFrame { X = 130, Y = 208, Width = 252, Height = 88 };
+            float bottom = StockUiWindowPlacement.BottomOf(new StockUiScreen(1920, 1080, null), 1);
+            Assert.Equal((130f, 976f), StockUiWindowPlacement.OnLog(frame, 16, bottom, 1, 1920, 1080));
+        }
+
+        /// <summary>Key Assignment's columns (#1514): one character sits in retail's brackets, a longer name widens them.</summary>
+        [Fact]
+        public void KeyAssignColumns_MoveRightOnlyForALongKey()
+        {
+            Assert.Equal((49f, 59f, 98f), StockUiMenuWindow.KeyAssignColumns(5, 8, 5));
+            Assert.Equal((43f, 103f, 114f), StockUiMenuWindow.KeyAssignColumns(5, 60, 5));
+        }
+
+        /// <summary>The key diagram's caps (#1543): images matched against retail's diagram, blank for a key without one.</summary>
+        [Theory]
+        [InlineData("A", 66)] [InlineData("Z", 91)] [InlineData("7", 29)] [InlineData("0", 32)] [InlineData(",", 92)]
+        [InlineData("-", 320)] [InlineData("[", 308)] [InlineData(";", 410)] [InlineData("F5", 21)] [InlineData(null, 21)]
+        public void KeyCapImage_IsTheDatsPictureOfTheKey(string? key, int image) => Assert.Equal(image, StockUiMenuWindow.KeyCapImage(key));
+
+        /// <summary>
         /// #1338: the item info box's bottom border stands 5 px above the log's on retail, 2 px further up than a window on
         /// the log's edge; with the log hidden it keeps the screen's bottom.
         /// </summary>

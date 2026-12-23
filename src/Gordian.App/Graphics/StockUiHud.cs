@@ -1172,13 +1172,15 @@ namespace Gordian.App.Graphics
                         x = Math.Max(0, listAt.X - (frame.Width + 4) * root.Scale);
                         y = Math.Clamp(listAt.Y + (bookRow.Y - 6) * root.Scale, 0, Math.Max(0, height - frame.Height * root.Scale));
                     }
-                    else if (StockUiWindowPlacement.PromptStandsOnLog(menu) && _logTop is { } promptLogTop)
+                    else if (StockUiWindowPlacement.PromptStandsOnLog(menu))
                     {
                         // The confirm windows (comyn, yesno) stand on the log's top edge whatever its line count, at their
                         // DAT offset from its left edge (round 1 of the 2026-11-03 test; authored for the eight-line log only),
-                        // at the prompts' own size (#621 round 2).
+                        // at the prompts' own size (#621 round 2); with no log up, near the screen's bottom (#1544).
                         promptScale = renderer.ScaleOf(StockUiWindowIds.Prompt, root.Scale);
-                        (x, y) = StockUiWindowPlacement.OnLog(frame, _window1Left.X, promptLogTop, promptScale.Value, width, height);
+                        float promptBottom = StockUiWindowPlacement.BottomOf(new StockUiScreen(width, height, _logTop), promptScale.Value);
+                        float logLeft = _window1Left.Scale > 0 ? _window1Left.X : StockUiWindowPlacement.LogAuthoredX * promptScale.Value;
+                        (x, y) = StockUiWindowPlacement.OnLog(frame, logLeft, promptBottom, promptScale.Value, width, height);
                     }
                     else if (StockUiWindowPlacement.SubMenuStandsOnLog(menu) && _logTop is { } roomLogTop)
                     {
