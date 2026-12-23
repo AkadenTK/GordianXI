@@ -8,7 +8,7 @@ namespace Gordian.Engine.Animation
     /// <summary>
     /// The footfall hook (#40): finds the frames a moving actor's foot lands. The step sounds (<c>FootstepTracker</c>) and
     /// the footprints and foot effects (<c>ZoneTerrainRenderer</c>) each keep one and ask it per actor and frame, so a
-    /// change to when a foot lands (a mount's gait, a new landing rule) is made here once for both.
+    /// change to when a foot lands (a new landing rule) is made here once for both.
     /// </summary>
     /// <remarks>
     /// Provisional: retail fires on the model's foot-landing state (xi-tools <c>docs/sounds/footsteps.md</c> §3, after

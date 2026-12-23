@@ -167,11 +167,16 @@ namespace Gordian.Core.Resources.Tables
         /// ui/public/lists/characters.json LilMithra / LilGirl / LilBoy) and checked against the looks of every child
         /// NPC in the AirSkyBoat npc_list.
         /// </summary>
+        private static readonly int[] GirlChildGearBases = { 29592, 29784, 29528, 29720, 29848, 29656 };
+        private static readonly int[] BoyChildGearBases = { 29984, 30176, 29920, 30112, 30240, 30048 };
+        private static readonly int[] MithraChildGearBases = { 30376, 30568, 30312, 30504, 30632, 30440 };
+
+        /// <summary>A child race's slot bases, or null for a playable race. Shared arrays: the step sounds ask every frame.</summary>
         private static int[]? ChildGearBases(CharacterRace race) => race switch
         {
-            CharacterRace.GirlChild => new[] { 29592, 29784, 29528, 29720, 29848, 29656 },
-            CharacterRace.BoyChild => new[] { 29984, 30176, 29920, 30112, 30240, 30048 },
-            CharacterRace.MithraChild => new[] { 30376, 30568, 30312, 30504, 30632, 30440 },
+            CharacterRace.GirlChild => GirlChildGearBases,
+            CharacterRace.BoyChild => BoyChildGearBases,
+            CharacterRace.MithraChild => MithraChildGearBases,
             _ => null
         };
 

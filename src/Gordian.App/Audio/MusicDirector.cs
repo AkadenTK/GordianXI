@@ -50,8 +50,8 @@ namespace Gordian.App.Audio
         /// <summary>
         /// Fade-out of the old track when the player engages, disengages, mounts or dismounts. Retail on LandSandBoat (East
         /// Ronfaure, zone track 109, battle 101; 2026-12-10): on the engage S2C 0x037 the zone track falls about 10 dB within
-        /// 0.3 s, and on the disengage the battle track is gone within 0.3 s (#1027). A dismounted chocobo's track 212 falls 8 dB in 0.1 s and
-        /// is gone within 0.6 s (West Ronfaure, 2026-12-23, #1247).
+        /// 0.3 s, and on the disengage the battle track is gone within 0.3 s (#1027). A dismounted chocobo's
+        /// track 212 falls 8 dB in 0.1 s and is gone within 0.6 s (West Ronfaure, 2026-12-23, #1247).
         /// </summary>
         public const float CutFadeSeconds = 0.3f;
 

@@ -98,6 +98,12 @@ namespace Gordian.Engine.Tests.Audio
             long before = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < 100; i++) cache.OfSteps(rider, rm);
             Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+            var child = new PlayerEntity(2, 2);
+            child.Appearance.GrapIdTable[0] = (int)CharacterRace.GirlChild << 8;
+            cache.OfSteps(child, rm);
+            before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++) cache.OfSteps(child, rm);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
 
             // A worker reads the mount's DAT; until then its movement type is unset.
             int GrassStep()
