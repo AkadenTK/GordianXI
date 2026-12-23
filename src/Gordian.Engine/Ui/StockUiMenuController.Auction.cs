@@ -184,11 +184,16 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// The server opened the Auction House (S2C 0x04C MOPEN): <c>auc1</c> opens as the root, closing whatever menus were open,
-        /// as the shops do, and C2S WorkCheck goes out.
+        /// The server opened the Auction House (S2C 0x04C MOPEN): <c>auc1</c> opens as the root, as the shops do
+        /// (<see cref="RefuseServerWindow"/>), and C2S WorkCheck goes out.
         /// </summary>
         public void OnAuctionOpened()
         {
+            if (RefuseServerWindow("Auction House"))
+            {
+                if (!_auctionOpen) AuctionHouse?.Invoke()?.Close();
+                return;
+            }
             StockUiOpenMenu[] closed;
             StockUiOpenMenu? root;
             lock (_sync)
@@ -201,14 +206,8 @@ namespace Gordian.Engine.Ui
                 _pendingSale = null;
                 _pendingBid = null;
             }
-            foreach (var menu in closed)
-            {
-                menu.Cancelled = true;
-                menu.Prompt?.TrySetResult(false);
-                menu.QueryCompleted?.Invoke(255);
-            }
+            FinishClosing(closed);
             if (root == null) return;
-            Changed?.Invoke();
             if (AuctionOpenRequested is { } open) _ = SendAsync(open, "Auction House open");
         }
 

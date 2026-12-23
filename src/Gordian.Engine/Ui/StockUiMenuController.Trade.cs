@@ -390,7 +390,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Set when the command menu under a player trade window lost its target, or an event started: the window stays (closing
-        /// it would leave the server's trade open, as nothing would send C2S 0x033 Cancel), and the menus close with it.
+        /// it would cancel the trade), and the menus close with it.
         /// </summary>
         private volatile bool _closeMenusAfterTrade;
 
@@ -415,7 +415,7 @@ namespace Gordian.Engine.Ui
         /// The server started an event: the open menus close and stay closed after it, whatever started it (retail on local LSB,
         /// 2026-12-21, #1488: the main menu open, an event from an NPC trade and one a GM started). PROVISIONAL (an event started
         /// during a player trade on retail would settle it): a player trade window stays until the trade ends, as closing it
-        /// would leave the server's trade open, and the menus close with it.
+        /// would cancel the trade, and the menus close with it.
         /// </summary>
         public void CloseForEvent()
         {

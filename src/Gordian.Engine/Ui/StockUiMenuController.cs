@@ -1113,6 +1113,20 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
+        /// Refuses a shop, guild shop or Auction House the server opens over a window that makes retail refuse <c>/check</c>
+        /// (<see cref="HasWindowOpen"/>): the same line, and that window stays, a trade included. Over the main or command menu they
+        /// open (retail on local LSB, 2026-12-23, #1581: a shop and the Auction House over a trade, the Auction House over Items and
+        /// the main menu, a shop over the command menu). PROVISIONAL: the guild shop, not checked.
+        /// </summary>
+        private bool RefuseServerWindow(string what)
+        {
+            if (!HasWindowOpen) return false;
+            GordianLog.Info(LogCategories.Ui, $"{what} not opened: another window is open.");
+            PostError(PlayerActionService.CloseWindowFirstMessage);
+            return true;
+        }
+
+        /// <summary>
         /// Asks a yes/no question with the stock prompt window ("comyn" with a message, the bare "yesno" list without
         /// one) and completes with the answer; cancelling answers No. Fails with false when the UI is not loaded.
         /// </summary>
@@ -2952,7 +2966,8 @@ namespace Gordian.Engine.Ui
             }
             if (!_shopOpen)
             {
-                OpenShopWindow();
+                if (RefuseServerWindow("Shop")) inventory.CloseShop();
+                else OpenShopWindow();
                 return;
             }
             bool changed = false;
@@ -3007,7 +3022,7 @@ namespace Gordian.Engine.Ui
         /// <summary>The character's gil (inventory slot 0).</summary>
         public uint Gil => StockUiShop.Gil(Inventory);
 
-        /// <summary>Opens the Buy / Sell window as the root, closing whatever menus were open (prompts answer No).</summary>
+        /// <summary>Opens the Buy / Sell window as the root, closing the main or command menu it opens over.</summary>
         private void OpenShopWindow()
         {
             StockUiOpenMenu[] closed;
@@ -3023,14 +3038,8 @@ namespace Gordian.Engine.Ui
                 ClearAppraisals();
                 _appraisalsSeen = Inventory?.AppraisalCount ?? 0;
             }
-            foreach (var menu in closed)
-            {
-                menu.Cancelled = true;
-                menu.Prompt?.TrySetResult(false);
-                menu.QueryCompleted?.Invoke(255);
-            }
+            FinishClosing(closed);
             if (root == null) Inventory?.CloseShop();
-            else Changed?.Invoke();
         }
 
         /// <summary>The shop's root window closed (Cancel, or every menu closing): the shop session ends with it.</summary>

@@ -9,6 +9,7 @@ using Gordian.Core.Resources;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Ui;
 using Gordian.Core.World;
+using Gordian.Engine.Actions;
 using Gordian.Engine.Input;
 using Gordian.Engine.Ui;
 using Xunit;
@@ -908,6 +909,31 @@ namespace Gordian.Engine.Tests.Ui
             npc.SelectedButtonId = StockUiTrade.CancelButton;
             h.Menus.Activate();
             Assert.Same(main, h.Menus.Top);
+        }
+
+        [Theory]
+        [InlineData("shop")]
+        [InlineData("guild")]
+        [InlineData("auction")]
+        public void AShopOpenedByTheServerOverATrade_IsRefused_AndTheTradeStays(string kind)
+        {
+            // Retail on local LSB, 2026-12-23 (#1581): the line, and the trade goes on.
+            var h = new Harness();
+            h.Menus.AuctionHouse = () => h.Inventory.AuctionHouse;
+            h.Inventory.ShopChanged += h.Menus.OnShopChanged;
+            h.Inventory.AuctionHouse.Opened += h.Menus.OnAuctionOpened;
+            h.Open();
+            var trade = h.Menus.Top;
+            h.Sent.Clear();
+            if (kind == "shop") h.Inventory.OpenShop(1);
+            else if (kind == "guild") h.Menus.OnGuildStatus(ShopOpenStatus.Open);
+            else h.Inventory.AuctionHouse.Apply(new AuctionResponse(AuctionCommand.Open, -1, 1, 0, 0, 0, 0, 0, 0, string.Empty));
+            Assert.Same(trade, h.Menus.Top);
+            Assert.Empty(h.Sent);
+            Assert.Equal(PlayerActionService.CloseWindowFirstMessage, Assert.Single(h.Errors));
+            Assert.False(h.Inventory.IsShopOpen);
+            Assert.False(h.Menus.IsGuildShopOpen);
+            Assert.False(h.Inventory.AuctionHouse.IsOpen);
         }
 
         [Theory]
