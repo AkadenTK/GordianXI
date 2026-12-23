@@ -80,10 +80,11 @@ namespace Gordian.Engine.Sessions
         }
 
         /// <summary>
-        /// Whether Mog Safe 2 is open: it has a size in S2C 0x01C. The retail client lights it for a character with none of the
-        /// unlock quests when the server gives it a size (2026-11-07, LandSandBoat sends 50 to everyone), so the size is its signal.
+        /// Whether Mog Safe 2 is open: the second floor is unlocked (S2C 0x067 <c>MogExpansionFlag</c>; the retail client's container
+        /// access table in XiPackets, https://github.com/atom0s/XiPackets/tree/main/world/server/0x001C). Its size in S2C 0x01C is no
+        /// signal: LandSandBoat sends one to everyone, and retail greys the safe all the same (local LSB, 2026-12-23, #1596).
         /// </summary>
-        private bool MogSafe2Unlocked => StockUiItems.IsAvailable(Inventory, ContainerId.MogSafe2);
+        private bool MogSafe2Unlocked => LocalPlayer.CharSync.MogExpansionUnlocked;
 
         /// <summary>A frame of the Mog House view: the Layout's camera, and the mannequin spinning while its window is open.</summary>
         public void UpdateMogHouseView(float seconds)
@@ -135,8 +136,13 @@ namespace Gordian.Engine.Sessions
 
             public Task RemodelAsync(ushort style) => _session.ProgressionModule.SendMyRoomIsAsync(MyRoomIsKind.Remodel, 0, style);
 
-            public Task MannequinAsync(SubcontainerKind kind, FurniturePlacement mannequin, SubcontainerSlotIndex slot, byte storageSlot) =>
-                _session.InventoryModule.UseSubcontainerAsync(kind, mannequin.Container, mannequin.Slot, slot, ContainerId.Storage, storageSlot);
+            /// <summary>Taking gear off names no item: container 18, one past the last, and slot 0 (retail on local LSB, 2026-12-23, #1619).</summary>
+            public Task MannequinAsync(SubcontainerKind kind, FurniturePlacement mannequin, SubcontainerSlotIndex slot, byte storageSlot)
+            {
+                bool equip = kind == SubcontainerKind.Equip;
+                return _session.InventoryModule.UseSubcontainerAsync(kind, mannequin.Container, mannequin.Slot, slot,
+                    equip ? ContainerId.Storage : ContainerId.Count, equip ? storageSlot : (byte)0);
+            }
         }
     }
 }

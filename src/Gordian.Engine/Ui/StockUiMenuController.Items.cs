@@ -342,10 +342,11 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Whether <see cref="DescribedItem"/> is one we wear: an item list's equipped row, or the Equipment grid's slot. Retail
-        /// draws its name green in the item info window (#892: the Chocobo beret and Chrono bullet, local LSB, 2026-12-07).
+        /// draws its name green in the item info window (#892: the Chocobo beret and Chrono bullet, local LSB, 2026-12-07). What
+        /// stands placed or on a mannequin in the Layout's lists is not worn: its name is white (2026-12-23, #1619).
         /// </summary>
         public bool DescribedItemWorn =>
-            IsItemList ? SelectedItemRow is { IsStorageOptions: false, Equipped: true }
+            IsItemList ? Picker is not { IsMogHouse: true } && SelectedItemRow is { IsStorageOptions: false, Equipped: true }
             : IsEquipment && DescribedItem != 0;
 
         /// <summary>
@@ -808,7 +809,7 @@ namespace Gordian.Engine.Ui
                     }
                     else if (menu.Mannequin is { } mannequin)
                     {
-                        menu.CompanionRows = MannequinRows(mannequin, null);
+                        RefreshMannequinWindow(menu, mannequin);
                         changed = true;
                     }
                     else if (menu.IsTradeWindow)
@@ -990,6 +991,9 @@ namespace Gordian.Engine.Ui
                         break;
                     case StockUiItemListKind.Picker when window.Picker?.Count is { } counted:
                         (numerator, denominator) = StockUiItems.Fill(Inventory, counted);
+                        // A Mog Safe's for Layout counts what it lists: "4/80" with a fifth piece placed on the other floor (retail on
+                        // local LSB, 2026-12-23, #1619).
+                        if (window.Picker.IsMogHouse) numerator = window.ItemRows.Count;
                         break;
                     case StockUiItemListKind.Usable:
                     {

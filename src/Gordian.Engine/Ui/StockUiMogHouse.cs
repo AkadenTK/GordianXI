@@ -112,12 +112,12 @@ namespace Gordian.Engine.Ui
 
         public const string SafeTitle = "Mog Safe", Safe2Title = "Safe 2";
 
-        /// <summary><c>bankmenu</c>'s Mog Safe 2 button; <c>mogcont</c>'s is 8.</summary>
-        public const int SafeMenuSafe2Button = 2, ViewHouseSafe2Button = 8;
+        /// <summary><c>bankmenu</c>'s Mog Safe 2 button.</summary>
+        public const int SafeMenuSafe2Button = 2;
 
         /// <summary>The menus that stand on the log window, as the command menu does (round 2).</summary>
         public static bool StandsOnLog(string menuName) =>
-            menuName is MoogleMenu or AwayMoogleMenu or StockUiViewHouse.AwayMenuName or StockUiJobChange.Menu or StockUiJobChange.ListMenu or StockUiDelivery.Menu or LayoutFloorMenu or LayoutPieceMenu or ClearAllMenu or LayoutMannequinMenu;
+            menuName is MoogleMenu or AwayMoogleMenu or StockUiViewHouse.HomeMenuName or StockUiViewHouse.AwayMenuName or StockUiJobChange.Menu or StockUiJobChange.ListMenu or StockUiDelivery.Menu or LayoutFloorMenu or LayoutPieceMenu or ClearAllMenu or LayoutMannequinMenu;
 
         /// <summary>The Mannequin window (<see cref="StockUiOpenMenu.Mannequin"/>): the Check window's frame and grid, the DAT's <c>inspect</c>.</summary>
         public const string MannequinMenu = StockUiCheck.MenuName;
@@ -138,13 +138,21 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// What the log shows each time Layout opens: the client prints it itself, no 0x009 or 0x053 came (retail, 2026-11-06). It is
         /// system message 54 (file 7031), whose <c>17 06</c> before the text is the "Moogle : " the log showed, which the message
-        /// formatter does not read yet, so the whole line is held here.
+        /// formatter does not read yet, so the whole line is held here. It shows in the moogle's pale yellow (local LSB, 2026-12-23, #1619).
         /// </summary>
+        public const int LayoutEntryMessage = 54;
         public const string LayoutEntryNotice = "Moogle : You can place new furnishings by selecting \"Layout,\" kupo!";
 
         public const string StorageFullNotice = "You must take items out of your Storage before removing that.";
-        public const string LockedGearNotice = "Another mannequin is wearing that.";
-        public const string OtherFloorNotice = "That is placed on the other floor.";
+
+        /// <summary>
+        /// The client's own messages (ROM/165/72, <c>DMsgCategory.MenuMessages</c>), with their English text for when it is not read:
+        /// the Mannequin window's question over Unequip All, and what Confirm says of a piece placed on the other floor in a Mog
+        /// Safe's storage list (retail on local LSB, 2026-12-23, #1619).
+        /// </summary>
+        public const int UnequipAllMessage = 224, OtherFloorMessage = 296;
+        public const string UnequipAllPrompt = "Remove all equipment from the mannequin?";
+        public const string OtherFloorNotice = "That furnishing is not placed on this floor.";
 
         /// <summary>The mannequin slot index of an equipment slot, or -1 for one a mannequin does not wear.</summary>
         public static int MannequinIndex(EquipSlotId slot)
@@ -239,7 +247,10 @@ namespace Gordian.Engine.Ui
         /// <summary>C2S 0x0CB Remodel with the house style.</summary>
         Task RemodelAsync(ushort style);
 
-        /// <summary>C2S 0x03B: equips (or with <paramref name="kind"/> Unequip / UnequipAll removes) a Storage item on a mannequin.</summary>
+        /// <summary>
+        /// C2S 0x03B: equips the Storage item in <paramref name="storageSlot"/> on a mannequin, or with <paramref name="kind"/> Unequip /
+        /// UnequipAll empties a slot or all of them, <paramref name="storageSlot"/> unused.
+        /// </summary>
         Task MannequinAsync(SubcontainerKind kind, FurniturePlacement mannequin, SubcontainerSlotIndex slot, byte storageSlot);
     }
 

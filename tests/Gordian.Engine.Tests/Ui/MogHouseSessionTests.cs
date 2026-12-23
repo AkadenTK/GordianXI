@@ -158,6 +158,9 @@ namespace Gordian.Engine.Tests.Ui
                 sync[35] = unlocked ? (byte)1 : (byte)0;
                 session.LocalPlayer.ApplyCharSync(new EntitySyncPacket(sync));
                 Assert.Equal(unlocked, session.LocalPlayer.CharSync.MogExpansionUnlocked);
+                // Mog Safe 2 opens with the second floor, not with the size S2C 0x01C gives it (#1596).
+                session.Inventory.SetContainerSizes(ContainerId.MogSafe2, 80, 80);
+                Assert.Equal(unlocked, menus.MogSafe2Unlocked!());
 
                 session.ActionService.SetTarget(new WorldEntity(MogHouseRooms.ExitDoorServerId, 1, EntityType.Door) { Name = "Door", IsSpawned = true });
                 await session.ActionService.TalkToTargetAsync();

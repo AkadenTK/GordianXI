@@ -40,6 +40,16 @@ namespace Gordian.Engine.Ui
         private void PostMoogleLine(int message, string fallback)
         {
             string line = StockUiJobChange.MooglePrefix + (SystemMessageText?.Invoke(message, string.Empty) is { Length: > 0 } text ? text : fallback);
+            PostMoogleText(message, line);
+        }
+
+        /// <summary>
+        /// A moogle's line in the colour its row of the client's system table opens with, but not on the second floor, where no moogle
+        /// is: Storage, Change Jobs and Layout say nothing there (retail on local LSB, 2026-12-23, #1619).
+        /// </summary>
+        private void PostMoogleText(int message, string line)
+        {
+            if (MogHouse is { OnSecondFloor: true }) return;
             byte code = SystemMessageColourCode?.Invoke(message) ?? StockUiJobChange.MoogleColourCode;
             if (TableLinePosted != null) TableLinePosted(code, line);
             else NoticePosted?.Invoke(line);

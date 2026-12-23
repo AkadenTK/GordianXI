@@ -53,7 +53,7 @@ namespace Gordian.Engine.Ui
             if (list.Picker is not { } picker) return;
             if (row.Greyed)
             {
-                NoticePosted?.Invoke(row.GreyedReason ?? $"{row.Name} cannot be selected.");
+                if ((row.GreyedReason ?? (picker.IsMogHouse ? null : $"{row.Name} cannot be selected.")) is { } reason) NoticePosted?.Invoke(reason);
                 return;
             }
             uint room = picker.Room(row);

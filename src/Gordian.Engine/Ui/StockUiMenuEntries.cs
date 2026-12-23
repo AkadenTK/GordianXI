@@ -326,6 +326,23 @@ namespace Gordian.Engine.Ui
             [(StockUiViewHouse.MenuName, 14)] = new("Mog Wardrobe 7", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.Wardrobe7),
             [(StockUiViewHouse.MenuName, 15)] = new("Mog Wardrobe 8", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.Wardrobe8),
 
+            // The Mog House moogle's storages (storage, #1596).
+            [(StockUiViewHouse.HomeMenuName, 1)] = new("Mog Safe", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.MogSafe),
+            [(StockUiViewHouse.HomeMenuName, 2)] = new("Mog Safe 2", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.MogSafe2),
+            [(StockUiViewHouse.HomeMenuName, 3)] = new("Storage", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.Storage),
+            [(StockUiViewHouse.HomeMenuName, 4)] = new("Mog Locker", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.MogLocker),
+            [(StockUiViewHouse.HomeMenuName, 5)] = new("Mog Satchel", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.MogSatchel),
+            [(StockUiViewHouse.HomeMenuName, 6)] = new("Mog Sack", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.MogSack),
+            [(StockUiViewHouse.HomeMenuName, 7)] = new("Mog Case", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.MogCase),
+            [(StockUiViewHouse.HomeMenuName, 8)] = new("Mog Wardrobe", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.Wardrobe),
+            [(StockUiViewHouse.HomeMenuName, 9)] = new("Mog Wardrobe 2", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.Wardrobe2),
+            [(StockUiViewHouse.HomeMenuName, 10)] = new("Mog Wardrobe 3", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.Wardrobe3),
+            [(StockUiViewHouse.HomeMenuName, 11)] = new("Mog Wardrobe 4", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.Wardrobe4),
+            [(StockUiViewHouse.HomeMenuName, 12)] = new("Mog Wardrobe 5", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.Wardrobe5),
+            [(StockUiViewHouse.HomeMenuName, 13)] = new("Mog Wardrobe 6", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.Wardrobe6),
+            [(StockUiViewHouse.HomeMenuName, 14)] = new("Mog Wardrobe 7", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.Wardrobe7),
+            [(StockUiViewHouse.HomeMenuName, 15)] = new("Mog Wardrobe 8", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.Wardrobe8),
+
             // A travelling moogle's storages (storage2, #1482).
             [(StockUiViewHouse.AwayMenuName, 1)] = new("Mog Safe", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.MogSafe),
             [(StockUiViewHouse.AwayMenuName, 2)] = new("Mog Safe 2", Command: StockUiMenuCommand.ViewStorage, Argument: (int)Gordian.Core.Network.Packets.ContainerId.MogSafe2),
