@@ -1059,6 +1059,26 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal((8, (int)EquipSlotId.Ring1, (int)ContainerId.Wardrobe), (p[12], p[13], p[14]));
         }
 
+        /// <summary>
+        /// #1579 (retail, 2026-12-23): Ring1 recorded in the Mog Case does not take the ring Ring2 recorded; Ring1 is left out.
+        /// </summary>
+        [Fact]
+        public async Task Equipset_APieceStillWhereRecordedKeepsItsSlot()
+        {
+            var h = new ServiceHarness();
+            h.Inventory.RemoveItem(ContainerId.Wardrobe, 9);
+            h.Inventory.SetContainerSizes(ContainerId.MogCase, 80, 80);
+            h.Inventory.SetItem(ContainerId.MogCase, 2, HomeRing, 1, ItemLockFlag.Normal);
+            h.Service.EquipmentSets.Set(1, new EquipmentSet("Rings")
+                .WithPiece(EquipSlotId.Ring1, EquipmentSetPiece.Item(ContainerId.MogCase, 2, HomeRing))
+                .WithPiece(EquipSlotId.Ring2, EquipmentSetPiece.Item(ContainerId.Wardrobe, 8, HomeRing)));
+
+            Assert.Equal(new[] { HomeRing }, await h.Service.SendEquipsetAsync(1));
+
+            byte[] p = h.Single(0x051);
+            Assert.Equal((1, 8, (int)EquipSlotId.Ring2, (int)ContainerId.Wardrobe), (p[4], p[8], p[9], p[10]));
+        }
+
         /// <summary>An empty set sends and prints nothing (retail, 2026-12-22, #1480).</summary>
         [Theory]
         [InlineData("/equipset 50")]
