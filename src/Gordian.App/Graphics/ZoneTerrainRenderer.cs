@@ -318,6 +318,14 @@ namespace Gordian.App.Graphics
         internal const float MaxPullDepth = 1.0f;
 
         /// <summary>
+        /// True when <paramref name="layer"/> is depth-tested its negative z offset nearer the eye: an action effect's
+        /// particle up to <see cref="MaxPullDepth"/>, and a light's glow (<see cref="WeatherSkyLayer.OcclusionProbed"/>,
+        /// #1575) at any offset (0 to -10 yalms in the zones).
+        /// </summary>
+        internal static bool PullsDepth(WeatherSkyLayer layer, bool pullDepth) =>
+            layer.DepthOffset < 0 && (layer.OcclusionProbed || (pullDepth && layer.DepthOffset >= -MaxPullDepth));
+
+        /// <summary>
         /// The client's opaque snap: an alpha-blended particle mesh at half alpha or more draws fully opaque (xi-model-viewer,
         /// https://github.com/vekien/xi-model-viewer, ui/js/particle/runtime.js, after xim on Bibiki Bay's sea), except a
         /// spell's or ability's, which keeps its alpha (xi-model-viewer's Utsusemi shell, keyframed to half alpha, turned
@@ -3171,7 +3179,7 @@ namespace Gordian.App.Graphics
             float frameSize = anchor is { } sized && !worldFacing ? AnchorScale(sized) : 1f;
             foreach (var particle in emitter.Particles)
             {
-                if (particle.IsExpired || particle.IsOcclusionProbe) continue;
+                if (particle.IsExpired) continue;
                 if (skyMesh.CardIndex >= 0 && skyMesh.CardIndex != particle.SpriteIndex) continue;
                 Vector4 textureFactor = Vector4.Clamp(particle.TextureFactor, Vector4.Zero, Vector4.One);
                 if (SnapsOpaque(layer, textureFactor.W, action)) textureFactor.W = 1.0f;
@@ -3322,7 +3330,7 @@ namespace Gordian.App.Graphics
                 layer.IsWorldEffect && layer.LightingEnabled ? 1.0f : 0.0f,
                 PushesDepth(layer, pushDepth)
                     ? 2.0f + layer.DepthOffset
-                    : pullDepth && layer.DepthOffset < 0 && layer.DepthOffset >= -MaxPullDepth
+                    : PullsDepth(layer, pullDepth)
                         ? -1.0f + layer.DepthOffset
                         : StaticOverlayPull(layer, staticSurface) is < 0.0f and var overlayPull
                             ? -1.0f + overlayPull

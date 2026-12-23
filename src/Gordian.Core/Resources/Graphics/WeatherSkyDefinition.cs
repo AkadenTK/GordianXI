@@ -267,6 +267,12 @@ namespace Gordian.Core.Resources.Graphics
         public bool GroundColored { get; set; }
 
         /// <summary>
+        /// A light's glow (<see cref="ParticleGeneratorDefinition.OcclusionProbed"/>, Section 3 op 0x53): depth-tested its
+        /// whole negative <see cref="DepthOffset"/> nearer the eye, so the lamp and beams around the light do not cut it.
+        /// </summary>
+        public bool OcclusionProbed { get; set; }
+
+        /// <summary>
         /// Fixed texture-factor alpha (0-255) from the generator's blend opcode (Section 2 Opcode 0x1E, bit 0x20),
         /// replacing the authored colour's alpha; null when the generator has none.
         /// </summary>

@@ -291,6 +291,14 @@ namespace Gordian.Core.Resources.Graphics
         public bool FootMark { get; set; }
 
         /// <summary>
+        /// Section 3 op 0x53 (xi-model-viewer <c>OcclusionUpdater</c>, after xim): a light's glow whose strength follows how
+        /// much of its source can be seen, probed at the generator's z offset (op 0x30). 3,275 generators in 93 zones carry
+        /// it (census of 2026-12-22, #1575): lamp and torch halos, nearly all additive billboards. Retail draws the glow over
+        /// geometry nearer than it, up to that offset (Aht Urhgan Whitegate's lamps, Halvung's wall torches).
+        /// </summary>
+        public bool OcclusionProbed { get; set; }
+
+        /// <summary>
         /// Initial particle rotation in radians, raw DAT axes (Section 2 Opcode 0x09).
         /// </summary>
         public Vector3 Rotation { get; set; } = Vector3.Zero;
@@ -763,6 +771,10 @@ namespace Gordian.Core.Resources.Graphics
                             BinaryPrimitives.ReadSingleLittleEndian(opPayload.Slice(12, 4)),
                             BinaryPrimitives.ReadSingleLittleEndian(opPayload.Slice(16, 4)));
                     }
+                    break;
+
+                case 0x53: // OcclusionUpdater
+                    def.OcclusionProbed = true;
                     break;
 
                 case 0x05: // RotationUpdater: rotation += velocity per frame

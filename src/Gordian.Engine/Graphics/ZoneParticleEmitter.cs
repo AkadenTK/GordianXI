@@ -116,11 +116,6 @@ namespace Gordian.Engine.Graphics
         public bool NegateRotationY { get; internal set; }
 
         /// <summary>
-        /// True for occlusion-probe particles (opcode 0x53): they feed a visibility query and are never drawn.
-        /// </summary>
-        public bool IsOcclusionProbe { get; internal set; }
-
-        /// <summary>
         /// Particle color, half-range (0.5 = 0x80 neutral).
         /// </summary>
         public Vector4 Color { get; internal set; } = Vector4.One;
@@ -1323,8 +1318,7 @@ namespace Gordian.Engine.Graphics
                     p.MoonPhaseTint = TintAt(op, 12, frame.MoonPhase);
                     break;
 
-                case 0x53: // OcclusionUpdater: occlusion probe only
-                    p.IsOcclusionProbe = true;
+                case 0x53: // OcclusionUpdater: the renderer's (WeatherSkyLayer.OcclusionProbed)
                     break;
 
                 case 0x54: if (Progress(p, slot, null, out v)) p.TexCoordTranslate += new Vector2(v * frames, 0f); break;

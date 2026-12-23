@@ -153,6 +153,21 @@ namespace Gordian.App.Tests.Graphics
         public void ASpansParticles_StretchAlongItBeforeTheyArePlaced() =>
             Assert.Equal(-2.5f, ZoneTerrainRenderer.ParticleCentre(new Vector3(0.5f, 0f, 0f), Matrix4x4.Identity, 5f).X, 3);
 
+        /// <summary>
+        /// #1575: a light's glow (updater 0x53) is depth-tested its whole negative z offset nearer the eye, so the beam in front
+        /// of a Whitegate lamp does not cut it; other zone particles take none, and an action's only up to a yalm (#581).
+        /// </summary>
+        [Theory]
+        [InlineData(true, false, -10f, true)]
+        [InlineData(true, false, 0f, false)]
+        [InlineData(true, false, 0.1f, false)]
+        [InlineData(false, false, -1f, false)]
+        [InlineData(false, true, -1f, true)]
+        [InlineData(false, true, -2f, false)]
+        public void OnlyGlowsAndActionEffects_ArePulledByTheirZOffset(bool probed, bool action, float offset, bool expected) =>
+            Assert.Equal(expected, ZoneTerrainRenderer.PullsDepth(
+                new WeatherSkyLayer { IsWorldEffect = true, OcclusionProbed = probed, DepthOffset = offset }, action));
+
         [Fact]
         public void StaticOverlayWithNegativeZOffset_IsPulledAFixedDistance_NotDecalBiased()
         {

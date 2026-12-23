@@ -23,9 +23,10 @@ namespace Gordian.Core.Resources.Graphics
         public Dictionary<string, DecodedTexture> Textures { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// The Section 0x1F particle meshes, colours as authored (the shared DAT is not a zone resource). Only the zone's
-        /// foot effects fall back to them (#40: Bibiki Bay's sand root <c>fses/fefs/0300</c> links <c>hit7</c>, the rain
-        /// path <c>fser/fefr/0100</c> the ripple <c>asi2</c>, both only in <c>ROM/0/0</c>'s <c>syst/effe</c>).
+        /// The Section 0x1F particle meshes, colours as authored (the shared DAT is not a zone resource). A generator whose
+        /// mesh is not in its own DAT falls back to them: about 5,350 zone-placed ones in 156 zones (#1575), and the foot
+        /// effects (#40: Bibiki Bay's sand root <c>fses/fefs/0300</c> links <c>hit7</c>, the rain path <c>fser/fefr/0100</c>
+        /// the ripple <c>asi2</c>), all only in <c>ROM/0/0</c>'s <c>syst/effe</c>.
         /// </summary>
         public Dictionary<string, List<MeshGroup>> ParticleMeshes { get; } = new(StringComparer.OrdinalIgnoreCase);
 
