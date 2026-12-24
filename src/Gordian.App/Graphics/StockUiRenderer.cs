@@ -663,11 +663,13 @@ void main()
         /// top border line for a title. <paramref name="border"/> false leaves out the client's border lines (the lobby's
         /// screens and prompts, whose frames carry their own edges). <paramref name="bodyLayers"/> above 0 draws the background
         /// as the full-screen log's: that many times over, its authored gradient kept at the authored height from the top edge
-        /// and opaque below when the frame is taller (<see cref="DrawLayeredBody"/>).
+        /// and opaque below when the frame is taller (<see cref="DrawLayeredBody"/>). <paramref name="bodyAlpha"/> draws the
+        /// background once with its authored alpha changed by it.
         /// </summary>
         public void DrawMenu(UiMenuDefinition menu, StockUiPlacement placement, bool includeButtons = true, float? frameWidth = null,
             Predicate<UiSpritePart>? excludeFramePart = null, bool opaqueBody = false, float? frameHeight = null,
-            (float Start, float End)? topBorderGap = null, UiImage? frameImage = null, bool border = true, int bodyLayers = 0)
+            (float Start, float End)? topBorderGap = null, UiImage? frameImage = null, bool border = true, int bodyLayers = 0,
+            StockUiBodyAlpha? bodyAlpha = null)
         {
             if (_library == null || placement.Hidden) return;
             var stretch = frameWidth is { } w ? UiStretch.Horizontal(menu.Frame.Width, w) : default;
@@ -717,6 +719,7 @@ void main()
                 {
                     if (!IsBackground(part)) continue;
                     if (bodyLayers > 0) DrawLayeredBody(part, placement.X, placement.Y, placement.Scale, stretch, bodyLayers);
+                    else if (bodyAlpha is { } alpha) DrawBodyPlate(part, placement.X, placement.Y, placement.Scale, stretch, alpha);
                     else DrawPart(part, placement.X, placement.Y, placement.Scale, null, stretch);
                     // A window asked to be opaque (every stock window but an unselected log, the help bar and the engaged
                     // vitals block) is drawn again with full alpha and the authored colour gradient, from its top edge:
@@ -904,9 +907,10 @@ void main()
             part.TrimmedTextureName.Equals("newtex", StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
-        /// Draws a window background part again opaque, keeping the part's authored colour gradient.
+        /// Draws a window background part with its authored colour gradient, opaque, or with its authored alpha changed by
+        /// <paramref name="alpha"/>.
         /// </summary>
-        private void DrawBodyPlate(UiSpritePart part, float x, float y, float scale, UiStretch stretch)
+        private void DrawBodyPlate(UiSpritePart part, float x, float y, float scale, UiStretch stretch, StockUiBodyAlpha? alpha = null)
         {
             if (_library == null || !TryGetTrimmedTextureSet(part.TrimmedTextureName, out var set, out float texWidth, out float texHeight)) return;
             float quadWidth = part.TopRight.X - part.TopLeft.X, quadHeight = part.BottomLeft.Y - part.TopLeft.Y;
@@ -925,10 +929,12 @@ void main()
             var bl = Point(part.BottomLeft, x, y, scale, stretch);
             var br = Point(part.BottomRight, x, y, scale, stretch);
             AddQuad(set, part.BlendMode,
-                new UiVertex { Position = tl, TexCoord = new Vector2(u0, v0), Color = Pack(Opaque(part.ColorTopLeft), null) },
-                new UiVertex { Position = tr, TexCoord = new Vector2(u1, v0), Color = Pack(Opaque(part.ColorTopRight), null) },
-                new UiVertex { Position = bl, TexCoord = new Vector2(u0, v1), Color = Pack(Opaque(part.ColorBottomLeft), null) },
-                new UiVertex { Position = br, TexCoord = new Vector2(u1, v1), Color = Pack(Opaque(part.ColorBottomRight), null) });
+                new UiVertex { Position = tl, TexCoord = new Vector2(u0, v0), Color = Pack(Body(part.ColorTopLeft), null) },
+                new UiVertex { Position = tr, TexCoord = new Vector2(u1, v0), Color = Pack(Body(part.ColorTopRight), null) },
+                new UiVertex { Position = bl, TexCoord = new Vector2(u0, v1), Color = Pack(Body(part.ColorBottomLeft), null) },
+                new UiVertex { Position = br, TexCoord = new Vector2(u1, v1), Color = Pack(Body(part.ColorBottomRight), null) });
+
+            UiColor Body(UiColor c) => alpha is { } a ? a.Apply(c) : c with { A = 0x80 };
         }
 
         /// <summary>
@@ -980,8 +986,6 @@ void main()
             };
             return (across, below);
         }
-
-        private static UiColor Opaque(UiColor c) => c with { A = 0x80 };
 
         private Vector2 Point(UiPoint p, float x, float y, float scale, UiStretch stretch)
         {

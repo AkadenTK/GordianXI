@@ -46,13 +46,15 @@ namespace Gordian.Engine.Ui
         /// window or a Link List shows neither its pointer nor its row's bar (2026-12-18, #1164). The Missions groups show none
         /// under their pages (2026-12-20, #1486). Remodel's house styles under "Make changes?" show no pointer either
         /// (2026-12-20, #1483), nor do the Config list under a page and a page under its question (2026-12-22, #1544), nor does
-        /// View House under a storage only viewed (2026-12-22, #1482).
+        /// View House under a storage only viewed (2026-12-22, #1482), nor the Treasure Pool list under Cast Lot / Pass or with the
+        /// cursor on Done (2026-12-22, #1542).
         /// </summary>
         public bool HidesPointerUnderChild => PageRing.Count > 0 || PeoplePurpose == StockUiPeoplePurpose.LinkshellItems || Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase)
             || Name.Equals(StockUiQuestLog.GroupMenu, StringComparison.OrdinalIgnoreCase)
             || Name.Equals(StockUiMogHouse.StyleListMenu, StringComparison.OrdinalIgnoreCase)
             || Name.Equals(StockUiMenuEntries.ConfigMenu, StringComparison.OrdinalIgnoreCase) || ConfigPage != null
-            || StockUiViewHouse.IsStorageMenu(Name);
+            || StockUiViewHouse.IsStorageMenu(Name)
+            || IsTreasureList;
 
         /// <summary>Search by Level's range (<c>scchar</c>), drawn in its two fields.</summary>
         public byte LevelMin { get; internal set; }

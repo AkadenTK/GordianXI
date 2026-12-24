@@ -28,11 +28,18 @@ namespace Gordian.App.Graphics
         /// <summary>
         /// Whether an open menu's background is drawn opaque (#454). A trade side without the cursor is see-through, as the
         /// unselected log (#913 follow-up), and so is Sales Status while auc4 is open over a listing (#948); the Treasure Pool
-        /// list and its Cast Lot / Pass window are see-through in retail (local LSB, 2026-12-11, #1080).
+        /// windows have their own gradient (<see cref="StockUiBodyAlpha"/>, #1542).
         /// </summary>
         public static bool HasOpaqueBody(StockUiOpenMenu menu) =>
             (!menu.IsTradeWindow || menu.TradeActiveSide == StockUiTradeSide.Own) && (!menu.IsDeliveryWindow || (menu.DeliveryHasCursor && !menu.DeliveryPanelActive)) && !menu.ShowsChosenRow
-            && !menu.IsTreasureList && menu.TreasureActionSlot == null;
+            && !menu.IsTreasureWindow;
+
+        /// <summary>
+        /// The gradient a Treasure Pool window's background takes, with the cursor or without it (<paramref name="hideCursor"/>,
+        /// #1542); null for every other window.
+        /// </summary>
+        public static StockUiBodyAlpha? BodyAlpha(StockUiOpenMenu menu, bool hideCursor) =>
+            !menu.IsTreasureWindow ? null : hideCursor ? StockUiBodyAlpha.Inactive : StockUiBodyAlpha.Active;
 
         /// <summary>
         /// Draws one open menu: the frame, its buttons' label sprites (the page arrows only on a paged menu; the
@@ -40,7 +47,8 @@ namespace Gordian.App.Graphics
         /// option in effect, a prompt's message, and the animated DAT cursor (the frame's kind-6 reference, "anc_s" on
         /// list menus) at the selected button's origin plus the cursor offsets. <paramref name="treasureActionOpen"/> says a
         /// Cast Lot / Pass window stands over the Treasure Pool list (<see cref="StockUiTreasureWindow.Draw"/>);
-        /// <paramref name="hideCursor"/> leaves the cursor out (the selected entry keeps its orange).
+        /// <paramref name="hideCursor"/> leaves the cursor out (the selected entry keeps its orange);
+        /// a Treasure Pool window without it is drawn fainter (<see cref="StockUiBodyAlpha.Inactive"/>).
         /// </summary>
         public static void Draw(StockUiRenderer renderer, UiResourceLibrary library, UiFont? font, StockUiOpenMenu menu, StockUiPlacement placement,
             long timestamp, (float X, float Y) companionShift = default, StockUiLogFont? logFont = null, StockUiScreen? screen = null,
@@ -80,7 +88,8 @@ namespace Gordian.App.Graphics
                 // the bottom border (round 2, O7).
                 frameHeight: frame.AuthoredHeight > 0 ? frame.Height : null,
                 // The lobby's windows have no client border lines (the lobby Config window, #554).
-                border: border);
+                border: border,
+                bodyAlpha: BodyAlpha(menu, hideCursor));
 
             if (font != null) StockUiStatusPagesWindow.DrawJobPointTitle(renderer, library, font, menu, placement);
             if (font != null && menu.IsQuestFrameList) StockUiQuestLogWindow.DrawRoeTitle(renderer, library, font, logFont, menu, placement);

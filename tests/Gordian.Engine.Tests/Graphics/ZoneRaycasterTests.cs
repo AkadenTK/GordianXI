@@ -8,7 +8,7 @@ namespace Gordian.Engine.Tests.Graphics
 {
     public class ZoneRaycasterTests
     {
-        private static MeshGroup Wall(float x, bool isWater = false) => new()
+        internal static MeshGroup Wall(float x, bool isWater = false) => new()
         {
             Vertices =
             [

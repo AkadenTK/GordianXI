@@ -104,6 +104,21 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(yellow, Assert.Single(line.Runs).Color);
         }
 
+        /// <summary>Basic message 704's shape, and the zone tables' kind 0x40: only the objective's name is orange (retail, #1584).</summary>
+        [Theory]
+        [InlineData((byte)0x41)]
+        [InlineData((byte)0x40)]
+        public void ObjectiveName_TakesItsColour_InsideCurlyQuotes(byte kind)
+        {
+            var raw = Bytes("You have undertaken ", new byte[] { 0x87, 0xB2, 0x01, 0x05, kind, 0x82, 0x80, 0x80, 0x80 }, ".", new byte[] { 0x87, 0xB3 });
+            var line = Single(raw, new SimpleMessageContext(new[] { 77 }, "Gemini", string.Empty,
+                (k, id) => (k, id) == (EventMessageFormatter.RoeObjectiveKind, 77) ? "Spoils" : null));
+            Assert.Equal("You have undertaken “Spoils.”", line.Text);
+            var run = Assert.Single(line.Runs);
+            Assert.Equal((21, 6, ChatLogRunCategory.Objective), (run.Start, run.Length, run.Category));
+            Assert.Equal(StockUiTextColors.ForHighlight(8), run.Color);
+        }
+
         [Fact]
         public void QueryChoices_NameKeyItemsAsTheirTableDoes_InTheirColour()
         {

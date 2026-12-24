@@ -171,6 +171,16 @@ namespace Gordian.App.Graphics
         }
 
         /// <summary>
+        /// The box of a model in one pose, in its raw model space: its cull box grown to where this pose takes its joints
+        /// (<paramref name="motion"/> gives its bind pose's).
+        /// </summary>
+        internal static ModelBox PosedBox(EntityModel model, in IdleMotion motion, in SkeletonPoseEvaluator.EvaluatedPose pose)
+        {
+            var (min, max) = JointExtent(pose.Translations);
+            return ModelCullBox(model, motion with { IdleMin = min, IdleMax = max });
+        }
+
+        /// <summary>
         /// The cull box of a mounted entity: the <paramref name="rider"/>'s box moved onto its seat (<paramref name="riderShift"/>)
         /// with the <paramref name="mount"/>'s at <paramref name="mountScale"/> and, for a mount leaving after a dismount,
         /// <paramref name="forwardYalms"/> ahead (yalms in the world, which the entity's <paramref name="drawScale"/> does not

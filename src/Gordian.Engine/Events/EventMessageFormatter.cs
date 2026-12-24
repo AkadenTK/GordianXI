@@ -438,6 +438,7 @@ namespace Gordian.Engine.Events
         {
             >= 0x23 and <= 0x2A => ChatLogRunCategory.Item,
             KeyItemKind or KeyItemPluralKind or KeyItemArticleKind => ChatLogRunCategory.KeyItem,
+            0x40 or RoeObjectiveKind => ChatLogRunCategory.Objective,
             0x03 or 0x04 => ChatLogRunCategory.Number,
             MessageEntityKind or MessageEntityKind + 1 when segment.Values is not { Count: > 0 } => ChatLogRunCategory.Name,
             _ => ChatLogRunCategory.None,

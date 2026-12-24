@@ -133,10 +133,9 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// <c>/lockstyleset</c>: without a set number retail sends C2S 0x053 mode Enable (as <c>/lockstyle on</c>); with one,
-        /// mode Set with the set's sixteen slots in slot order (empty and "Remove piece" slots with item 0, which
-        /// LandSandBoat shows as the worn item), and <c>echo</c> sets Flags bit 0 (XiPackets world/client/0x0053) and prints
-        /// "Appearance locked to equipment set 3.". An empty set sends and prints nothing (see
-        /// <see cref="EquipsetAsync(string)"/>).
+        /// mode Set with the set's slots that show (<see cref="LockstyleItems"/>), and <c>echo</c> sets Flags bit 0
+        /// (XiPackets world/client/0x0053) and prints "Appearance locked to equipment set 3.". A set with nothing in those slots
+        /// sends and prints nothing (retail on local LSB, 2026-12-23, #1579: a set of one ring; an empty set, see <see cref="EquipsetAsync(string)"/>).
         /// </summary>
         public async Task<PlayerActionResult> LockstyleSetAsync(string args)
         {
@@ -155,16 +154,16 @@ namespace Gordian.Engine.Actions
         {
             if (!EquipmentSetBook.IsValidNumber(number)) return PlayerActionResult.CommandError(ChatCommandResultKind.LockstyleSet);
             var set = EquipmentSets.Get(number);
-            if (set.IsEmpty)
+            var items = LockstyleItems(set);
+            if (items.Length == 0)
             {
-                GordianLog.Info(LogCategories.Lockstyle, $"Style lock to set {number} not sent: the set is empty.");
+                GordianLog.Info(LogCategories.Lockstyle, $"Style lock to set {number} not sent: the set has nothing that shows.");
                 return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.LockstyleSet);
             }
             if (RefuseWhileStyleLockWaits(ChatCommandResultKind.LockstyleSet) is { } refused) return refused;
             var module = InventoryModule;
             if (module == null) return PlayerActionResult.Fail("Style lock is unavailable: no inventory module.", ChatCommandResultKind.LockstyleSet);
 
-            var items = LockstyleItems(set, module.State);
             GordianLog.Info(LogCategories.Lockstyle, $"/lockstyleset {number} ({set.Name}){(echo ? " echo" : string.Empty)}: 0x053 Set.");
             await module.SetLockstyleAsync(LockstyleMode.Set, echo, items).ConfigureAwait(false);
             NoteStyleLockSent(LockstyleMode.Set);
@@ -176,7 +175,7 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// <c>/equipset &lt;n&gt;</c>: equips set <paramref name="args"/> with C2S 0x051, one entry per slot holding an item or a
         /// "Remove piece" mark (index 0, which LandSandBoat's <c>EquipItem</c> takes as unequip). Each item is looked for where
-        /// the set recorded it, else anywhere it can be worn from. Items not found are left out without a line, and an empty set
+        /// the set recorded it, else anywhere it can be worn from (<see cref="EquipsetEntries"/>). Items not found are left out without a line, and an empty set
         /// sends and prints nothing (retail on local LSB, 2026-12-22, #1480). Retail gives its command error for an empty set only
         /// while the character has never opened that page of twenty in the set list; GordianXI has every set from the start.
         /// </summary>
@@ -204,8 +203,8 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Sends C2S 0x051 for equipment set <paramref name="number"/> and returns the ids of its items that were not found, which
-        /// only the Equipment Sets window names (#1480). A set with nothing to change sends nothing.
+        /// Sends C2S 0x051 for equipment set <paramref name="number"/> and returns the ids of its items that were not found
+        /// where gear can be worn from, which only the Equipment Sets window names (#1480). A set with nothing to change sends nothing.
         /// </summary>
         public async Task<IReadOnlyList<ushort>> SendEquipsetAsync(int number)
         {
@@ -219,7 +218,7 @@ namespace Gordian.Engine.Actions
             }
             if (missing.Count > 0)
             {
-                GordianLog.Info(LogCategories.Equipset, $"Set {number} ({set.Name}): items not found: {string.Join(", ", missing)}.");
+                GordianLog.Info(LogCategories.Equipset, $"Set {number} ({set.Name}): left out, not in the Inventory or a Mog Wardrobe: {string.Join(", ", missing)}.");
             }
             return missing;
         }
@@ -228,33 +227,33 @@ namespace Gordian.Engine.Actions
             int.TryParse(word, NumberStyles.None, CultureInfo.InvariantCulture, out number) && EquipmentSetBook.IsValidNumber(number);
 
         /// <summary>
-        /// Where a set's item is now: where the set recorded it when the same item is still there, else the first such item
-        /// in a container equipment is worn from that no other slot of the set has taken. Null when none is held.
+        /// Whether gear can be worn from a container: the Inventory, and the Mog Wardrobes the character has
+        /// (<see cref="StockUiItems.IsAvailable"/>), as LandSandBoat's <c>0x051_equipset_set.cpp</c> allows. The client isn't told
+        /// of a server that also allows the Satchel, Sack and Case.
         /// </summary>
-        public static (ContainerId Container, byte Index)? LocatePiece(EquipmentSetPiece piece, InventoryState? inventory, ICollection<(ContainerId, byte)>? taken = null)
-        {
-            if (!piece.HasItem || inventory == null) return null;
-            if (inventory.TryGetItem(piece.Container, piece.Index, out var at) && at.ItemId == piece.ItemId
-                && taken?.Contains((piece.Container, piece.Index)) != true)
-            {
-                return (piece.Container, piece.Index);
-            }
-            foreach (var container in StockUiItems.EquippableContainers)
-            {
-                foreach (var item in inventory.SnapshotItems(container))
-                {
-                    if (item.ItemId == piece.ItemId && taken?.Contains((container, item.Slot)) != true) return (container, item.Slot);
-                }
-            }
-            return null;
-        }
+        private static bool CanWearFrom(InventoryState inventory, ContainerId container) =>
+            container == ContainerId.Inventory
+            || (StockUiItems.EquipStorageButtonOf(container) > 0 && StockUiItems.IsAvailable(inventory, container));
 
-        /// <summary>The C2S 0x051 entries for a set, and the ids of the items not found.</summary>
+        /// <summary>
+        /// The C2S 0x051 entries for a set, and the ids of the items not found where gear can be worn from
+        /// (<see cref="CanWearFrom"/>), wherever else they are held: LandSandBoat refuses the whole packet over one entry in
+        /// another container. The pieces still where the set recorded them are placed first; each other piece then takes the
+        /// first such item no slot has taken. Retail on local LSB, 2026-12-23 (#1579): a helm recorded in the Mog Case was left
+        /// out, a ring recorded there went on from the Inventory, but not when the set's other ring slot had recorded that one.
+        /// </summary>
         public static (List<(byte Slot, EquipSlotId EquipSlot, ContainerId Container)> Entries, List<ushort> Missing) EquipsetEntries(EquipmentSet set, InventoryState? inventory)
         {
+            var places = new (ContainerId Container, byte Index)?[EquipmentSet.SlotCount];
+            var taken = new HashSet<(ContainerId, byte)>();
+            for (int i = 0; i < EquipmentSet.SlotCount; i++)
+            {
+                var piece = set.Pieces[i];
+                if (piece.HasItem && IsWhereRecorded(piece, inventory) && taken.Add((piece.Container, piece.Index))) places[i] = (piece.Container, piece.Index);
+            }
+
             var entries = new List<(byte, EquipSlotId, ContainerId)>();
             var missing = new List<ushort>();
-            var taken = new HashSet<(ContainerId, byte)>();
             for (int i = 0; i < EquipmentSet.SlotCount; i++)
             {
                 var piece = set.Pieces[i];
@@ -265,7 +264,7 @@ namespace Gordian.Engine.Actions
                 }
                 else if (piece.HasItem)
                 {
-                    if (LocatePiece(piece, inventory, taken) is { } at)
+                    if ((places[i] ?? FindElsewhere(piece.ItemId, inventory, taken)) is { } at)
                     {
                         taken.Add(at);
                         entries.Add((at.Index, slot, at.Container));
@@ -279,34 +278,42 @@ namespace Gordian.Engine.Actions
             return (entries, missing);
         }
 
-        /// <summary>
-        /// The C2S 0x053 Set items for a set: all sixteen slots in slot order (LandSandBoat applies each entry to its
-        /// <c>EquipKind</c> and checks ownership by item id, so an item not found is still sent with index 0).
-        /// </summary>
-        public static (byte Slot, EquipSlotId EquipSlot, ContainerId Container, ushort ItemId)[] LockstyleItems(EquipmentSet set, InventoryState? inventory)
+        /// <summary>Whether a set's item is still where the set recorded it, and can be worn from there.</summary>
+        private static bool IsWhereRecorded(EquipmentSetPiece piece, InventoryState? inventory) =>
+            inventory != null && CanWearFrom(inventory, piece.Container)
+            && inventory.TryGetItem(piece.Container, piece.Index, out var at) && at.ItemId == piece.ItemId;
+
+        /// <summary>The first <paramref name="itemId"/> gear can be worn from that no slot of the set has taken, or null.</summary>
+        private static (ContainerId Container, byte Index)? FindElsewhere(ushort itemId, InventoryState? inventory, HashSet<(ContainerId, byte)> taken)
         {
-            var items = new (byte, EquipSlotId, ContainerId, ushort)[EquipmentSet.SlotCount];
-            var taken = new HashSet<(ContainerId, byte)>();
-            for (int i = 0; i < EquipmentSet.SlotCount; i++)
+            if (inventory == null) return null;
+            foreach (var container in StockUiItems.EquippableContainers)
+            {
+                if (!CanWearFrom(inventory, container)) continue;
+                foreach (var item in inventory.SnapshotItems(container))
+                {
+                    if (item.ItemId == itemId && !taken.Contains((container, item.Slot))) return (container, item.Slot);
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// The C2S 0x053 Set items for a set, as retail sends them (local LSB, 2026-12-23, #1579): the slots that show (Main to
+        /// Feet) in slot order, each item with the container and index the set recorded, wherever it is now (LandSandBoat checks
+        /// ownership by item id); a "Remove piece" slot has item 0, and a "Keep same piece" slot is left out.
+        /// </summary>
+        public static (byte Slot, EquipSlotId EquipSlot, ContainerId Container, ushort ItemId)[] LockstyleItems(EquipmentSet set)
+        {
+            var items = new List<(byte, EquipSlotId, ContainerId, ushort)>();
+            for (int i = 0; i <= (int)EquipSlotId.Feet; i++)
             {
                 var piece = set.Pieces[i];
                 var slot = (EquipSlotId)i;
-                if (!piece.HasItem)
-                {
-                    items[i] = (0, slot, ContainerId.Inventory, 0);
-                    continue;
-                }
-                if (LocatePiece(piece, inventory, taken) is { } at)
-                {
-                    taken.Add(at);
-                    items[i] = (at.Index, slot, at.Container, piece.ItemId);
-                }
-                else
-                {
-                    items[i] = (0, slot, ContainerId.Inventory, piece.ItemId);
-                }
+                if (piece.HasItem) items.Add((piece.Index, slot, piece.Container, piece.ItemId));
+                else if (piece.Kind == EquipmentSetPieceKind.Remove) items.Add((0, slot, ContainerId.Inventory, 0));
             }
-            return items;
+            return items.ToArray();
         }
     }
 }

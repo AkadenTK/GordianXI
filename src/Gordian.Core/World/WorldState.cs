@@ -377,14 +377,16 @@ namespace Gordian.Core.World
         /// <summary>
         /// Asks for a stop of every sound a door started and has not stopped: the doors are about to start over, and ask
         /// again for what still sounds. <c>intc</c> need not stop what <c>open</c> started (doors in Pso'Xja and Oldton
-        /// Movalpolos, #1476).
+        /// Movalpolos, #1476). With <paramref name="doorServerId"/>, only that door's (0 for all): its entity is back in
+        /// range (#1577).
         /// </summary>
-        public void StopDoorSounds()
+        public void StopDoorSounds(uint doorServerId = 0)
         {
             lock (_syncRoot)
             {
                 foreach (var request in _lastZoneSounds.ToArray())
                 {
+                    if (doorServerId != 0 && request.CasterServerId != doorServerId) continue;
                     if (!request.Stop && _byServerId.TryGetValue(request.CasterServerId, out var caster) && caster.Type == EntityType.Door)
                         PostZoneSound(request with { Stop = true });
                 }

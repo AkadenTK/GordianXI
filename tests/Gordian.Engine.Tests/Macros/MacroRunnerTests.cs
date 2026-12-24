@@ -58,9 +58,25 @@ namespace Gordian.Engine.Tests.Macros
         {
             var recorder = new Recorder();
             var runner = new MacroRunner { SubmitLine = recorder.Submit, Delay = recorder.Delay };
-            var macro = new Macro("Test", new[] { "/equip main \"Joyeuse\"", "/wait 1.5", "", "/lastsynth <wait19>", "/echo done", "/wait 600" });
+            var macro = new Macro("Test", new[] { "/equip main \"Joyeuse\"", "/wait 1.5", "/lastsynth <wait19>", "/echo done", "/wait 600" });
             await runner.Run(macro);
             Assert.Equal(new[] { "/equip main \"Joyeuse\"", "wait 1.5", "/lastsynth", "wait 19", "/echo done", "wait 600" }, recorder.Events);
+            Assert.False(runner.IsRunning);
+        }
+
+        /// <summary>Retail client on local LSB, 2026-12-22 (#1593): an empty line ends the macro, a line of spaces does not.</summary>
+        [Theory]
+        [InlineData(new[] { "/echo one", "", "/echo three" }, new[] { "/echo one" })]
+        [InlineData(new[] { "", "/echo two" }, new string[0])]
+        [InlineData(new string[0], new string[0])]
+        [InlineData(new[] { "/echo one", "   ", "/echo three" }, new[] { "/echo one", "/echo three" })]
+        [InlineData(new[] { "   ", "/echo two" }, new[] { "/echo two" })]
+        public async Task Run_EndsAtTheFirstEmptyLine(string[] lines, string[] ran)
+        {
+            var recorder = new Recorder();
+            var runner = new MacroRunner { SubmitLine = recorder.Submit, Delay = recorder.Delay };
+            await runner.Run(new Macro("Gap", lines));
+            Assert.Equal(ran, recorder.Events);
             Assert.False(runner.IsRunning);
         }
 
@@ -114,12 +130,32 @@ namespace Gordian.Engine.Tests.Macros
             Assert.Equal(new[] { "/echo a1", "/echo b1" }, sent);
         }
 
-        [Fact]
-        public void Run_EmptyMacroDoesNothing()
+        /// <summary>A key that runs nothing still stops the macro running (retail client on local LSB, 2026-12-22, #1593).</summary>
+        [Theory]
+        [InlineData("Gap")]
+        [InlineData("")]
+        public async Task Controller_AKeyWithNothingToRunStopsTheMacroRunning(string title)
         {
-            var runner = new MacroRunner { SubmitLine = _ => throw new InvalidOperationException() };
-            Assert.True(runner.Run(Macro.Empty).IsCompleted);
-            Assert.False(runner.IsRunning);
+            var library = new MacroLibrary();
+            library.Set(new MacroSlot(0, 0, MacroPalette.Ctrl, 0), new Macro("Wait", new[] { "/echo one", "/wait 5", "/echo three" }));
+            library.Set(new MacroSlot(0, 0, MacroPalette.Ctrl, 1), new Macro(title, title.Length > 0 ? new[] { "", "/echo two" } : Array.Empty<string>()));
+            var recorder = new Recorder();
+            var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var controller = new MacroController(library);
+            controller.Runner.SubmitLine = recorder.Submit;
+            controller.Runner.Delay = (_, token) =>
+            {
+                waiting.TrySetResult();
+                return Task.Delay(Timeout.InfiniteTimeSpan, token);
+            };
+            controller.RunKey(MacroPalette.Ctrl, 0);
+            var first = controller.Runner.Current;
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+            controller.RunKey(MacroPalette.Ctrl, 1);
+            Assert.False(controller.Runner.IsRunning);
+            await first.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            Assert.Equal(new[] { "/echo one" }, recorder.Events);
         }
 
         [Fact]

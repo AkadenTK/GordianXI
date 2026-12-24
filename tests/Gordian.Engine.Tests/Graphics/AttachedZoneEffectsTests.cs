@@ -11,6 +11,7 @@ using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
 using Gordian.Engine.Tests.Resources;
 using Gordian.Core.World;
+using Gordian.Core.World.Collision;
 using Xunit;
 
 namespace Gordian.Engine.Tests.Graphics
@@ -284,7 +285,7 @@ namespace Gordian.Engine.Tests.Graphics
             {
                 for (int i = 0; i < 3; i++)
                 {
-                    player.Update(1f, (t, _) => { emitters.AddPlaced(placed[t]); return placed[t]; }, null);
+                    player.Update(1f, (t, _) => { emitters.AddPlaced(placed[t], 9); return placed[t]; }, null);
                     foreach (var e in placed.Values) e.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
                 }
             }
@@ -306,9 +307,127 @@ namespace Gordian.Engine.Tests.Graphics
             fire.Definition.AutoRun = true;
             var burning = new ZoneParticleEmitter(fire);
             burning.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
-            emitters.AddPlaced(burning);
+            emitters.AddPlaced(burning, 9);
             emitters.Clear();
             Assert.NotEmpty(burning.Particles);
+        }
+
+        /// <summary>
+        /// Alzadaal's <c>_20t</c>, shortened (#1577): a door that goes out of range and comes back lights its never-expiring
+        /// orbs again, once, for the state it is in now. Another door in range is left alone.
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void DoorBackInRange_IsFirstSeenAgain(bool openOnReturn)
+        {
+            var library = new ZoneRoutineLibrary();
+            var orb = Generator("g000", 0);
+            foreach (string door in new[] { "z/door/_20t", "z/door/_20u" })
+            {
+                library.AddRoutine(door, Routine("intc", 1, Cmd(0x02, 0, "g000"), Cmd(0x73, 0, "loop")), byName: false);
+                library.AddRoutine(door, Routine("into", 1, Cmd(0x1E, 0, "g000")), byName: false);
+                library.AddRoutine(door, Routine("loop", 60, Cmd(0x02, 60, "g000")), byName: false);
+                library.AddGenerator(door, "g000", orb);
+            }
+            var player = new ZoneRoutinePlayer(library);
+            var emitters = new DoorEmitters();
+            var trigger = new DoorEffectTrigger(new Dictionary<string, string> { ["_20t"] = "z/door/_20t", ["_20u"] = "z/door/_20u" });
+            var world = new WorldState();
+            var returned = new List<uint>();
+            void Arrive(uint id, string door, bool open) => world.UpsertEntity(new WorldEntity(id, (ushort)id, EntityType.Door)
+            {
+                TransportId = door,
+                AnimationState = open ? ZoneDoors.StatusOpen : ZoneDoors.StatusClosed
+            });
+            void Run(int frames)
+            {
+                for (int i = 0; i < frames; i++)
+                {
+                    trigger.Update(world, player, id => { returned.Add(id); player.EndDoor(id); emitters.Clear(id); });
+                    RunDoors(player, emitters, 1);
+                }
+            }
+
+            Arrive(8, "_20t", open: false);
+            Arrive(9, "_20u", open: false);
+            Run(5);
+            var first = emitters.Get(orb, 8);
+            var other = emitters.Get(orb, 9);
+            Assert.Single(first.Particles);
+            Assert.Empty(returned);
+            Assert.Equal(2, player.RunningCount);
+
+            world.RemoveEntity(8);
+            Run(5);
+            Assert.Empty(returned);
+
+            Arrive(8, "_20t", openOnReturn);
+            Run(5);
+            Assert.Equal(new[] { 8u }, returned);
+            Assert.NotSame(first, emitters.Get(orb, 8));
+            Assert.Equal(openOnReturn ? 0 : 1, emitters.Get(orb, 8).Particles.Count);
+            Assert.Equal(2, emitters.Of(orb).Count);
+            Assert.Equal(openOnReturn ? 1 : 2, player.RunningCount);
+            Assert.Same(other, emitters.Get(orb, 9));
+            Assert.Single(other.Particles);
+        }
+
+        /// <summary>A door an event opens in the frame it comes back still plays <c>into</c>: the event's run goes with what the door ran before (#1577).</summary>
+        [Fact]
+        public void DoorBackInRange_PlaysItsState_WhenAnEventNamedItsRoutineFirst()
+        {
+            var (player, trigger, ring) = Streams();
+            var emitters = new DoorEmitters();
+            var world = new WorldState();
+            void Arrive(byte status) => world.UpsertEntity(new WorldEntity(8, 8, EntityType.Door) { TransportId = "_0g8", AnimationState = status });
+            void Update()
+            {
+                trigger.Update(world, player, id => { player.EndDoor(id); emitters.Clear(id); });
+                RunDoors(player, emitters, 3);
+            }
+            Arrive(ZoneDoors.StatusClosed);
+            Update();
+            world.RemoveEntity(8);
+            Update();
+
+            Arrive(ZoneDoors.StatusOpen);
+            Assert.True(trigger.Play("_0g8", 8, "open", player));
+            Update();
+            Assert.NotEmpty(emitters.Get(ring, 8).Particles);
+            Assert.True(player.IsPlaying("lpa1"));
+        }
+
+        /// <summary>A door that starts over puts out the placed light it named last and drops its own emitters, not another door's (#1577).</summary>
+        [Fact]
+        public void DoorEmitters_ClearOneDoor_LeavesTheOthers()
+        {
+            var attached = Generator("g000", 0);
+            var emitters = new DoorEmitters();
+            ZoneParticleEmitter Lit(ZoneParticleEmitter emitter)
+            {
+                emitter.Trigger(0, 0);
+                emitter.Update(1f, new ZoneParticleFrame(Vector3.Zero, 0.5f, Vector3.One));
+                return emitter;
+            }
+            var mine = Lit(new ZoneParticleEmitter(Generator("09b2", 0)));
+            var theirs = Lit(new ZoneParticleEmitter(Generator("10b2", 0)));
+            emitters.AddPlaced(mine, 1);
+            emitters.AddPlaced(theirs, 1);
+            emitters.AddPlaced(theirs, 2);
+            var own = emitters.Get(attached, 1);
+            var others = emitters.Get(attached, 2);
+            Assert.True(emitters.FirstAutoStart(attached, 1));
+            Assert.True(emitters.FirstAutoStart(attached, 2));
+
+            var removed = new List<ZoneParticleEmitter>();
+            emitters.Clear(1, removed.Add);
+            Assert.Equal(new[] { own }, removed);
+            Assert.Equal(new[] { others }, emitters.Of(attached));
+            Assert.Empty(mine.Particles);
+            Assert.NotEmpty(theirs.Particles);
+            Assert.True(emitters.FirstAutoStart(attached, 1));
+            Assert.False(emitters.FirstAutoStart(attached, 2));
         }
 
         [Fact]

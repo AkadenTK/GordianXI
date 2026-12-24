@@ -1240,7 +1240,7 @@ namespace Gordian.App.Graphics
                     // The Spoils Options window shows beside the Treasure Pool list while the list takes input, not under Cast Lot /
                     // Pass (retail on local LSB, 2026-12-22, #1541); + / Y puts the cursor on its Done.
                     var f = spoils.Frame;
-                    renderer.DrawMenu(spoils, AtOwnPlace(f, placement.Scale), opaqueBody: true);
+                    renderer.DrawMenu(spoils, AtOwnPlace(f, placement.Scale), bodyAlpha: StockUiBodyAlpha.Inactive);
                 }
                 if (menu.ItemListKind == StockUiItemListKind.Storage && (i == open.Count - 1 || menu.ShowsQuantity) && menus.HasStorageOptions(menu)
                     && library.TryGetMenu(StockUiViewHouse.OptionsMenu, out var storageOptions))

@@ -774,20 +774,20 @@ namespace Gordian.Engine.Ui
         public const string StorageOptionsText = "Storage Options";
 
         /// <summary>
-        /// The Drop prompt (PROVISIONAL wording: retail's is not captured): "Drop a Ronfaure chestnut?", "Drop 12 Ronfaure chestnuts?".
+        /// Retail's <c>/equip</c> slot words, in any case. It refuses <c>lring</c>, <c>rring</c>, <c>lear</c>, <c>rear</c> and
+        /// <c>ranged</c> (typed on retail on local LSB, 2026-12-23, #1614).
         /// </summary>
-
         private static readonly Dictionary<string, EquipSlotId> SlotWords = new(StringComparer.OrdinalIgnoreCase)
         {
-            ["main"] = EquipSlotId.Main, ["sub"] = EquipSlotId.Sub, ["range"] = EquipSlotId.Ranged, ["ranged"] = EquipSlotId.Ranged,
+            ["main"] = EquipSlotId.Main, ["sub"] = EquipSlotId.Sub, ["range"] = EquipSlotId.Ranged,
             ["ammo"] = EquipSlotId.Ammo, ["head"] = EquipSlotId.Head, ["body"] = EquipSlotId.Body, ["hands"] = EquipSlotId.Hands,
             ["legs"] = EquipSlotId.Legs, ["feet"] = EquipSlotId.Feet, ["neck"] = EquipSlotId.Neck, ["waist"] = EquipSlotId.Waist,
-            ["ear1"] = EquipSlotId.Ear1, ["lear"] = EquipSlotId.Ear1, ["ear2"] = EquipSlotId.Ear2, ["rear"] = EquipSlotId.Ear2,
-            ["ring1"] = EquipSlotId.Ring1, ["lring"] = EquipSlotId.Ring1, ["ring2"] = EquipSlotId.Ring2, ["rring"] = EquipSlotId.Ring2,
+            ["ear1"] = EquipSlotId.Ear1, ["l.ear"] = EquipSlotId.Ear1, ["ear2"] = EquipSlotId.Ear2, ["r.ear"] = EquipSlotId.Ear2,
+            ["ring1"] = EquipSlotId.Ring1, ["l.ring"] = EquipSlotId.Ring1, ["ring2"] = EquipSlotId.Ring2, ["r.ring"] = EquipSlotId.Ring2,
             ["back"] = EquipSlotId.Back,
         };
 
-        /// <summary>The slot an <c>/equip</c> slot word names (main, sub, range, ammo, head, neck, ear1/lear, ear2/rear, body, hands, ring1/lring, ring2/rring, back, waist, legs, feet).</summary>
+        /// <summary>The slot an <c>/equip</c> slot word names (main, sub, range, ammo, head, neck, ear1/l.ear, ear2/r.ear, body, hands, ring1/l.ring, ring2/r.ring, back, waist, legs, feet).</summary>
         public static bool TryParseSlot(string word, out EquipSlotId slot) => SlotWords.TryGetValue(word.Trim(), out slot);
 
         /// <summary>

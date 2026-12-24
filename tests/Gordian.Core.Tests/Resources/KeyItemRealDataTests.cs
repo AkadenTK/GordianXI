@@ -19,6 +19,8 @@ namespace Gordian.Core.Tests.Resources
         [InlineData(512u, "Moghancement: Fire")]
         [InlineData(1271u, "traverser stone")]
         [InlineData(3072u, "Chocobo companion")]
+        [InlineData(3142u, "Fu’s bead")]                    // 85 52 (#1570)
+        [InlineData(924u, "Bronze Ribbon of Service ∮")]
         public void KeyItemName_ResolvesById(uint keyItemId, string expected)
         {
             RetailData.SkipIfMissing();
