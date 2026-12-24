@@ -121,7 +121,7 @@ namespace Gordian.App.Tests.ViewModels
             {
                 page.ReloadDatsCommand.Execute(null);
             }
-            Assert.Contains("vfs.json could not be read, so the mod settings are unchanged", page.StatusText, StringComparison.Ordinal);
+            Assert.Contains("vfs.json could not be read, so the mod settings are unchanged for now; it is tried again", page.StatusText, StringComparison.Ordinal);
 
             File.WriteAllText(config, "{ \"dats\": [");
             page.ReloadDatsCommand.Execute(null);

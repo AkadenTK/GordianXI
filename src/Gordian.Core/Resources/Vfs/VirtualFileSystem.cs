@@ -245,6 +245,10 @@ namespace Gordian.Core.Resources.Vfs
                 return;
             }
 
+            if (_configRetries == 0)
+            {
+                GordianLog.Info(LogCategories.Vfs, $"Trying vfs.json again every {ConfigRetryDelay.TotalMilliseconds:0} ms, up to {MaxConfigRetries} times.");
+            }
             _configRetries++;
             _configRetryTimer = new Timer(OnConfigRetry, null, ConfigRetryDelay, Timeout.InfiniteTimeSpan);
         }

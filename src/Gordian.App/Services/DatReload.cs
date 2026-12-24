@@ -88,7 +88,7 @@ namespace Gordian.App.Services
         /// <summary>Says that the reload kept the old mod settings, when it could not use <c>vfs.json</c> (#1621); otherwise empty.</summary>
         private static string KeptSettingsNote(IVirtualFileSystem vfs) => vfs.ConfigLoad switch
         {
-            VfsConfigLoad.Unreadable => ", but vfs.json could not be read, so the mod settings are unchanged (see the log)",
+            VfsConfigLoad.Unreadable => ", but vfs.json could not be read, so the mod settings are unchanged for now; it is tried again for 30 s (see the log)",
             VfsConfigLoad.Invalid => ", but vfs.json has a mistake in it, so the mod settings are unchanged (see the log)",
             _ => string.Empty,
         };
