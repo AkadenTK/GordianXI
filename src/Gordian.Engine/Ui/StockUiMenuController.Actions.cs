@@ -105,8 +105,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The open menus stay on screen but take no keys, buttons, clicks or wheel: the sub-target cursor drawn over them has
-        /// them, and a click on a row confirms the cursor (the engaged command menu's Switch Target, #770). The pointer still
-        /// moves their highlight, and the help bar with it (retail on local LSB, 2026-12-03: hovering Disengage showed
+        /// them, and a click on a row confirms the cursor (the engaged command menu's Switch Target, #770, and a typed command's
+        /// cursor, #1567). The pointer still moves their highlight, and the help bar with it (retail on local LSB, 2026-12-03: hovering Disengage showed
         /// "Cancel auto-attack.", and the click then sent change-target, not Disengage).
         /// </summary>
         public bool InputHeld

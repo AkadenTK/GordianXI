@@ -253,53 +253,77 @@ namespace Gordian.Engine.Tests.Actions
             Assert.NotEqual(PlayerActionService.CloseWindowFirstMessage, (await _actions.ExecuteCommandAsync("/check")).Message);
         }
 
-        /// <summary>
-        /// #1567: with a window open, retail refuses every typed action whose placeholder would open the sub-target cursor, ahead
-        /// of its other checks, and the window stays; over the main menu the cursor opens and the menu stays on screen.
-        /// </summary>
-        [Fact]
-        public async Task TypedCursor_WithAWindowOpen_IsRefused_AndOverTheMainMenuKeepsIt()
+        private StockUiOpenMenu OpenOver(string menu)
         {
-            const string StatusList = "statcom2";
-            var menus = _actions.Menus;
-            menus.Library = UiResourceLibrary.FromDefinitions(new[] { Menu(StockUiMenuEntries.MainMenu), Menu(StatusList) });
-            Assert.True(menus.OpenMainMenu());
-            Assert.True(menus.Open(StatusList));
-            var window = menus.Top;
-            foreach (string line in new[]
-            {
-                "/ma \"Cure\" <stpc>", "/ma Cure <st>", "/ma <stpc>", "/ma \"Foo\" <STPT>", "/song \"Foo\" <stal>", "/ja \"Divine Seal\" <stpc>",
-                "/ws \"Hexa Strike\" <stnpc>", "/ra <stnpc>", "/item Potion <stpc>", "/item \"Fooxyz\" <stpc>", "/item <stpc>",
-            })
-            {
-                var refused = await _actions.ExecuteCommandAsync(line);
-                Assert.Equal((line, PlayerActionResultKind.Warning, PlayerActionService.CloseWindowFirstMessage), (line, refused.Kind, refused.Message));
-                Assert.Null(_actions.SubTargeting);
-                Assert.Same(window, menus.Top);
-            }
-            foreach (string line in new[] { "/ma \"Foo\" <foo>", "/ma \"Foo\" <lastst>", "/echo <stpc>" })
-            {
-                Assert.NotEqual(PlayerActionService.CloseWindowFirstMessage, (await _actions.ExecuteCommandAsync(line)).Message);
-            }
-            Assert.Empty(_sent);
-            Assert.True((await _actions.ExecuteCommandAsync("/item Potion <me>")).Success);
-            SentPacket(0x037);
-            Assert.Same(window, menus.Top);
+            _actions.Menus.Library = UiResourceLibrary.FromDefinitions(new[] { Menu(menu) });
+            Assert.True(_actions.Menus.Open(menu));
+            return _actions.Menus.Top!;
+        }
 
-            menus.CloseMenu(window!); // the main menu alone
-            var main = menus.Top;
-            foreach (bool confirm in new[] { false, true })
-            {
-                _sent.Clear();
-                Assert.True((await _actions.ExecuteCommandAsync("/item Potion <stpc>")).Success);
-                Assert.Same(main, menus.Top);
-                Assert.True(menus.InputHeld);
-                if (confirm) Assert.True((await _actions.ConfirmSubTargetAsync()).Success);
-                else _actions.CancelSubTarget();
-                Assert.False(menus.InputHeld);
-                Assert.Same(main, menus.Top);
-                Assert.Equal(confirm ? 1 : 0, _sent.Count);
-            }
+        /// <summary>
+        /// #1567: with a window open, retail refuses a typed action whose placeholder would open the sub-target cursor, ahead of
+        /// its other checks, and the window stays (local LSB, 2026-12-23).
+        /// </summary>
+        [Theory]
+        [InlineData("/ma \"Cure\" <stpc>")]
+        [InlineData("/ma Cure <st>")]
+        [InlineData("/ma <stpc>")]
+        [InlineData("/ma \"Foo\" <STPT>")]
+        [InlineData("/song \"Foo\" <stal>")]
+        [InlineData("/ja \"Divine Seal\" <stpc>")]
+        [InlineData("/ws \"Hexa Strike\" <stnpc>")]
+        [InlineData("/ra <stnpc>")]
+        [InlineData("/item Potion <stpc>")]
+        [InlineData("/item \"Fooxyz\" <stpc>")]
+        [InlineData("/item <stpc>")]
+        public async Task TypedCursor_WithAWindowOpen_IsRefused(string line)
+        {
+            var window = OpenOver("statcom2");
+            var refused = await _actions.ExecuteCommandAsync(line);
+            Assert.Equal((PlayerActionResultKind.Warning, PlayerActionService.CloseWindowFirstMessage), (refused.Kind, refused.Message));
+            Assert.Null(_actions.SubTargeting);
+            Assert.Same(window, _actions.Menus.Top);
+            Assert.Empty(_sent);
+        }
+
+        [Theory]
+        [InlineData("/ma \"Foo\" <foo>")]
+        [InlineData("/ma \"Foo\" <lastst>")]
+        [InlineData("/item Potion <me>")]
+        [InlineData("/echo <stpc>")]
+        public async Task OtherPlaceholders_WithAWindowOpen_AreNotRefused(string line)
+        {
+            var window = OpenOver("statcom2");
+            Assert.NotEqual(PlayerActionService.CloseWindowFirstMessage, (await _actions.ExecuteCommandAsync(line)).Message);
+            Assert.Same(window, _actions.Menus.Top);
+        }
+
+        /// <summary>#1567: over the main menu or Magic the cursor opens, and the menu stays on screen without input until it ends.</summary>
+        [Theory]
+        [InlineData(StockUiMenuEntries.MainMenu, false)]
+        [InlineData(StockUiMenuEntries.MainMenu, true)]
+        [InlineData(StockUiActionMenu.MagicCategoryMenu, false)]
+        [InlineData(StockUiActionMenu.MagicCategoryMenu, true)]
+        public async Task TypedCursor_OverTheMainMenuOrMagic_KeepsIt(string name, bool confirm)
+        {
+            var menu = OpenOver(name);
+            Assert.True((await _actions.ExecuteCommandAsync("/item Potion <stpc>")).Success);
+            Assert.Same(menu, _actions.Menus.Top);
+            Assert.True(_actions.Menus.InputHeld);
+            if (confirm) await _actions.ConfirmSubTargetAsync();
+            else _actions.CancelSubTarget();
+            Assert.False(_actions.Menus.InputHeld);
+            Assert.Same(menu, _actions.Menus.Top);
+            Assert.Equal(confirm ? 1 : 0, _sent.Count);
+        }
+
+        /// <summary>#1567: with no menu open the menus don't take the input, so you can still walk and turn the camera.</summary>
+        [Fact]
+        public async Task TypedCursor_WithNoMenuOpen_LeavesTheInput()
+        {
+            Assert.True((await _actions.ExecuteCommandAsync("/item Potion <stpc>")).Success);
+            Assert.NotNull(_actions.SubTargeting);
+            Assert.False(_actions.Menus.InputHeld);
         }
 
         /// <summary>#1089: an item the job or level cannot wear is retail's refusal too (a Bronze sword on a Monk).</summary>

@@ -277,6 +277,7 @@ namespace Gordian.Engine.Actions
                     : (flags == ActionTargetFlags.None ? AnyKind : flags);
                 // The menus it may open over (the main and command menus, Magic and Abilities: RefusesTypedCursor) stay on
                 // screen with their own help bar, and are still there after Cancel or Confirm (retail on local LSB, 2026-12-23, #1567).
+                // With none open nothing holds the input: InputHeld would stop the stick and the camera keys.
                 return StartSubTarget(label, bits, run, null, Menus.IsOpen ? SubTargetMenus.Stay : SubTargetMenus.Close, kind, id, container, slot,
                     picks: typed.Picks, placeholder: token, typed: true);
             }
@@ -654,8 +655,8 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Starts the sub-target cursor for an action of a known kind and id, with the menus closed, as a typed placeholder
-        /// does but without its checks (the area guide tests); see
+        /// Starts the sub-target cursor for an action of a known kind and id as a typed placeholder does, but closing the menus
+        /// and without its checks (the area guide tests); see
         /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, SubTargetMenus, bool, string?, Func{WorldEntity, bool}?)"/>.
         /// </summary>
         internal PlayerActionResult BeginSubTarget(ActionKind kind, ushort id, string name, ActionTargetFlags allowed) =>
