@@ -257,7 +257,7 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Runs a typed action, ranged attack or item on the entity its placeholder (brackets and all) stands for, or opens the
         /// sub-target cursor for <c>&lt;st&gt;</c> and its kin. One that stands for nobody is retail's command error, whatever
-        /// is targeted, and sends nothing: <c>&lt;t&gt;</c> with nothing targeted, <c>&lt;bt&gt;</c> out of a fight,
+        /// is targeted, and sends nothing: <c>&lt;t&gt;</c> with nothing targeted, <c>&lt;bt&gt;</c> with nothing claimed,
         /// <c>&lt;lastst&gt;</c>, <c>&lt;pet&gt;</c>, <c>&lt;p1&gt;</c>, <c>&lt;a10&gt;</c>, <c>&lt;r&gt;</c>, <c>&lt;ht&gt;</c>,
         /// <c>&lt;scan&gt;</c>, <c>&lt;ft&gt;</c>, <c>&lt;focust&gt;</c> and an unknown <c>&lt;foo&gt;</c> alike (retail on local
         /// LSB, 2026-12-22, #1548). The log keeps the reason.
@@ -420,8 +420,8 @@ namespace Gordian.Engine.Actions
                     if (self == null) problem = "Your character is not in the zone yet.";
                     return self;
                 case "bt":
-                    if (Combat is { TargetServerId: not 0 } combat && _world.TryGetByServerId(combat.TargetServerId, out var fought) && fought != null) return fought;
-                    problem = "You are not fighting anything.";
+                    if (BattleTarget() is { } claimed) return claimed;
+                    problem = "Your party has nothing claimed.";
                     return null;
                 case "lastst":
                     if (LastSubTarget == null) problem = "No sub-target has been selected yet.";
@@ -479,6 +479,27 @@ namespace Gordian.Engine.Actions
             }
             problem = $"<{token}> is not a target this client understands.";
             return null;
+        }
+
+        /// <summary>
+        /// <c>&lt;bt&gt;</c>: the living entity whose claim (S2C 0x00E) is yours or a party member's, whether or not you are
+        /// fighting it; with several, the one with the lowest target index. Retail on local LandSandBoat (#1592, 2026-12-22
+        /// and -23): an engaged monster nobody has hit is not it, and the order of the claims, whose they are, the distance
+        /// (0.7 to 46 yalms), your target and the monster you are engaged on change nothing. LandSandBoat sends a Trust's
+        /// summoner as its claim, so with no monster of a lower index claimed it is your Trust, on retail too; a pet has no
+        /// claim. PROVISIONAL: a claim of the alliance's other parties counts, as it does for the name's colour.
+        /// </summary>
+        private WorldEntity? BattleTarget()
+        {
+            WorldEntity? first = null;
+            foreach (var entity in _world.GetAllEntities())
+            {
+                // A player's field is their battle target (S2C 0x00D), not a claim.
+                if (entity.Type == EntityType.Player || entity.ClaimServerId == 0 || !entity.IsSpawned || entity.IsDeadBattleEntity) continue;
+                if (entity.ClaimServerId != _localPlayer.ServerId && !_partyModule.State.HasMember(entity.ClaimServerId)) continue;
+                if (first == null || entity.TargetIndex < first.TargetIndex) first = entity;
+            }
+            return first;
         }
 
         private WorldEntity? LocalEntity() =>
