@@ -359,6 +359,10 @@ namespace Gordian.App.Tests.ViewModels
         [Theory]
         [InlineData("/tell", new[] { ">> /tell", "...A command error occurred." })]
         [InlineData("/pcmd leader", new[] { "Spelling of name is incorrect.", ">> /pcmd leader", "...A command error occurred." })]
+        [InlineData("/pcmd looter <bt>", new[] { "Spelling of name is incorrect.", ">> /pcmd looter <bt>", "...A command error occurred." })]
+        [InlineData("/pcmd kick <bt>", new[] { "Spelling of name is incorrect.", ">> /pcmd kick <bt>", "...A command error occurred." })]
+        [InlineData("/acmd leader", new[] { "Spelling of name is incorrect.", ">> /acmd leader", "...A command error occurred." })]
+        [InlineData("/pcmd add", new string[0])] // nothing targeted (#1563)
         [InlineData("/t <tp>", new[] { ">> /t 0", "...A command error occurred." })] // the echo fills placeholders in
         [InlineData("/foo", new string[0])]
         public async Task SlashCommand_RetailCommandErrors(string line, string[] expected)
@@ -372,6 +376,35 @@ namespace Gordian.App.Tests.ViewModels
 
             Assert.Equal(expected, _vm.AllMessages.Select(m => m.Message));
             Assert.Equal(string.Empty, _vm.OutgoingMessage);
+        }
+
+        /// <summary>#1563: the panel sends the party roles as the game's own chat does, and prints nothing.</summary>
+        [Theory]
+        [InlineData("/pcmd looter Tarudrake", 4)]
+        [InlineData("/pcmd leader Tarudrake", 0)]
+        [InlineData("/acmd leader Tarudrake", 1)]
+        public async Task SlashCommand_PartyRoles_AreSent(string line, byte changeKind)
+        {
+            string? boxWhenSent = null;
+            var sentChunks = new List<byte[]>();
+            var netManager = new SessionNetworkManager("127.0.0.1", 54230)
+            {
+                OutboundChunkOverride = (data, _) =>
+                {
+                    sentChunks.Add(data.ToArray());
+                    boxWhenSent = _vm.OutgoingMessage;
+                    return Task.CompletedTask;
+                }
+            };
+            _registry.RegisterSession(new CharacterSession("Cybin", 12345, "user1", netManager));
+
+            _vm.OutgoingMessage = line;
+            await _vm.ExecuteSendMessageAsync();
+
+            byte[] sent = Assert.Single(sentChunks);
+            Assert.Equal((0x077, changeKind), (BinaryPrimitives.ReadUInt16LittleEndian(sent) & 0x1FF, sent[21]));
+            Assert.Empty(_vm.AllMessages);
+            Assert.Equal(string.Empty, boxWhenSent); // emptied before the command runs, not after
         }
 
         [Fact]

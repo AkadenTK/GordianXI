@@ -2,7 +2,7 @@
 
 > One row for every feature of the retail client a player can use: windows and menus, config settings, text commands, activities, events and the PlayOnline services. Each row has a GordianXI status and the issue behind any gap, so what is missing is found by listing retail rather than by running into it. Release rules: [release-targets.md](../release-targets.md). Packets and event opcodes have their own registries ([network/packets.md](../network/packets.md), [events/opcodes.md](../events/opcodes.md)); a row here names the ids and points at them rather than repeating them.
 
-**Status: first full pass 2026-12-13.** 307 rows: 161 done, 62 partial, 73 missing, 11 n/a (recounted 2026-12-23). Many `partial` activities run through the event VM with no doc, test or capture behind them; those say "unverified" and are listed under [Needs an in-game check](#needs-an-in-game-check).
+**Status: first full pass 2026-12-13.** 307 rows: 162 done, 61 partial, 73 missing, 11 n/a (recounted 2026-12-23). Many `partial` activities run through the event VM with no doc, test or capture behind them; those say "unverified" and are listed under [Needs an in-game check](#needs-an-in-game-check).
 
 ## Conventions
 
@@ -191,8 +191,8 @@ A verb the command router does not know prints nothing, as retail does for an un
 | `/autogroup`, `/ag` | missing | Beta | #1302 | Party menu's Autogroup exists (#1233 for its lines); no command | not in CCR |
 | `/join` | done | | | GordianXI also `/accept` | CCR:281 |
 | `/decline` | done | | | GordianXI also `/refuse` | CCR:282 |
-| `/partycmd`, `/pcmd` `add\|leave\|kick\|breakup\|leader\|looter` | partial | Beta | #1286, #1563 | `looter` (make a member quartermaster) does nothing; GordianXI also takes `/leave`, `/kick`, `/disband`; `leader` and `kick` print nothing, as retail (#1425); GordianXI also takes `invite` / `disband` for `add` / `breakup`, which retail ignores | CCR:296 `ParsePartyCmd` |
-| `/alliancecmd`, `/acmd` `add\|leave\|kick\|breakup\|leader` | done | | #1286 | every subcommand prints nothing of its own, as retail (#1425); GordianXI also takes `invite` / `disband` for `add` / `breakup`, which retail ignores | CCR:386; PAS.Macros.cs:272-295 |
+| `/partycmd`, `/pcmd` `add\|leave\|kick\|breakup\|leader\|looter` | done | | #1286, #1563 | `leader`, `looter` (make a member quartermaster) and `kick` print nothing when sent, as retail (#1425), and refuse a line that names nobody (#1563); GordianXI also takes `/leave`, `/kick`, `/disband`; GordianXI also takes `invite` / `disband` for `add` / `breakup`, which retail ignores | CCR:298 `ParsePartyCmd` |
+| `/alliancecmd`, `/acmd` `add\|leave\|kick\|breakup\|leader\|looter` | done | | #1286, #1563 | every subcommand prints nothing of its own when sent, as retail (#1425), and `leader`, `looter` and `kick` refuse a line that names nobody (#1563); GordianXI also takes `invite` / `disband` for `add` / `breakup`, which retail ignores | CCR:388; PAS.Macros.cs `AllianceCommandAsync` |
 | `/nominate`, `/propose` | done | | | | CCR:349 |
 | `/vote` | done | | | | CCR:350 |
 | `/random` | done | | #1065 (closed) | | CCR:348 |

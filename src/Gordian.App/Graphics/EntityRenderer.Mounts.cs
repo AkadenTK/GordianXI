@@ -207,6 +207,7 @@ namespace Gordian.App.Graphics
             cl.SetGraphicsResourceSet(0, mountSet);
             cl.SetGraphicsResourceSet(2, ride.Palette.Set);
             int draws = DrawSubmeshes(cl, ride.Gpu, 0, uniform);
+            if (!faded) AddDrawnBody(ride.Mount, ride.Pose, uniform.World, 0);
             // The mount's own anchor: the effects its routines start ride its joints (the chocobo's dig, #437).
             _actorAnchors[ride.Key] = new ActorAnchor(uniform.World, ride.Mount.Skeleton, ride.Pose);
             // The Fenrir mount carries an avatar's blur aura (Section 0x5E), drawn as on the avatar (#82).

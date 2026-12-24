@@ -1,4 +1,5 @@
 using System.Numerics;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Resources;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.World;
@@ -246,7 +247,7 @@ namespace Gordian.Engine.Tests.World.Collision
         /// A shaft floor at y = 2 under the lift (x -59..-53, z -15..-9) and a floor around it, with the @6l0 lift
         /// travelling 2 -> -10 and its elevator entity currently at <paramref name="height"/> on an upward leg.
         /// </summary>
-        private static (WorldState World, WorldEntity Elevator) LiftWorld(float height)
+        internal static (WorldState World, WorldEntity Elevator) LiftWorld(float height)
         {
             var mesh = new ZoneCollisionMesh(Floor(-80, -40, 0, 20, 2.0f).ToList());
             mesh.MovingPlatforms = new[] { Lift with { AuthoredHeight = -10.0f, UpperHeight = -10.0f, LowerHeight = 2.0f } };
@@ -302,6 +303,124 @@ namespace Gordian.Engine.Tests.World.Collision
                 if (tick == 240) Assert.InRange(localEnt.Position.Y, -2.7f, -2.4f); // 3 s into the climb
             }
             Assert.Equal(-10.0f, localEnt.Position.Y, 2);
+        }
+
+        /// <summary>A player standing at <paramref name="feet"/> on the lift of <see cref="LiftWorld"/>, its tick and its clock.</summary>
+        internal sealed class Rider
+        {
+            private readonly Gordian.Engine.Input.PlayerLocomotionController _controller;
+
+            public Rider(WorldState world, float feet, double clock)
+            {
+                World = world;
+                Clock = clock;
+                var player = new LocalPlayerState { ServerId = 0x1001 };
+                Entity = new PlayerEntity(player.ServerId, 1) { Position = new Vector3(-56, feet, -12), IsSpawned = true };
+                world.UpsertEntity(Entity);
+                _controller = new Gordian.Engine.Input.PlayerLocomotionController(new Gordian.Engine.Input.InputState(),
+                    Gordian.Engine.Input.InputProfile.CreateCompact(), world, player) { PlatformClock = () => Clock };
+            }
+
+            public WorldState World { get; }
+            public PlayerEntity Entity { get; }
+            public double Clock { get; set; }
+            public string Riding => _controller.RidingPlatformId;
+            public float CarHeight => MovingPlatforms.Evaluate(World.Collision, World, Clock).Single(p => !p.Platform.IsDoor).Height;
+
+            /// <summary>One tick <paramref name="seconds"/> after the last; the App hands the controller at most 100 ms of it.</summary>
+            public void Tick(double seconds = 1.0 / 60.0)
+            {
+                Clock += seconds;
+                _controller.Update(TimeSpan.FromSeconds(Math.Min(seconds, 0.1)));
+            }
+        }
+
+        /// <summary>A tick long enough for the car to move past a step keeps its rider on it, up and down (#1625).</summary>
+        [Theory]
+        [InlineData(MovingPlatforms.AnimationUp, 2.0f, -10.0f, 0.45)]
+        [InlineData(MovingPlatforms.AnimationDown, -10.0f, 2.0f, 0.45)]
+        [InlineData(MovingPlatforms.AnimationUp, 2.0f, -10.0f, 2.0)]
+        [InlineData(MovingPlatforms.AnimationDown, -10.0f, 2.0f, 2.0)]
+        [InlineData(MovingPlatforms.AnimationDown, -10.0f, 2.0f, 20.0)] // the whole leg in one tick
+        public void Locomotion_SlowFrame_KeepsTheRider(byte animation, float from, float to, double stall)
+        {
+            var (world, elevator) = LiftWorld(from);
+            world.Collision!.Doors = new[] { new DoorBlocker("_3z4", new Vector3(-56, -4.0f, -12), 0f, new Vector3(5f, 12.06f, 5f)) }; // a shaft door's top at -10.03
+            elevator.AnimationState = animation;
+            elevator.TransportStartSeconds = 1000;
+            var rider = new Rider(world, from, 999.9);
+            for (int tick = 0; tick < 60; tick++) rider.Tick();
+            Assert.Equal("@6l0", rider.Riding);
+
+            rider.Tick(stall);
+            Assert.Equal("@6l0", rider.Riding);
+            Assert.Equal(rider.CarHeight, rider.Entity.Position.Y, 3);
+
+            for (int tick = 0; tick < 600; tick++) rider.Tick();
+            Assert.Equal(to, rider.Entity.Position.Y, 2);
+        }
+
+        /// <summary>A leg that starts during the slow frame takes the rider too: it leaves from the stop the car stood at (#1625).</summary>
+        [Fact]
+        public void Locomotion_LegStartingDuringASlowFrame_KeepsTheRider()
+        {
+            var (world, elevator) = LiftWorld(2.0f);
+            elevator.AnimationState = MovingPlatforms.AnimationDown;
+            elevator.TransportStartSeconds = 1000;
+            var rider = new Rider(world, 2.0f, 1010.0);
+            rider.Tick();
+
+            elevator.AnimationState = MovingPlatforms.AnimationUp;
+            elevator.TransportStartSeconds = 1011;
+            rider.Tick(2.0);
+            Assert.InRange(rider.Entity.Position.Y, -1.0f, 1.0f);
+            Assert.Equal(rider.CarHeight, rider.Entity.Position.Y, 3);
+        }
+
+        /// <summary>A car that jumps (a leg from elsewhere, its elevator gone, a corrected clock) leaves its rider (#1625).</summary>
+        [Theory]
+        [InlineData("leg")]
+        [InlineData("elevator")]
+        [InlineData("clock")]
+        public void Locomotion_PlatformJump_DoesNotThrowTheRider(string cause)
+        {
+            var (world, elevator) = LiftWorld(2.0f);
+            elevator.TransportStartSeconds = 1000;
+            var rider = new Rider(world, 2.0f, 999.9);
+            for (int tick = 0; tick < 60; tick++) rider.Tick();
+            float feet = rider.Entity.Position.Y;
+
+            switch (cause)
+            {
+                case "leg": elevator.TransportStartSeconds = 994; break;
+                case "elevator": elevator.IsSpawned = false; break;
+                case "clock":
+                    world.Clock.SetServerClockOffset(3);
+                    rider.Clock += 3.0;
+                    break;
+            }
+            rider.Tick();
+            Assert.True(MathF.Abs(rider.CarHeight - feet) > 1.0f);
+            Assert.Equal(feet, rider.Entity.Position.Y, 3);
+            Assert.Equal(string.Empty, rider.Riding);
+        }
+
+        /// <summary>A player no longer where the car was at the last tick, or out of its footprint, isn't pulled along by a slow frame.</summary>
+        [Theory]
+        [InlineData(-56f, 1.9f)] // placed on the shaft floor below the car
+        [InlineData(-45f, -4.0f)] // beside the shaft
+        public void Locomotion_SlowFrame_LeavesAPlayerWhoLeftTheCar(float x, float y)
+        {
+            var (world, elevator) = LiftWorld(2.0f);
+            elevator.TransportStartSeconds = 1000;
+            var rider = new Rider(world, 2.0f, 999.9);
+            for (int tick = 0; tick < 240; tick++) rider.Tick();
+            Assert.Equal("@6l0", rider.Riding);
+
+            rider.Entity.Position = new Vector3(x, y, -12);
+            rider.Tick(0.45);
+            Assert.Equal(y, rider.Entity.Position.Y, 3);
+            Assert.Equal(string.Empty, rider.Riding);
         }
 
         /// <summary>
@@ -501,6 +620,41 @@ namespace Gordian.Engine.Tests.World.Collision
             var atBottom = new[] { new PlatformHeight(Lift, 1.962f) };
             Assert.False(MovingPlatforms.EntersEmptyShaft(atBottom, outside, inside, 0.5f)); // platform is here
             Assert.False(MovingPlatforms.EntersEmptyShaft(atTop, inside, inside + new Vector3(0.2f, 0, 0), 0.5f)); // already on it
+        }
+    }
+
+    /// <summary>The log's "Platform ... jumped" line is for jumps, not for a leg seen over a slow frame (#1625).</summary>
+    [Collection("ChatLogFileTests")] // they set up the process's log too
+    public sealed class MovingPlatformLogTests : IDisposable
+    {
+        private readonly string _logs = Directory.CreateTempSubdirectory("gordian_liftlog_").FullName;
+
+        public void Dispose()
+        {
+            GordianLog.Shutdown();
+            try { Directory.Delete(_logs, recursive: true); } catch (IOException) { }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void PlatformJumped_IsLoggedForAJumpOnly(bool jump)
+        {
+            GordianLog.Initialize(new LogOptions { LogsDirectory = _logs, Settings = new LoggingSettings() });
+            var (world, elevator) = MovingPlatformTests.LiftWorld(2.0f);
+            elevator.TransportStartSeconds = 1000;
+            var rider = new MovingPlatformTests.Rider(world, 2.0f, 999.9);
+            for (int tick = 0; tick < 60; tick++) rider.Tick();
+
+            if (jump) elevator.TransportStartSeconds = 994;
+            rider.Tick(jump ? 1.0 / 60.0 : 0.45);
+
+            Assert.True(GordianLog.Flush(TimeSpan.FromSeconds(5)));
+            using var stream = new FileStream(Assert.Single(Directory.GetFiles(Path.Combine(_logs, GordianLog.SystemFolder), "*.log")), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            string log = reader.ReadToEnd();
+            Assert.Contains("Riding @6l0", log);
+            Assert.Equal(jump, log.Contains("Platform @6l0 jumped"));
         }
     }
 }

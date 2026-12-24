@@ -8,6 +8,7 @@ using Gordian.Core.Resources;
 using Gordian.Core.Resources.Containers;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
+using Gordian.Tests.Shared;
 using Xunit;
 
 namespace Gordian.Engine.Tests.Resources
@@ -313,12 +314,11 @@ namespace Gordian.Engine.Tests.Resources
         }
 
         /// <summary>
-        /// #889: a generator's point list comes from its own directory first, then anywhere in its file, and only for an
-        /// action or actor effect from the shared effects DAT (Astral Flow's orbs name <c>sann</c>, which only ROM/0/0 has);
-        /// a zone's own effects get none from there.
+        /// #889: a generator's point list comes from its own directory first, then anywhere in its file, and last from
+        /// the shared effects DAT (Astral Flow's orbs name <c>sann</c>, which only ROM/0/0 has).
         /// </summary>
         [Fact]
-        public void ResolvePointList_FallsBackToTheSharedList_ForActionEffectsOnly()
+        public void ResolvePointList_FallsBackToTheSharedList()
         {
             Vector3[] own = [Vector3.UnitX], anywhere = [Vector3.UnitY], sann = [Vector3.UnitZ];
             var lists = new Dictionary<string, Vector3[]> { ["dir:effe/g006/sann"] = own, ["p0"] = anywhere };
@@ -330,6 +330,128 @@ namespace Gordian.Engine.Tests.Resources
             Assert.Same(anywhere, ZoneDataLoader.ResolvePointList("p0", "effe/g006", lists, shared));
             Assert.Same(sann, ZoneDataLoader.ResolvePointList("sann", "effe/g007", lists, shared));
             Assert.Null(ZoneDataLoader.ResolvePointList("sann", "effe/g007", lists, null));
+        }
+
+        /// <summary>The shared effects DAT with the glow <c>ei30</c> and its texture.</summary>
+        private static SharedEffectResources SharedGlow()
+        {
+            var shared = new SharedEffectResources();
+            shared.ParticleMeshes["ei30"] = ParticleMeshDecoder.Decode(
+                ParticleMeshBuilder.BuildParticleMeshPayload("eisyou3 ei30", 0x80), "ei30", zoneResource: false)!;
+            shared.Textures["eisyou3 ei30"] = new DecodedTexture("eisyou3 ei30", 1, 1, new byte[] { 255, 255, 255, 255 });
+            return shared;
+        }
+
+        /// <summary>A generator drawing the glow <c>ei30</c>; <paramref name="childId"/> is one it streams (op 0x44).</summary>
+        private static byte[] BuildGlowGenerator(bool autoRun = true, ushort lifeSpan = 30, string? childId = null, float zOffset = 0f, bool probed = false)
+        {
+            byte[] payload = BuildLinkedGeneratorPayload("ei30", -2f, lifeSpan: lifeSpan);
+            if (autoRun) payload[0x69] = 0x10;
+            BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0xA8, 4), 0x30 | (2u << 8)); // z offset
+            BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(0xAC, 4), zOffset);
+            if (childId != null)
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0xB0, 4), 0x44 | (3u << 8));
+                Encoding.ASCII.GetBytes(childId).CopyTo(payload.AsSpan(0xB8, 4));
+            }
+            if (probed)
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0x78, 4), 0xD0 + 16); // Section 3 stream
+                BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(0xD0, 4), 0x53 | (3u << 8));
+                BinaryPrimitives.WriteSingleLittleEndian(payload.AsSpan(0xD4, 4), 0.2f);
+            }
+            return payload;
+        }
+
+        private static ZoneGeometry LoadEffects(SharedEffectResources? shared, Dictionary<string, DecodedTexture>? textures, params byte[][] chunks) =>
+            ZoneDataLoader.ParseZoneContainer(
+                Concat(BuildChunk(DatSectionType.Directory, Array.Empty<byte>(), "effe"), Concat(chunks), BuildChunk(DatSectionType.End, Array.Empty<byte>(), "end")),
+                62, outTextures: textures, sharedEffects: shared);
+
+        /// <summary>#1575: Halvung's torch halos link <c>ei30</c>, which only ROM/0/0 holds.</summary>
+        [Fact]
+        public void ZonePlacedGenerator_TakesAMeshTheZoneLacksFromTheSharedEffects()
+        {
+            var shared = SharedGlow();
+            var textures = new Dictionary<string, DecodedTexture>(StringComparer.OrdinalIgnoreCase);
+
+            var layer = Assert.Single(LoadEffects(shared, textures,
+                BuildChunk(DatSectionType.ParticleGenerator, BuildGlowGenerator(), "gw06")).EffectLayers);
+
+            Assert.Equal("eisyou3 ei30", layer.MeshGroups[0].TextureName);
+            Assert.True(layer.IsParticleMesh);
+            Assert.Same(shared.Textures["eisyou3 ei30"], textures["eisyou3 ei30"]);
+            Assert.Empty(LoadEffects(new SharedEffectResources(), null,
+                BuildChunk(DatSectionType.ParticleGenerator, BuildGlowGenerator(), "gw06")).EffectLayers);
+        }
+
+        [Theory]
+        [InlineData(DatSectionType.ParticleMesh)]
+        [InlineData(DatSectionType.ZoneMesh)]
+        public void TheZonesOwnMesh_WinsOverTheSharedOne(DatSectionType type)
+        {
+            byte[] mesh = type == DatSectionType.ParticleMesh
+                ? ParticleMeshBuilder.BuildParticleMeshPayload("own     own1", 0x80)
+                : BuildSyntheticZoneMeshPayload("own", "own     own1");
+
+            var layer = Assert.Single(LoadEffects(SharedGlow(), null, BuildChunk(type, mesh, "ei30"),
+                BuildChunk(DatSectionType.ParticleGenerator, BuildGlowGenerator(), "gw06")).EffectLayers);
+
+            Assert.Equal("own     own1", layer.MeshGroups[0].TextureName.PadRight(12));
+            Assert.Equal(type == DatSectionType.ParticleMesh, layer.IsParticleMesh);
+        }
+
+        [Fact]
+        public void AChildOfAZonePlacedGenerator_TakesTheSharedMeshToo()
+        {
+            var zone = LoadEffects(SharedGlow(), null,
+                BuildChunk(DatSectionType.ParticleGenerator, BuildGlowGenerator(childId: "fir1"), "fir0"),
+                BuildChunk(DatSectionType.ParticleGenerator, BuildGlowGenerator(autoRun: false), "fir1"));
+
+            Assert.Equal(2, zone.EffectLayers.Count);
+            Assert.True(zone.EffectLayers[0].Emitter!.Children.ContainsKey("fir1"));
+        }
+
+        /// <summary>
+        /// #1575: retail shows Mount Zhayolm's warp rune without the shared-mesh halo <c>g004</c>, which never expires, does not
+        /// run by itself and which no routine or parent starts.
+        /// </summary>
+        [Theory]
+        [InlineData(true, 1)]
+        [InlineData(false, 0)]
+        public void ANeverExpiringSharedMesh_DrawsOnlyWhenItRunsByItself(bool autoRun, int expected) =>
+            Assert.Equal(expected, LoadEffects(SharedGlow(), null,
+                BuildChunk(DatSectionType.ParticleGenerator, BuildGlowGenerator(autoRun, lifeSpan: 0), "g004")).EffectLayers.Count);
+
+        /// <summary>#1575: updater 0x53 marks a light's glow with its source's size, and its z offset reaches the layer for the depth test.</summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void OcclusionUpdater_MarksTheLayer(bool probed)
+        {
+            var layer = Assert.Single(LoadEffects(SharedGlow(), null,
+                BuildChunk(DatSectionType.ParticleGenerator, BuildGlowGenerator(zOffset: -2f, probed: probed), "gw06")).EffectLayers);
+
+            Assert.Equal(probed ? 0.2f : null, layer.GlowSourceSize);
+            Assert.Equal(-2f, layer.DepthOffset);
+        }
+
+        /// <summary>
+        /// #1575: a glow that never expires but faces the camera runs as an emitter, which turns it; Western Adoulin's street
+        /// lamps showed theirs edge-on from the side as a static layer.
+        /// </summary>
+        [Theory]
+        [InlineData(true, true, true)]
+        [InlineData(true, false, false)]
+        [InlineData(false, true, false)]
+        public void ANeverExpiringGlowThatFacesTheCamera_RunsAsAnEmitter(bool billboard, bool probed, bool emitter)
+        {
+            byte[] payload = BuildGlowGenerator(lifeSpan: 0, probed: probed);
+            if (billboard) payload[0x84] |= 0x01;
+
+            var layer = Assert.Single(LoadEffects(SharedGlow(), null, BuildChunk(DatSectionType.ParticleGenerator, payload, "gl1u")).EffectLayers);
+
+            Assert.Equal(emitter, layer.Emitter != null);
         }
 
         [Fact]

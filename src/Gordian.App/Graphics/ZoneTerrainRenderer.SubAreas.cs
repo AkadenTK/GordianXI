@@ -50,6 +50,9 @@ namespace Gordian.App.Graphics
             public List<(WeatherSkyLayer Layer, ZoneParticleEmitter Emitter)> Lights { get; } = new();
             public int SlotOffset { get; init; }
 
+            /// <summary>The interior's meshes, whose positions are kept for the glows' rays (#1575).</summary>
+            public required IReadOnlyList<MeshGroup> RayGroups { get; init; }
+
             /// <summary>
             /// The interior's other generators (#428: the Meadhouse's lamp halos <c>ltcu</c>, one at each lamp) and their
             /// running emitters, drawn like the zone's own effects.
@@ -166,7 +169,7 @@ namespace Gordian.App.Graphics
                 var own = result.Textures ?? new Dictionary<string, DecodedTexture>(StringComparer.OrdinalIgnoreCase);
                 // One copy per device, uploaded without light slots: each window moves them past its zone's lights below.
                 var model = models.Acquire(result.Key, LoadedZone?.ZoneId ?? 0, geometry.MeshGroups, own, ownLightSlots: false,
-                    releaseCpu: () => geometry.ReleaseRenderData(own, keepRayMesh: false));
+                    releaseCpu: () => geometry.ReleaseRenderData(own));
                 // Released by another window meanwhile and gone from the GPU since: read again next frame.
                 if (model == null) return null;
 
@@ -185,7 +188,7 @@ namespace Gordian.App.Graphics
                 var effectLayers = geometry.EffectLayers.FindAll(layer => layer.PointLightSlot < 0 && layer.Emitter != null);
                 interior = new SubAreaInterior
                 {
-                    Model = model, Textures = textures, Environment = geometry.EnvironmentData, Scenes = CreateSubEnvironmentScenes(geometry), SlotOffset = offset,
+                    Model = model, Textures = textures, Environment = geometry.EnvironmentData, Scenes = CreateSubEnvironmentScenes(geometry), SlotOffset = offset, RayGroups = geometry.MeshGroups,
                     Effects = effectLayers.Count > 0 ? new ActorEffectSet(effectLayers, Array.Empty<WeatherRoutineVariant>(), textures) : null
                 };
                 lock (_shared.GpuLock)

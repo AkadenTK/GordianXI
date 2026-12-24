@@ -318,6 +318,14 @@ namespace Gordian.App.Graphics
         internal const float MaxPullDepth = 1.0f;
 
         /// <summary>
+        /// True when <paramref name="layer"/> is depth-tested its negative z offset nearer the eye: an action effect's
+        /// particle up to <see cref="MaxPullDepth"/>, and a light's glow (<see cref="WeatherSkyLayer.GlowSourceSize"/>,
+        /// #1575) at any offset (up to 12 yalms in the zones, but one).
+        /// </summary>
+        internal static bool PullsDepth(WeatherSkyLayer layer, bool pullDepth) =>
+            layer.DepthOffset < 0 && (layer.GlowSourceSize != null || (pullDepth && layer.DepthOffset >= -MaxPullDepth));
+
+        /// <summary>
         /// The client's opaque snap: an alpha-blended particle mesh at half alpha or more draws fully opaque (xi-model-viewer,
         /// https://github.com/vekien/xi-model-viewer, ui/js/particle/runtime.js, after xim on Bibiki Bay's sea), except a
         /// spell's or ability's, which keeps its alpha (xi-model-viewer's Utsusemi shell, keyframed to half alpha, turned
@@ -1284,6 +1292,7 @@ namespace Gordian.App.Graphics
 
             _entityRenderer?.ResetEnvironmentProbes();
             _lightSourceVisibility.Clear();
+            ClearGlowVisibility();
             _actorEffects.Clear();
             _appearances.Clear();
             ClearWeaponEffects();
@@ -2403,6 +2412,10 @@ namespace Gordian.App.Graphics
                 visible += _entityRenderer.VisibleEntities;
                 culled += _entityRenderer.CulledEntities;
             }
+            else
+            {
+                _entityRenderer?.ForgetDrawnBodies();
+            }
             UpdateActorEffects(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateWeaponEffects(camera, environment, entities, resourceManager, deltaSeconds);
             UpdateIndiAuras(camera, environment, entities, resourceManager, deltaSeconds);
@@ -2529,6 +2542,7 @@ namespace Gordian.App.Graphics
                 _effectDrawList.Sort(EffectDrawOrder);
 
 
+                UpdateGlowVisibility(camera);
                 Pipeline? currentEffectPipeline = null;
                 foreach (var (effectMesh, _, emitter, anchor, onModel, _, action, spanLength, sizeScale, _) in _effectDrawList)
                 {
@@ -3106,6 +3120,11 @@ namespace Gordian.App.Graphics
                 {
                     textureFactor.W = 1.0f;
                 }
+                if (textureFactor.W > 0.001f && layer.GlowSourceSize is { } sourceSize)
+                {
+                    bool withScenery = !skyMesh.FollowCamera && !layer.OnVessel;
+                    textureFactor.W *= _glowSights.Share(layer, new(layer, 0), withScenery ? Vector3.Transform(center, _sceneryTransform) : center, sourceSize);
+                }
                 if (textureFactor.W <= 0.001f) return false;
             }
 
@@ -3171,7 +3190,7 @@ namespace Gordian.App.Graphics
             float frameSize = anchor is { } sized && !worldFacing ? AnchorScale(sized) : 1f;
             foreach (var particle in emitter.Particles)
             {
-                if (particle.IsExpired || particle.IsOcclusionProbe) continue;
+                if (particle.IsExpired) continue;
                 if (skyMesh.CardIndex >= 0 && skyMesh.CardIndex != particle.SpriteIndex) continue;
                 Vector4 textureFactor = Vector4.Clamp(particle.TextureFactor, Vector4.Zero, Vector4.One);
                 if (SnapsOpaque(layer, textureFactor.W, action)) textureFactor.W = 1.0f;
@@ -3219,6 +3238,7 @@ namespace Gordian.App.Graphics
                     blended = _uploads.PushGeometry<MeshVertex>(morphVertices);
                 }
                 Vector3 position = ToDisplay(spanned);
+                float opacity = textureFactor.W;
                 var subOffsets = particle.SubOffsets;
                 int drawCount = subOffsets?.Length ?? 1;
                 for (int i = 0; i < drawCount; i++)
@@ -3232,6 +3252,12 @@ namespace Gordian.App.Graphics
                         world = worldFacing ? oriented * Matrix4x4.CreateTranslation(center) : world * actorFrame;
                     }
                     if (!frustum.IntersectsSphere(center, radius)) continue;
+                    if (layer.GlowSourceSize is { } sourceSize)
+                    {
+                        float seen = _glowSights.Share(emitter, new(particle, i), center, sourceSize);
+                        if (seen <= 0.0f) continue;
+                        textureFactor.W = opacity * seen;
+                    }
                     if (SubmitGeneratorDraw(skyMesh, world, particle.TexCoordTranslate, 3.0f, textureFactor, sceneUniform, ref currentPipeline, pushDepth: onModel, pullDepth: action, vertices: blended))
                     {
                         drawn++;
@@ -3322,7 +3348,7 @@ namespace Gordian.App.Graphics
                 layer.IsWorldEffect && layer.LightingEnabled ? 1.0f : 0.0f,
                 PushesDepth(layer, pushDepth)
                     ? 2.0f + layer.DepthOffset
-                    : pullDepth && layer.DepthOffset < 0 && layer.DepthOffset >= -MaxPullDepth
+                    : PullsDepth(layer, pullDepth)
                         ? -1.0f + layer.DepthOffset
                         : StaticOverlayPull(layer, staticSurface) is < 0.0f and var overlayPull
                             ? -1.0f + overlayPull
@@ -4337,6 +4363,17 @@ namespace Gordian.App.Graphics
             }
         }
 
+        /// <summary>How far a moving platform's parts are drawn from where they are authored, at its live height.</summary>
+        private Vector3 PlatformShift(string platformId)
+        {
+            foreach (var platform in _platformHeights)
+            {
+                // Internal +Y is down; display space is (-X, -Y, Z).
+                if (platform.Platform.Id == platformId) return new Vector3(0.0f, -platform.Offset, 0.0f);
+            }
+            return Vector3.Zero;
+        }
+
         /// <summary>
         /// Draws the moving platforms' parts offset by each platform's live height (a per-draw world translation in the
         /// scene uniform of the part's environment, restored afterwards).
@@ -4346,14 +4383,7 @@ namespace Gordian.App.Graphics
             if (_platformSubmeshes.Count == 0) return;
             foreach (var submesh in _platformSubmeshes)
             {
-                float offset = 0.0f;
-                foreach (var platform in _platformHeights)
-                {
-                    if (platform.Platform.Id == submesh.PlatformId) { offset = platform.Offset; break; }
-                }
-
-                // Internal +Y is down; display space is (-X, -Y, Z).
-                var shift = new Vector3(0.0f, -offset, 0.0f);
+                var shift = PlatformShift(submesh.PlatformId);
                 if (!PassesZoneVisibility(submesh)) continue;
                 if (!frustum.IntersectsBox(submesh.MinBounds + shift, submesh.MaxBounds + shift))
                 {
@@ -4376,6 +4406,16 @@ namespace Gordian.App.Graphics
             }
         }
 
+        /// <summary>A door leaf's transform at its door's live pose, in display space.</summary>
+        private Matrix4x4 DoorLeafWorld(string doorId, int part, in ZonePlacement placement, double now)
+        {
+            var pose = _doorAnimator?.GetPose(doorId, part, now) ?? DoorLeafPose.Shut;
+            // The leaf moves in internal space; its vertices are in display space (-X, -Y, Z), a flip that is its own inverse.
+            return pose == DoorLeafPose.Shut
+                ? Matrix4x4.Identity
+                : DisplayFlip * DoorAnimator.LeafTransform(placement, pose) * DisplayFlip;
+        }
+
         /// <summary>
         /// Draws the door leaves at their door's live pose (<see cref="DoorAnimator"/>, driven by the door entities'
         /// status): a per-draw world transform in the scene uniform of the leaf's environment, restored afterwards.
@@ -4388,11 +4428,7 @@ namespace Gordian.App.Graphics
 
             foreach (var submesh in _doorSubmeshes)
             {
-                var pose = _doorAnimator?.GetPose(submesh.DoorId, submesh.DoorPart, now) ?? DoorLeafPose.Shut;
-                // The leaf moves in internal space; its vertices are in display space (-X, -Y, Z), a flip that is its own inverse.
-                var world = pose == DoorLeafPose.Shut
-                    ? Matrix4x4.Identity
-                    : DisplayFlip * DoorAnimator.LeafTransform(submesh.DoorPlacement, pose) * DisplayFlip;
+                var world = DoorLeafWorld(submesh.DoorId, submesh.DoorPart, submesh.DoorPlacement, now);
                 // A vessel's doors stay in the passengers' frame (#403 round 2); the scenery's move with it.
                 bool vesselDoor = LoadedZone?.Vessel?.DoorLeaves.ContainsKey(submesh.DoorId) == true;
                 if (!PassesZoneVisibility(submesh, sceneryFrame: !vesselDoor)) continue;
