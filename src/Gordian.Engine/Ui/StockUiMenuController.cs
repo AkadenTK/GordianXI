@@ -1116,10 +1116,11 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Refuses a shop, guild shop or Auction House the server opens over a window that makes retail refuse <c>/check</c>
+        /// Refuses a shop, guild shop, Auction House or delivery box the server opens over a window that makes retail refuse <c>/check</c>
         /// (<see cref="HasWindowOpen"/>): the same line, and that window stays, a trade included. Over the main or command menu they
         /// open (retail on local LSB, 2026-12-23, #1581: a shop and the Auction House over a trade, the Auction House over Items and
-        /// the main menu, a shop over the command menu). PROVISIONAL: the guild shop, not checked.
+        /// the main menu, a shop over the command menu; #1567: the delivery box over a trade, Items and the main menu).
+        /// PROVISIONAL: the guild shop, not checked.
         /// </summary>
         private bool RefuseServerWindow(string what)
         {

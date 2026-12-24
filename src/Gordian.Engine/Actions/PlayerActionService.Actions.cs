@@ -275,7 +275,9 @@ namespace Gordian.Engine.Actions
                 var bits = typed.Bits is { } narrowed
                     ? ((flags & narrowed) == ActionTargetFlags.None ? narrowed : ActionTargetFlags.Self | (flags & (narrowed | ActionTargetFlags.NoTrust)))
                     : (flags == ActionTargetFlags.None ? AnyKind : flags);
-                return StartSubTarget(label, bits, run, null, SubTargetMenus.Close, kind, id, container, slot,
+                // The menus it may open over (the main and command menus, Magic and Abilities: RefusesTypedCursor) stay on
+                // screen with their own help bar, and are still there after Cancel or Confirm (retail on local LSB, 2026-12-23, #1567).
+                return StartSubTarget(label, bits, run, null, Menus.IsOpen ? SubTargetMenus.Stay : SubTargetMenus.Close, kind, id, container, slot,
                     picks: typed.Picks, placeholder: token, typed: true);
             }
             if (ResolveTargetToken(token, out string? problem) is { } entity) return await run(entity).ConfigureAwait(false);

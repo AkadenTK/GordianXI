@@ -520,11 +520,12 @@ namespace Gordian.App.Graphics
         {
             if (_font is not { } font) return;
             var actions = session.ActionService;
-            if (actions.SubTargeting is { } picking)
+            // A cursor over menus left on screen (Switch Target, #770; a typed command's over Magic, #1567) keeps the menu's own
+            // help bar (retail on local LSB, 2026-12-03 and 2026-12-23).
+            if (actions.SubTargeting is { } picking && picking.Menus != Gordian.Engine.Actions.SubTargetMenus.Stay)
             {
-                // A cursor over menus left on screen (Switch Target, #770) keeps the menu's own help bar (retail, 2026-12-03).
                 // One a typed command opened has none (retail on local LSB, 2026-12-22, #1589).
-                if (picking.Menus == Gordian.Engine.Actions.SubTargetMenus.Stay || picking.IsTyped) return;
+                if (picking.IsTyped) return;
                 // All three lines confirmed as retail's (the maintainer's round 2 check, 2026-10-12); Trade brings its own
                 // "Select target to trade with." (retail on local LSB, 2026-12-03, #756), and an item from the Items windows
                 // "Items" / "Select target to use item on." (#1090).

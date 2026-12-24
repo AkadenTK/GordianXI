@@ -945,6 +945,7 @@ namespace Gordian.Engine.Tests.Ui
         [InlineData("shop")]
         [InlineData("guild")]
         [InlineData("auction")]
+        [InlineData("moogle")]
         public void AShopOpenedByTheServerOverATrade_IsRefused_AndTheTradeStays(string kind)
         {
             // Retail on local LSB, 2026-12-23 (#1581): the line, and the trade goes on.
@@ -957,10 +958,12 @@ namespace Gordian.Engine.Tests.Ui
             h.Sent.Clear();
             if (kind == "shop") h.Inventory.OpenShop(1);
             else if (kind == "guild") h.Menus.OnGuildStatus(ShopOpenStatus.Open);
+            else if (kind == "moogle") Assert.False(h.Menus.OpenMoogleMenu());
             else h.Inventory.AuctionHouse.Apply(new AuctionResponse(AuctionCommand.Open, -1, 1, 0, 0, 0, 0, 0, 0, string.Empty));
             Assert.Same(trade, h.Menus.Top);
             Assert.Empty(h.Sent);
-            Assert.Equal(PlayerActionService.CloseWindowFirstMessage, Assert.Single(h.Errors));
+            if (kind == "moogle") Assert.Empty(h.Errors); // retail ignores it without a line (#1567)
+            else Assert.Equal(PlayerActionService.CloseWindowFirstMessage, Assert.Single(h.Errors));
             Assert.False(h.Inventory.IsShopOpen);
             Assert.False(h.Menus.IsGuildShopOpen);
             Assert.False(h.Inventory.AuctionHouse.IsOpen);

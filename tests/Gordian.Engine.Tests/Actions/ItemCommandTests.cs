@@ -253,6 +253,55 @@ namespace Gordian.Engine.Tests.Actions
             Assert.NotEqual(PlayerActionService.CloseWindowFirstMessage, (await _actions.ExecuteCommandAsync("/check")).Message);
         }
 
+        /// <summary>
+        /// #1567: with a window open, retail refuses every typed action whose placeholder would open the sub-target cursor, ahead
+        /// of its other checks, and the window stays; over the main menu the cursor opens and the menu stays on screen.
+        /// </summary>
+        [Fact]
+        public async Task TypedCursor_WithAWindowOpen_IsRefused_AndOverTheMainMenuKeepsIt()
+        {
+            const string StatusList = "statcom2";
+            var menus = _actions.Menus;
+            menus.Library = UiResourceLibrary.FromDefinitions(new[] { Menu(StockUiMenuEntries.MainMenu), Menu(StatusList) });
+            Assert.True(menus.OpenMainMenu());
+            Assert.True(menus.Open(StatusList));
+            var window = menus.Top;
+            foreach (string line in new[]
+            {
+                "/ma \"Cure\" <stpc>", "/ma Cure <st>", "/ma <stpc>", "/ma \"Foo\" <STPT>", "/song \"Foo\" <stal>", "/ja \"Divine Seal\" <stpc>",
+                "/ws \"Hexa Strike\" <stnpc>", "/ra <stnpc>", "/item Potion <stpc>", "/item \"Fooxyz\" <stpc>", "/item <stpc>",
+            })
+            {
+                var refused = await _actions.ExecuteCommandAsync(line);
+                Assert.Equal((line, PlayerActionResultKind.Warning, PlayerActionService.CloseWindowFirstMessage), (line, refused.Kind, refused.Message));
+                Assert.Null(_actions.SubTargeting);
+                Assert.Same(window, menus.Top);
+            }
+            foreach (string line in new[] { "/ma \"Foo\" <foo>", "/ma \"Foo\" <lastst>", "/echo <stpc>" })
+            {
+                Assert.NotEqual(PlayerActionService.CloseWindowFirstMessage, (await _actions.ExecuteCommandAsync(line)).Message);
+            }
+            Assert.Empty(_sent);
+            Assert.True((await _actions.ExecuteCommandAsync("/item Potion <me>")).Success);
+            SentPacket(0x037);
+            Assert.Same(window, menus.Top);
+
+            menus.CloseMenu(window!); // the main menu alone
+            var main = menus.Top;
+            foreach (bool confirm in new[] { false, true })
+            {
+                _sent.Clear();
+                Assert.True((await _actions.ExecuteCommandAsync("/item Potion <stpc>")).Success);
+                Assert.Same(main, menus.Top);
+                Assert.True(menus.InputHeld);
+                if (confirm) Assert.True((await _actions.ConfirmSubTargetAsync()).Success);
+                else _actions.CancelSubTarget();
+                Assert.False(menus.InputHeld);
+                Assert.Same(main, menus.Top);
+                Assert.Equal(confirm ? 1 : 0, _sent.Count);
+            }
+        }
+
         /// <summary>#1089: an item the job or level cannot wear is retail's refusal too (a Bronze sword on a Monk).</summary>
         [Fact]
         public async Task Equip_AnItemTheJobCannotWear_IsRefused()
