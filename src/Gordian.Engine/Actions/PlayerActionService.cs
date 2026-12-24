@@ -1461,12 +1461,21 @@ namespace Gordian.Engine.Actions
             }
         }
 
+        /// <summary>
+        /// Asks for the target of the one given, else of the current target (<c>/assist</c>, C2S 0x01A Assist; the server answers
+        /// with S2C 0x058). Prints nothing (#1063). While engaged retail sends nothing (local LSB with a packet log, 2026-12-24, #1648).
+        /// </summary>
         public async Task<PlayerActionResult> AssistAsync(uint targetId = 0, ushort targetIndex = 0)
         {
             var (resolvedId, resolvedIdx, _) = ResolveTarget(targetId, targetIndex, string.Empty);
             if (resolvedId == 0)
             {
                 return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.CombatAssist); // retail prints nothing (#1063)
+            }
+            if (Combat is { IsEngaged: true })
+            {
+                GordianLog.Info(LogCategories.Action, $"Not sending Assist on 0x{resolvedId:X8} while engaged (as retail).");
+                return PlayerActionResult.Warn(string.Empty, ChatCommandResultKind.CombatAssist);
             }
 
             try

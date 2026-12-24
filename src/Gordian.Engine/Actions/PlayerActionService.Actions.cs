@@ -288,9 +288,9 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// Runs <c>/attack</c>, <c>/assist</c> or <c>/check</c> on whom its placeholder stands for, or opens the sub-target
         /// cursor for <c>&lt;st&gt;</c> and its kin. Unlike a typed action (<see cref="RunOnPlaceholderAsync"/>), one that stands
-        /// for nobody (<c>&lt;p2&gt;</c>, <c>&lt;bt&gt;</c> with nothing claimed, an unknown <c>&lt;foo&gt;</c>) takes the current
-        /// target. Retail on local LSB with a packet log: <c>/check</c> 2026-12-13 (#1177), the other two and the cursor
-        /// 2026-12-24 (#1648).
+        /// for nobody here (<c>&lt;p2&gt;</c>, a <c>&lt;p1&gt;</c> in another zone, <c>&lt;bt&gt;</c> with nothing claimed, an unknown
+        /// <c>&lt;foo&gt;</c>) takes the current target. Retail on local LSB with a packet log: <c>/check</c>
+        /// 2026-12-13 (#1177), the other two and the cursor 2026-12-24 (#1648).
         /// </summary>
         private async Task<PlayerActionResult> RunOnPlaceholderOrTargetAsync(ChatCommandResult cmd, string label, ActionKind cursorKind,
             Func<uint, ushort, Task<PlayerActionResult>> run)

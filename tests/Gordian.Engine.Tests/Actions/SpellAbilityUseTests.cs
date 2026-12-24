@@ -277,6 +277,20 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal((id, index, action, 0u), LastAction());
         }
 
+        /// <summary>#1648: while engaged <c>/assist</c> sends and prints nothing (retail on local LSB with a packet log, 2026-12-24).</summary>
+        [Theory]
+        [InlineData("/assist <me>")]
+        [InlineData("/assist <t>")]
+        [InlineData("/assist Tarudrake")]
+        public async Task Assist_WhileEngaged_SendsNothing(string command)
+        {
+            _service.SetTargetByName("Forest_Hare");
+            _combat.Engage(HareId, HareIndex);
+            int before = SentCount;
+            Assert.Equal(string.Empty, (await _service.ExecuteCommandAsync(command)).Message);
+            Assert.Equal(before, SentCount);
+        }
+
         /// <summary>#1648: <c>/attack &lt;me&gt;</c> with a monster targeted is refused as an attack on yourself, and sends nothing.</summary>
         [Fact]
         public async Task AttackPlaceholder_ForSomeoneYouCannotAttack_IsRefused()
