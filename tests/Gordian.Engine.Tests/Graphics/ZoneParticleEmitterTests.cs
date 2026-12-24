@@ -44,6 +44,29 @@ namespace Gordian.Engine.Tests.Graphics
             return new ZoneEmitterTemplate(def, new Dictionary<ushort, KeyFrameCurve> { [2] = fade }, schedule, loop);
         }
 
+        /// <summary>
+        /// #1575: op 0x59 rolls a sprite with its distance to the camera, counted from where its z offset draws it, and not
+        /// with the angle off the view axis: retail's ferry lamp stars (0.17 a yalm, offset -0.5).
+        /// </summary>
+        [Theory]
+        [InlineData(1f, 0f)]
+        [InlineData(0f, 1f)]
+        public void CameraRoll_FollowsTheDistanceOnly(float forwardX, float forwardY)
+        {
+            var def = Surf();
+            def.ProjectionBias = -0.5f;
+            def.Updaters.Clear();
+            def.Initializers.RemoveAll(op => op.OpCode is 0x0F or 0x02);
+            def.Updaters.Add(new ParticleOpcode(0x59, 0, new[] { BitConverter.SingleToUInt32Bits(0.17f), BitConverter.SingleToUInt32Bits(0.1f), 0u }));
+            var emitter = new ZoneParticleEmitter(Template(def));
+
+            emitter.Update(1f, Frame);
+            var at = emitter.Particles[0].WorldPosition;
+            emitter.Update(1f, Frame with { CameraRawPosition = at - new Vector3(3f, 0f, 0f), CameraRawForward = new Vector3(forwardX, forwardY, 0f) });
+
+            Assert.Equal(0.1f + 0.17f * 2.5f, emitter.Particles[0].Rotation.Z, 3);
+        }
+
         [Fact]
         public void AutoRunGenerator_EmitsAtItsCadenceAndExpiresParticles()
         {

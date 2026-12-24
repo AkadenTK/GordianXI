@@ -12,7 +12,7 @@ namespace Gordian.Engine.Graphics
     /// <param name="CameraRawPosition">Camera position in raw DAT space.</param>
     /// <param name="DayFraction">Vana'diel time of day in [0, 1).</param>
     /// <param name="DaylightColor">The strongest of the model sun and moon light colors (daylight-based color).</param>
-    /// <param name="CameraRawForward">Camera view direction in raw DAT space (angular-distance rotation).</param>
+    /// <param name="CameraRawForward">Camera view direction in raw DAT space (axis billboards).</param>
     /// <param name="DayOfWeek">Vana'diel weekday index (0-7) for day-of-week tints.</param>
     /// <param name="MoonPhase">Moon phase index (0-11) for moon-phase tints.</param>
     /// <param name="ViewerInSubEnvironment">True while the floor under the camera links a sub-environment (a cave or
@@ -114,11 +114,6 @@ namespace Gordian.Engine.Graphics
         /// True when the particle's Y rotation is negated in its orientation (incremental rotation, opcode 0x3B).
         /// </summary>
         public bool NegateRotationY { get; internal set; }
-
-        /// <summary>
-        /// True for occlusion-probe particles (opcode 0x53): they feed a visibility query and are never drawn.
-        /// </summary>
-        public bool IsOcclusionProbe { get; internal set; }
 
         /// <summary>
         /// Particle color, half-range (0.5 = 0x80 neutral).
@@ -236,7 +231,7 @@ namespace Gordian.Engine.Graphics
     /// spherical spawn scatter, rotation/scale velocity and variance, incremental rotation, oscillation, dampening,
     /// velocity rotation, progress and clock curves for position/rotation/scale/color/UV/velocity, color transforms,
     /// constant and integrated UV scroll, single/double-range distance fades, birth and per-frame daylight tints, day-of-week and moon-phase tints,
-    /// occlusion probes, the repeat expiration handler and child generators). Weather generators follow or anchor to the
+    /// the repeat expiration handler and child generators). Weather generators follow or anchor to the
     /// camera, scatter camera-oriented spawn shells, and batch their particles as sub-particle offsets drawn with one
     /// particle's state. Specular opcodes are ignored.
     /// Generator semantics referenced from xi-model-viewer (https://github.com/vekien/xi-model-viewer,
@@ -1323,8 +1318,7 @@ namespace Gordian.Engine.Graphics
                     p.MoonPhaseTint = TintAt(op, 12, frame.MoonPhase);
                     break;
 
-                case 0x53: // OcclusionUpdater: occlusion probe only
-                    p.IsOcclusionProbe = true;
+                case 0x53: // OcclusionUpdater: the renderer's (WeatherSkyLayer.GlowSourceSize)
                     break;
 
                 case 0x54: if (Progress(p, slot, null, out v)) p.TexCoordTranslate += new Vector2(v * frames, 0f); break;
@@ -1333,17 +1327,13 @@ namespace Gordian.Engine.Graphics
                 case 0x57: if (Progress(p, slot, null, out v)) p.Rotation += new Vector3(0f, v * frames * MathF.PI, 0f); break;
                 case 0x58: if (Progress(p, slot, null, out v)) p.Rotation += new Vector3(0f, 0f, v * frames * MathF.PI); break;
 
-                case 0x59: // AngularDistanceRotationUpdater: spin relative to the camera
+                case 0x59: // The sprite rolls with its distance to the camera
                 {
-                    var particlePos = p.WorldPosition;
-                    var toParticle = particlePos - frame.CameraRawPosition;
-                    float distance = toParticle.Length();
-                    if (distance > 1e-5f && frame.CameraRawForward.LengthSquared() > 0f)
-                    {
-                        float cos = Math.Clamp(Vector3.Dot(Vector3.Normalize(frame.CameraRawForward), toParticle / distance), -1f, 1f);
-                        float angle = 16f * MathF.Acos(cos);
-                        p.Rotation = p.Rotation with { Z = -(op.Float(1) + op.Float(0) * (angle + distance)) };
-                    }
+                    // Retail's ferry lamps at 1.5 to 3 yalms roll 0.17 a yalm, measured from the depth-shifted sprite, and
+                    // not with the angle off the view axis (#1575; differs from xi-model-viewer's 0x59, which turns them
+                    // the other way and adds 16 times that angle).
+                    float distance = Vector3.Distance(frame.CameraRawPosition, p.WorldPosition) + Template.Definition.ProjectionBias;
+                    p.Rotation = p.Rotation with { Z = op.Float(1) + op.Float(0) * distance };
                     break;
                 }
 

@@ -17,17 +17,48 @@ namespace Gordian.App.Tests.Graphics
     public class StockUiTreasureWindowTests
     {
         [Fact]
-        public void ListAndCastLotAreSeeThrough_SpoilsOptionsStaysOpaque()
+        public void TreasureWindowsKeepTheirOwnGradient_OthersStayOpaque()
         {
-            // Retail on local LSB (2026-12-11, #1080): the scenery shows through the list and Cast Lot / Pass.
             var definition = new UiMenuDefinition { Name = StockUiTreasurePool.ListMenu, Frame = new UiMenuFrame { Width = 182, Height = 190 } };
             var list = new StockUiOpenMenu(definition, null, Array.Empty<string>(), null) { IsTreasureList = true };
             var action = new StockUiOpenMenu(definition, list, Array.Empty<string>(), null) { TreasureActionSlot = 0 };
             var done = new StockUiOpenMenu(definition, list, Array.Empty<string>(), null) { IsTreasureDone = true };
             Assert.False(StockUiMenuWindow.HasOpaqueBody(list));
             Assert.False(StockUiMenuWindow.HasOpaqueBody(action));
-            Assert.True(StockUiMenuWindow.HasOpaqueBody(done));
-            Assert.True(StockUiMenuWindow.HasOpaqueBody(new StockUiOpenMenu(definition, null, Array.Empty<string>(), null)));
+            Assert.False(StockUiMenuWindow.HasOpaqueBody(done));
+            var other = new StockUiOpenMenu(definition, null, Array.Empty<string>(), null);
+            Assert.True(StockUiMenuWindow.HasOpaqueBody(other));
+            Assert.Null(StockUiMenuWindow.BodyAlpha(other, hideCursor: false));
+            foreach (var menu in new[] { list, action, done })
+            {
+                Assert.Equal(StockUiBodyAlpha.Active, StockUiMenuWindow.BodyAlpha(menu, hideCursor: false));
+                Assert.Equal(StockUiBodyAlpha.Inactive, StockUiMenuWindow.BodyAlpha(menu, hideCursor: true));
+            }
+            // Under Cast Lot / Pass or Done the list shows no pointer and draws fainter (#1542).
+            Assert.True(list.HidesPointerUnderChild);
+        }
+
+        /// <summary>
+        /// The share of the scene behind each row of the list, as read from retail (local LSB, 2026-12-22, #1542): the DAT's
+        /// 0x40 -> 0x7F gradient over the frame's 190 px, changed by <see cref="StockUiBodyAlpha"/> and capped at solid.
+        /// </summary>
+        [Theory]
+        [InlineData(true, 7, 0.21)]
+        [InlineData(true, 31, 0.13)]
+        [InlineData(true, 55, 0.03)]
+        [InlineData(true, 67, 0)]
+        [InlineData(true, 181, 0)]
+        [InlineData(false, 7, 0.58)]
+        [InlineData(false, 31, 0.50)]
+        [InlineData(false, 55, 0.40)]
+        [InlineData(false, 103, 0.20)]
+        [InlineData(false, 163, 0)]
+        public void ListLetsTheSceneThroughAsRetail(bool active, int y, double share)
+        {
+            var alpha = active ? StockUiBodyAlpha.Active : StockUiBodyAlpha.Inactive;
+            double top = alpha.Apply(UiColor.Neutral with { A = 0x40 }).A, bottom = alpha.Apply(UiColor.Neutral with { A = 0x7F }).A;
+            double through = Math.Max(0, 1 - (top + (bottom - top) * y / 190) / 0x80);
+            Assert.InRange(through, share - 0.03, share + 0.03);
         }
 
         private static byte[] TrophyList(byte slot, ushort itemId, uint startTime, byte entry, ushort localLot, string leader, ushort leaderLot)
@@ -91,7 +122,7 @@ namespace Gordian.App.Tests.Graphics
                 foreach (var menu in menus.OpenMenus)
                 {
                     StockUiMenuWindow.Draw(r, screen.Library, screen.Font, menu, Place(menu), 0, logFont: screen.LogFont, screen: layout,
-                        treasureActionOpen: menu.IsTreasureList);
+                        treasureActionOpen: menu.IsTreasureList, hideCursor: menu.IsTreasureList);
                 }
                 r.DrawMenu(party, partyAt, includeButtons: false);
                 StockUiTreasureWindow.DrawChest(r, screen.Font, partyAt);
@@ -106,6 +137,8 @@ namespace Gordian.App.Tests.Graphics
             // With Cast Lot / Pass closed the countdowns show at the rows' right.
             var listOnly = screen.Render(r => StockUiMenuWindow.Draw(r, screen.Library, screen.Font, list, at, 0, logFont: screen.LogFont, screen: layout));
             Assert.True(screen.HasLightPixel(listOnly, px + 140, px + 176, py + 5 + 8), "no countdown on the first row");
+            // With the cursor the list is solid low down; under Cast Lot / Pass the green clear colour still shows (#1542).
+            Assert.True(screen.Pixel(shot, px + 100, py + 80).G > screen.Pixel(listOnly, px + 100, py + 80).G, "the list is as solid under Cast Lot / Pass");
             // The cloth was lotted: its name is orange-red, not white.
             bool lotted = false;
             for (int x = px + 22; x < px + 120 && !lotted; x++)

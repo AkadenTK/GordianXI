@@ -111,6 +111,7 @@ namespace Gordian.Core.Resources
             layer.IgnoreTextureAlpha = (gen.Setup?.IgnoreTextureAlpha ?? false) || gen.IgnoreTextureAlpha;
             layer.AlphaOverride = gen.AlphaOverride;
             layer.GroundColored = gen.GroundColored;
+            layer.GlowSourceSize = gen.GlowSourceSize;
             layer.AuthoredOrder = authoredOrder.TryGetValue(gen, out int order) ? order : int.MaxValue;
             layer.DepthOffset = gen.ProjectionBias;
             layer.DayOfWeekColors = gen.DayOfWeekColors;
@@ -530,12 +531,14 @@ namespace Gordian.Core.Resources
         /// <summary>
         /// Builds the zone's moving platforms (elevators) from the world-space parts of each <c>@</c> BlockID object: the
         /// footprint is the parts' XZ bounds and the authored floor is the first part's placement height. The travel comes
-        /// from the Section 0x36 <c>@</c> record whose id is the BlockID (#66), the landing heuristic only without one.
+        /// from the Section 0x36 <c>@</c> record whose id is the BlockID (#66), the landing heuristic only without one, and
+        /// its duration from the lift's routines (<paramref name="moveSeconds"/>, <see cref="LiftRoutineDecoder"/>, #1241).
         /// </summary>
         public static List<MovingPlatform> CreateMovingPlatforms(IReadOnlyList<ZonePlacement> placements,
                                                                 IReadOnlyDictionary<string, List<MeshGroup>> partsById,
                                                                 ZoneCollisionMesh collision,
-                                                                IReadOnlyList<ZoneInteraction>? interactions = null)
+                                                                IReadOnlyList<ZoneInteraction>? interactions = null,
+                                                                IReadOnlyDictionary<string, float>? moveSeconds = null)
         {
             var platforms = new List<MovingPlatform>();
             var lifts = new Dictionary<string, ZoneInteraction>(StringComparer.Ordinal);
@@ -566,11 +569,16 @@ namespace Gordian.Core.Resources
                 }
 
                 ZoneInteraction? record = lifts.TryGetValue(id, out var lift) ? lift : null;
-                var platform = MovingPlatforms.Create(id, min, max, authored.Value, collision, record);
+                var platform = MovingPlatforms.Create(id, min, max, authored.Value, collision, record,
+                                                      moveSeconds?.GetValueOrDefault(id) ?? 0.0f);
                 if (platform != null) platforms.Add(platform);
                 if (platform != null && !platform.FromRecord)
                 {
                     GordianLog.Debug(LogCategories.Res, $"Moving platform {id} has no Section 0x36 lift record; its travel {platform.UpperHeight:F2} / {platform.LowerHeight:F2} is the landing heuristic's.");
+                }
+                if (platform is { MoveSeconds: <= 0.0f })
+                {
+                    GordianLog.Debug(LogCategories.Res, $"Moving platform {id} has no move routine; its legs last the server's travel time.");
                 }
             }
             return platforms;
@@ -617,13 +625,13 @@ namespace Gordian.Core.Resources
                 if (!partsById.TryGetValue(placement.BlockId, out var parts)) partsById[placement.BlockId] = parts = new List<MeshGroup>();
                 foreach (var submesh in template) parts.Add(ZoneDefDecoder.InstantiateSubmesh(submesh, transform, placement.MeshId));
             }
-            return CreateMovingPlatforms(placements, partsById, collision, interactions);
+            return CreateMovingPlatforms(placements, partsById, collision, interactions, LiftRoutineDecoder.ReadMoveSeconds(datBytes));
         }
 
         /// <summary>
         /// The point list <paramref name="listId"/> a generator in <paramref name="directory"/> names: looked up in that
-        /// directory and its parents, then anywhere in the file, then, for an action or actor effect, in the shared effects
-        /// DAT (<paramref name="shared"/>, null for a zone's own effects): Astral Flow's <c>sann</c> is only there (#889).
+        /// directory and its parents, then anywhere in the file, then in the shared effects DAT
+        /// (<paramref name="shared"/>): Astral Flow's <c>sann</c> is only there (#889).
         /// </summary>
         internal static Vector3[]? ResolvePointList(string listId, string? directory, IReadOnlyDictionary<string, Vector3[]> pointLists,
             SharedEffectResources? shared)
@@ -1517,7 +1525,8 @@ namespace Gordian.Core.Resources
 
                 if (zone.Collision != null)
                 {
-                    zone.Collision.MovingPlatforms = CreateMovingPlatforms(placements, zone.MovingPlatformGroups, zone.Collision, allInteractions);
+                    zone.Collision.MovingPlatforms = CreateMovingPlatforms(placements, zone.MovingPlatformGroups, zone.Collision, allInteractions,
+                                                                           zone.MovingPlatformGroups.Count > 0 ? LiftRoutineDecoder.ReadMoveSeconds(datBytes) : null);
                     zone.Collision.Doors = ZoneDoors.CreateBlockers(interactions);
                     zone.Collision.ZoneLineVolumes = World.MogHouseRooms.ZoneLineVolumes(zoneId, allInteractions);
                     zone.Collision.SubAreaVolumes = ZoneSubAreas.Select(allInteractions);
@@ -1605,7 +1614,7 @@ namespace Gordian.Core.Resources
                     Gordian.Core.Resources.Graphics.ZoneFootEffects.IsFootEffectDirectory(footPath, out bool footRain))
                 {
                     int footTerrain = Gordian.Core.Resources.Graphics.ZoneFootEffects.TerrainOfRoot(genId);
-                    if (footTerrain >= 0 && BuildEffectLayer(genId, genWeather, footPath, gen, isEmitter: true, null, 0, childOnly: false, sharedMeshes: true) is { } footLayer)
+                    if (footTerrain >= 0 && BuildEffectLayer(genId, genWeather, footPath, gen, isEmitter: true, null, 0, childOnly: false) is { } footLayer)
                     {
                         (footRain ? footWet : footDry).TryAdd(footTerrain, footLayer);
                         footLayers.Add(footLayer);
@@ -1621,7 +1630,10 @@ namespace Gordian.Core.Resources
                 bool isWeather = !string.IsNullOrEmpty(genWeather);
                 // Sprite-sheet and weighted-mesh particles always run through the emitter (billboarding, card selection and
                 // morph weights are per particle); an actor's generators always do, so each actor runs its own instance.
-                bool isEmitter = setup.MaxLifeSpan != 0 || isSprite || isWeighted || isDistortion || actorEffects || actorAttached;
+                // A light's glow that never expires but faces the camera runs as one too: a static layer is drawn at a fixed
+                // turn, and Western Adoulin's street lamps (t_ad/effe/gai2 gl1u) showed theirs edge-on from the side (#1575).
+                bool facingGlow = gen.GlowSourceSize != null && setup.BillBoardType != ParticleBillBoardType.None;
+                bool isEmitter = setup.MaxLifeSpan != 0 || isSprite || isWeighted || isDistortion || facingGlow || actorEffects || actorAttached;
                 // Camera-following generators are weather emitters; the persistent ones are the sky layers above. A cutscene
                 // scene DAT's (cameraEffects) are screen overlays the scene plays in front of the camera (Port Jeuno 324's blink).
                 // The exception (#613): a finite-life one outside the weather directories that only an on-demand routine
@@ -1635,6 +1647,7 @@ namespace Gordian.Core.Resources
                 // routine (its schedule), or a short weather routine the client plays at random (lightning strikes).
                 List<EffectRoutineSpawn>? schedule = null;
                 int scheduleLoop = 0;
+                bool neverStarted = false;
                 generatorPaths.TryGetValue(gen, out string? genPath);
                 genPath ??= string.Empty;
                 string? ownerDoor = DoorIdOfPath(genPath);
@@ -1672,10 +1685,14 @@ namespace Gordian.Core.Resources
                         // only a parent generator spawns is its child layer alone (#225).
                         if (StartedOnDemand(genId, gen)) isEmitter = true;
                         else if (childGeneratorIds.Contains(genId)) continue;
+                        else neverStarted = true;
                     }
                 }
 
-                var effect = BuildEffectLayer(genId, genWeather, genPath, gen, isEmitter, schedule, scheduleLoop, childOnly: false, sharedMeshes: actorEffects || actorAttached);
+                // Retail does not draw the shared-mesh halos (hit1) nothing starts: Mount Zhayolm's warp rune (f_ma/effe/warp
+                // g004) shows its lines alone (#1575, 2026-12-22). Only four generators in two zones (61, 77) are such.
+                var effect = BuildEffectLayer(genId, genWeather, genPath, gen, isEmitter, schedule, scheduleLoop, childOnly: false,
+                    sharedMeshes: !neverStarted);
                 if (effect == null) continue;
                 if (actorAttached)
                 {
@@ -1815,8 +1832,7 @@ namespace Gordian.Core.Resources
                     if (!childLayers.TryGetValue(child.Generator, out var childLayer))
                     {
                         generatorPaths.TryGetValue(child.Generator, out string? childPath);
-                        var built = BuildEffectLayer(child.Id, child.Weather, childPath ?? string.Empty, child.Generator, isEmitter: true, null, 0, childOnly: true,
-                            sharedMeshes: actorEffects || parentLayer.IsActorAttached || footLayerSet.Contains(parentLayer));
+                        var built = BuildEffectLayer(child.Id, child.Weather, childPath ?? string.Empty, child.Generator, isEmitter: true, null, 0, childOnly: true);
                         if (built == null) continue;
                         // A child takes its parent's place (xi-tools docs/fx/effect_system.md "Child generators"), so it
                         // rides the parent's actor.
@@ -1869,7 +1885,7 @@ namespace Gordian.Core.Resources
                 List<EffectRoutineSpawn>? schedule,
                 int scheduleLoop,
                 bool childOnly,
-                bool sharedMeshes = false)
+                bool sharedMeshes = true)
             {
                 var setup = gen.Setup;
                 if (setup == null) return null;
@@ -1904,11 +1920,21 @@ namespace Gordian.Core.Resources
                 }
                 if (effectMeshes == null && !string.IsNullOrEmpty(genWeather)) particleMeshes.TryGetValue($"{genWeather}/{linkId}", out effectMeshes);
                 if (effectMeshes == null) particleMeshes.TryGetValue(linkId, out effectMeshes);
-                // A foot effect's mesh may live only in the shared effects DAT (ROM/0/0 syst/effe hit7, asi1, asi2), as may an
-                // actor effect's (the chocobo dig's cho1 links hi16, #437) and a zone generator's that rides an actor (the
-                // bright rings and glow of Promyvion's streams, krb1 / sen1 / nuzu / nsen, link eis2 / ei31 / asi1 / hi21, #1476).
+                if (effectMeshes == null)
+                {
+                    isParticleMesh = false;
+                    // An empty in-scope section (no triangles) ends the search: the generator draws nothing (#636).
+                    effectMeshes = ZoneMeshTemplates.FindInScope(zoneMeshSections, generatorPaths.GetValueOrDefault(gen), linkId);
+                    if (effectMeshes == null && !string.IsNullOrEmpty(genWeather)) zoneMeshSections.TryGetValue($"{genWeather}/{linkId}", out effectMeshes);
+                    if (effectMeshes == null) zoneMeshSections.TryGetValue(linkId, out effectMeshes);
+                }
+                // A mesh this DAT lacks comes from the shared effects DAT (ROM/0/0 syst/effe): the foot effects' hit7, asi1 and
+                // asi2 (#40), the chocobo dig's hi16 (#437), Promyvion's streams' eis2 / ei31 (#1476) and the zone-placed
+                // generators of 156 zones (#1575). The DAT's own meshes come first, the zone meshes included. Search order
+                // referenced from xi-model-viewer (https://github.com/vekien/xi-model-viewer, ui/js/particle/system.js).
                 if (effectMeshes == null && sharedMeshes && sharedEffects != null && sharedEffects.ParticleMeshes.TryGetValue(linkId, out var sharedMeshGroups))
                 {
+                    isParticleMesh = true;
                     effectMeshes = sharedMeshGroups;
                     if (outTextures != null)
                     {
@@ -1917,14 +1943,6 @@ namespace Gordian.Core.Resources
                             if (sharedEffects.Textures.TryGetValue(group.TextureName, out var sharedTexture)) outTextures.TryAdd(group.TextureName, sharedTexture);
                         }
                     }
-                }
-                if (effectMeshes == null)
-                {
-                    isParticleMesh = false;
-                    // An empty in-scope section (no triangles) ends the search: the generator draws nothing (#636).
-                    effectMeshes = ZoneMeshTemplates.FindInScope(zoneMeshSections, generatorPaths.GetValueOrDefault(gen), linkId);
-                    if (effectMeshes == null && !string.IsNullOrEmpty(genWeather)) zoneMeshSections.TryGetValue($"{genWeather}/{linkId}", out effectMeshes);
-                    if (effectMeshes == null) zoneMeshSections.TryGetValue(linkId, out effectMeshes);
                 }
                 if (effectMeshes == null || effectMeshes.Count == 0) return null;
 
@@ -1970,7 +1988,7 @@ namespace Gordian.Core.Resources
                         schedule, scheduleLoop, isSprite ? effectMeshes.Count : 0, childOnly, isWeather: !string.IsNullOrEmpty(genWeather));
                     // Point lists: paths (0x54 names one at +16) and spawn points (0x4E / 0x4F name one at +4, xi-model-viewer
                     // FixedPointPositionVarianceSetup).
-                    Vector3[]? FindPointList(string listId) => ResolvePointList(listId, parentDir, pointLists, sharedMeshes ? sharedEffects : null);
+                    Vector3[]? FindPointList(string listId) => ResolvePointList(listId, parentDir, pointLists, sharedEffects);
                     foreach (var op in gen.Initializers)
                     {
                         if (op.OpCode == 0x54 && op.Args.Length >= 5 && FourCcOf(op.Args[4]) is { Length: > 0 } pathId &&

@@ -1604,7 +1604,8 @@ namespace Gordian.Core.World
         public uint TransportStartSeconds { get; set; }
 
         /// <summary>
-        /// For an elevator: how many seconds a leg takes.
+        /// For an elevator: the server's travel time for a leg in seconds. Only a car without a move routine takes it
+        /// (<see cref="Collision.MovingPlatform.MoveSeconds"/>, #1241).
         /// </summary>
         public uint TransportTravelSeconds { get; set; }
 

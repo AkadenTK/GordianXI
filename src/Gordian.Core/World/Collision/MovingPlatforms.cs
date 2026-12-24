@@ -26,9 +26,11 @@ namespace Gordian.Core.World.Collision
     /// nobody rides and that has no shaft doors.</param>
     /// <param name="RotationY">How far the footprint is turned about its centre (radians, as <see cref="DoorBlocker"/>'s box);
     /// 0 for an elevator.</param>
+    /// <param name="MoveSeconds">How long the car takes between its stops, from its routines
+    /// (<see cref="LiftRoutineDecoder"/>); 0 without them (the server's leg time then).</param>
     public sealed record MovingPlatform(string Id, Vector2 Min, Vector2 Max, float AuthoredHeight, float UpperHeight, float LowerHeight,
                                         bool FromRecord = false, float Floor0 = 0.0f, float Floor1 = 0.0f,
-                                        bool IsDoor = false, float RotationY = 0.0f)
+                                        bool IsDoor = false, float RotationY = 0.0f, float MoveSeconds = 0.0f)
     {
         private readonly Vector2 _widthAxis = new(MathF.Cos(RotationY), -MathF.Sin(RotationY));
 
@@ -68,9 +70,9 @@ namespace Gordian.Core.World.Collision
     /// <summary>
     /// Elevator motion as the legacy client plays it. LandSandBoat sends each elevator as an NPC with the elevator look,
     /// its platform's FourCC, the Earth second (since the Vana'diel epoch) its current leg started, and the leg's travel
-    /// time in seconds; the animation (10 / 11) names the stop the leg goes to (see <see cref="HeightAt"/>). The client moves the platform itself at a constant speed
-    /// (a Windower capture of Metalworks' lift shows ~2 yalms/s over its 8-second leg, no easing) and carries whoever
-    /// stands on it. Packet layout referenced from LandSandBoat (https://github.com/LandSandBoat/server,
+    /// time in seconds; the animation (10 / 11) names the stop the leg goes to (see <see cref="HeightAt"/>). The client moves
+    /// the platform itself at a constant speed, over its own routine's length (#1241), and carries whoever stands on it.
+    /// Packet layout referenced from LandSandBoat (https://github.com/LandSandBoat/server,
     /// packets/entity_update.cpp getTransportNPCName, transports/elevator_handler.cpp).
     /// </summary>
     public static class MovingPlatforms
@@ -78,13 +80,7 @@ namespace Gordian.Core.World.Collision
         public const byte AnimationUp = 10;
         public const byte AnimationDown = 11;
 
-        /// <summary>
-        /// Platform speed in yalms per second: a Windower capture of Metalworks' lift shows a steady 1.99 yalms/s
-        /// (11.95 yalms in 6.0 s), finishing about two seconds inside the server's 8-second leg.
-        /// </summary>
-        public const float LiftSpeed = 1.99f;
-
-        /// <summary>Leg time used when the server sends none.</summary>
+        /// <summary>Leg time used when neither the car's routines nor the server give one.</summary>
         public const float DefaultTravelSeconds = 8.0f;
 
         /// <summary>A platform within this of the static floor under it (resting at a landing) counts as the floor.</summary>
@@ -103,15 +99,15 @@ namespace Gordian.Core.World.Collision
         /// usable record falls back to <see cref="CreateFromLanding"/>. Null when neither gives a travel.
         /// </summary>
         public static MovingPlatform? Create(string id, Vector2 min, Vector2 max, float authoredHeight, ZoneCollisionMesh collision,
-                                             ZoneInteraction? record = null)
+                                             ZoneInteraction? record = null, float moveSeconds = 0.0f)
         {
             if (record is { } lift && lift.TryGetLiftFloors(out float floor0, out float floor1)
                 && MathF.Abs(floor0 - floor1) >= LevelTolerance)
             {
                 return new MovingPlatform(id, min, max, authoredHeight, MathF.Min(floor0, floor1), MathF.Max(floor0, floor1),
-                                          FromRecord: true, Floor0: floor0, Floor1: floor1);
+                                          FromRecord: true, Floor0: floor0, Floor1: floor1, MoveSeconds: moveSeconds);
             }
-            return CreateFromLanding(id, min, max, authoredHeight, collision);
+            return CreateFromLanding(id, min, max, authoredHeight, collision) is { } landing ? landing with { MoveSeconds = moveSeconds } : null;
         }
 
         /// <summary>
@@ -152,6 +148,9 @@ namespace Gordian.Core.World.Collision
         /// "reversed", sending 10 while they descend; every one of those records has its floor 0 at the bottom, and with the
         /// lifts paired by FourCC (<see cref="PlatformOf"/>) Metalworks' antiphase shafts play exactly as before. The
         /// reading is an inference from the server data, checked against retail side by side (#66).
+        /// The leg lasts as long as the car's own routine, not the server's travel time: Davoi's car takes its 200 frames
+        /// (3.2-3.3 s) on retail where the server sends 4 s, and Metalworks' its 480 (7.4-9.2 s, 8.0 on average over six
+        /// legs), at an even speed from the update's arrival (retail client on local LSB, 2026-12-22, #1241).
         /// </summary>
         public static float HeightAt(MovingPlatform platform, WorldEntity? elevator, double earthSecondsSinceEpoch, double clockSkewSeconds = 0.0)
         {
@@ -159,14 +158,24 @@ namespace Gordian.Core.World.Collision
             bool to10 = elevator.AnimationState == AnimationUp;
             if (!to10 && elevator.AnimationState != AnimationDown) return platform.RestHeight;
 
-            // The platform moves at the retail lift speed; the server's leg time (doors and wait included) caps it.
-            float legSeconds = elevator.TransportTravelSeconds > 0 ? elevator.TransportTravelSeconds : DefaultTravelSeconds;
-            float travel = MathF.Min(legSeconds, (platform.LowerHeight - platform.UpperHeight) / LiftSpeed);
+            float travel = platform.MoveSeconds > 0.0f ? platform.MoveSeconds
+                : elevator.TransportTravelSeconds > 0 ? elevator.TransportTravelSeconds : DefaultTravelSeconds;
             float progress = (float)Math.Clamp((earthSecondsSinceEpoch - LegStart(elevator, clockSkewSeconds)) / travel, 0.0, 1.0);
             return to10
                 ? float.Lerp(platform.Animation11Height, platform.Animation10Height, progress)
                 : float.Lerp(platform.Animation10Height, platform.Animation11Height, progress);
         }
+
+        /// <summary>
+        /// The routine the elevator's current leg plays (<see cref="LiftRoutineDecoder"/>): <c>mv10</c> to floor 0 on animation
+        /// 10, <c>mv01</c> to floor 1 on 11; null on any other.
+        /// </summary>
+        public static string? RoutineOf(WorldEntity elevator) => elevator.AnimationState switch
+        {
+            AnimationUp => LiftRoutineDecoder.ToFloor0,
+            AnimationDown => LiftRoutineDecoder.ToFloor1,
+            _ => null,
+        };
 
         /// <summary>
         /// Refines a session's learned gap (seconds) between a leg's stamp and when its update arrives on this client's

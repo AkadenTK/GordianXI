@@ -53,6 +53,22 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
+        /// Moves the rays the triangle stops behind the first <paramref name="open"/> ones and returns how many are left. Zone
+        /// triangles wind with their normal opposite (b - a) x (c - a), so a ray along the cross product meets the front.
+        /// </summary>
+        internal static int CloseRays(Span<Vector3> rays, int open, Vector3 origin, Vector3 a, Vector3 b, Vector3 c, float reach, bool noCull)
+        {
+            for (int i = open - 1; i >= 0; i--)
+            {
+                if (!RayHitsTriangle(origin, rays[i], a, b, c, reach)) continue;
+                if (!noCull && Vector3.Dot(rays[i], Vector3.Cross(b - a, c - a)) <= 0.0f) continue;
+                (rays[i], rays[open - 1]) = (rays[open - 1], rays[i]);
+                open--;
+            }
+            return open;
+        }
+
+        /// <summary>
         /// Finds the solid mesh group whose surface lies nearest straight below <paramref name="origin"/> (display space,
         /// +Y up) within <paramref name="maxDistance"/>, or null when there is none (e.g. over open water).
         /// </summary>
@@ -102,7 +118,7 @@ namespace Gordian.Engine.Graphics
             return floor;
         }
 
-        private static bool RayHitsBox(Vector3 origin, Vector3 inverseDirection, Vector3 min, Vector3 max, float maxDistance)
+        internal static bool RayHitsBox(Vector3 origin, Vector3 inverseDirection, Vector3 min, Vector3 max, float maxDistance)
         {
             Vector3 t0 = (min - origin) * inverseDirection;
             Vector3 t1 = (max - origin) * inverseDirection;
@@ -113,7 +129,6 @@ namespace Gordian.Engine.Graphics
             return exit >= MathF.Max(enter, 0.0f) && enter <= maxDistance;
         }
 
-        // Möller–Trumbore, double-sided (zone geometry is drawn without culling).
         private static bool RayHitsTriangle(Vector3 origin, Vector3 direction, Vector3 a, Vector3 b, Vector3 c, float maxDistance)
         {
             float t = RayTriangleDistance(origin, direction, a, b, c);
@@ -121,7 +136,7 @@ namespace Gordian.Engine.Graphics
         }
 
         /// <summary>
-        /// Distance along the ray to the triangle, or -1 on a miss.
+        /// Distance along the ray to the triangle (Möller–Trumbore, either side), or -1 on a miss.
         /// </summary>
         private static float RayTriangleDistance(Vector3 origin, Vector3 direction, Vector3 a, Vector3 b, Vector3 c)
         {

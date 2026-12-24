@@ -124,6 +124,9 @@ namespace Gordian.Engine.Graphics
         /// <summary>Drops every routine a door started (the zone is shown again: its doors start over).</summary>
         public void EndDoors() => _running.RemoveAll(r => r.Door != 0);
 
+        /// <summary>Drops every routine one door started (its entity is back in range: it starts over, #1577).</summary>
+        public void EndDoor(uint doorServerId) => _running.RemoveAll(r => r.Door != 0 && r.Door == doorServerId);
+
         /// <summary>The length in frames of the routine <paramref name="name"/> of <paramref name="directory"/>, with the routines it starts; 0 when there is none.</summary>
         public int GetFrames(string directory, string name) =>
             _library.TryGetRoutine(directory, name, out var routine) ? FramesWithChildren(directory, routine, 0) : 0;

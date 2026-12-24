@@ -40,6 +40,14 @@ namespace Gordian.Core.Tests.Resources
         }
 
         [Fact]
+        public void DMsg_DecodeTextWithGlyphs_ReadsTheClientsOwnCharacters()
+        {
+            // Key item 3142's name, its apostrophe 85 52 (#1570), on both sides of an element glyph.
+            byte[] textBytes = { (byte)'F', (byte)'u', 0x85, 0x52, (byte)'s', 0xEF, 0x1F, 0x87, 0xB2, (byte)'x', 0x87, 0xB3, 0x00 };
+            Assert.Equal("Fu’sFire“x”", DMsgStringTable.DecodeTextWithGlyphs(textBytes));
+        }
+
+        [Fact]
         public void DMsg_Parse_FixedStride_WithXorDecryption()
         {
             // Construct a synthetic fixed-stride d_msg buffer

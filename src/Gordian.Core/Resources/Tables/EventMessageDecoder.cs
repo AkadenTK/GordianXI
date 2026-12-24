@@ -216,21 +216,6 @@ namespace Gordian.Core.Resources.Tables
     /// </summary>
     public static class EventMessageDecoder
     {
-        private static readonly Encoding Cp932 = CreateCp932();
-
-        private static Encoding CreateCp932()
-        {
-            try
-            {
-                Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-                return Encoding.GetEncoding(932);
-            }
-            catch
-            {
-                return Encoding.Latin1;
-            }
-        }
-
         /// <summary>
         /// A selector code waiting for its "[a/b/...]" list. The list need not follow the code at once: retail lines put
         /// text or a space between them ("{0A 02} {7F 92 02}credit[/s]", "{7F 85} [Lord/Lady]"), always on the same line.
@@ -260,7 +245,7 @@ namespace Gordian.Core.Resources.Tables
                     }
                     text.Add(b);
                     // Shift-JIS lead byte: the trail byte is part of the character, whatever its value.
-                    if (IsSjisLead(b) && i + 1 < raw.Length)
+                    if (ClientText.IsLeadByte(b) && i + 1 < raw.Length)
                     {
                         text.Add(raw[i + 1]);
                         i += 2;
@@ -402,56 +387,20 @@ namespace Gordian.Core.Resources.Tables
         public static string DecodeText(ReadOnlySpan<byte> bytes)
         {
             int end = bytes.IndexOf((byte)0);
-            return Cp932.GetString(end >= 0 ? bytes.Slice(0, end) : bytes);
+            return ClientText.Cp932.GetString(end >= 0 ? bytes.Slice(0, end) : bytes);
         }
 
         /// <summary>Text as the client's code page (CP932) writes it, the inverse of <see cref="DecodeText"/>.</summary>
-        public static byte[] EncodeText(string text) => Cp932.GetBytes(text);
-
-        private static bool IsSjisLead(byte b) => (b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC);
+        public static byte[] EncodeText(string text) => ClientText.Cp932.GetBytes(text);
 
         private static int ArgumentAt(ReadOnlySpan<byte> raw, int index) => index < raw.Length ? raw[index] : 0;
 
         private static int ReadU16(ReadOnlySpan<byte> raw, int index) => ArgumentAt(raw, index) | (ArgumentAt(raw, index + 1) << 8);
 
-        /// <summary>
-        /// Message text as the client reads it: Code Page 932, but for the client's own characters where CP932 has none. The
-        /// quote marks 0x87 0xB2 / 0x87 0xB3 (around the objective's name in message 704, "You have undertaken ...") become '"'
-        /// (PROVISIONAL glyph: no retail capture of the line), and 0x88 0x40-0x80 the accented letters À-ÿ in Latin-1 order
-        /// (#1532): 0x8869 is é ("So, you're the new attaché.", Ru'Lude Gardens 10127, as the retail client on local LSB prints
-        /// it, 2026-12-22), and the English tables also write à, ä, ç, è and ñ so. No character ends in 0x7F, as in
-        /// Shift-JIS, so ÿ is 0x8880.
-        /// </summary>
-        private static string DecodeClientText(ReadOnlySpan<byte> text)
-        {
-            var result = new StringBuilder(text.Length);
-            int start = 0;
-            for (int i = 0; i < text.Length; i++)
-            {
-                byte b = text[i];
-                if (!IsSjisLead(b) || i + 1 >= text.Length) continue;
-                byte trail = text[i + 1];
-                char? own = (b, trail) switch
-                {
-                    (0x87, 0xB2 or 0xB3) => '"',
-                    (0x88, >= 0x40 and < 0x7F) => (char)('À' + trail - 0x40),
-                    (0x88, 0x80) => 'ÿ',
-                    _ => null,
-                };
-                if (own is char c)
-                {
-                    result.Append(Cp932.GetString(text.Slice(start, i - start))).Append(c);
-                    start = i + 2;
-                }
-                i++;
-            }
-            return result.Append(Cp932.GetString(text.Slice(start))).ToString();
-        }
-
         private static void FlushText(List<EventMessageSegment> segments, List<byte> text)
         {
             if (text.Count == 0) return;
-            segments.Add(new EventMessageSegment(EventMessageSegmentKind.Text, DecodeClientText(CollectionsMarshal.AsSpan(text))));
+            segments.Add(new EventMessageSegment(EventMessageSegmentKind.Text, ClientText.Decode(CollectionsMarshal.AsSpan(text))));
             text.Clear();
         }
 
@@ -466,7 +415,7 @@ namespace Gordian.Core.Resources.Tables
                 next = open;
                 return false;
             }
-            alternatives = DecodeClientText(raw.Slice(open + 1, close - 1)).Split('/');
+            alternatives = ClientText.Decode(raw.Slice(open + 1, close - 1)).Split('/');
             next = open + close + 1;
             return true;
         }

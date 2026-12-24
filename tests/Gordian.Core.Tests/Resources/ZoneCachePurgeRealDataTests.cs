@@ -95,7 +95,7 @@ namespace Gordian.Core.Tests.Resources
             if (rm == null) return;
             // #585: the Meadhouse (Lower Jeuno), released after its shared upload, is read again for the next one.
             Assert.True(rm.TryLoadSubAreaInterior(462, out var interior, out var textures));
-            interior.ReleaseRenderData(textures, keepRayMesh: false);
+            interior.ReleaseRenderData(textures);
             Assert.True(rm.TryLoadSubAreaInterior(462, out var cached, out _));
             Assert.Same(interior, cached);
             Assert.True(rm.TryReloadSubAreaInterior(462, interior, out var reread, out var rereadTextures));
