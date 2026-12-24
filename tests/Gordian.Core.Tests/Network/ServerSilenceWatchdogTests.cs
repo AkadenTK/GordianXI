@@ -13,7 +13,7 @@ namespace Gordian.Core.Tests.Network
 {
     /// <summary>
     /// A dropped map session (#235): the connection-lost indicator after 10 s without a server datagram, and the session
-    /// ending itself (LogoutState Timeout) after 60 s, each session on its own clock.
+    /// ending itself (LogoutState Timeout) after 90 s (#1623), each session on its own clock.
     /// </summary>
     public sealed class ServerSilenceWatchdogTests
     {
@@ -117,15 +117,15 @@ namespace Gordian.Core.Tests.Network
             // The link then really drops mid-cutscene: nothing at all arrives.
             f.Wait(10);
             Assert.True(f.Net.IsConnectionLost);
-            f.Wait(50);
+            f.Wait(80);
             Assert.Equal(LogoutState.Timeout, Assert.Single(f.Logouts).State);
         }
 
         [Fact]
-        public void Thresholds_MatchTheServerSideLinkDeadAndSessionTimeout()
+        public void Thresholds_MatchRetail()
         {
             Assert.Equal(TimeSpan.FromSeconds(10), SessionNetworkManager.DefaultConnectionLostAfter);
-            Assert.Equal(TimeSpan.FromSeconds(60), SessionNetworkManager.DefaultServerSilenceTimeout);
+            Assert.Equal(TimeSpan.FromSeconds(90), SessionNetworkManager.DefaultServerSilenceTimeout);
         }
 
         [Fact]
@@ -165,8 +165,8 @@ namespace Gordian.Core.Tests.Network
             Assert.Equal(new[] { true, false }, f.LostChanges);
             Assert.Equal(TimeSpan.Zero, f.Net.TimeSinceLastServerPacket);
 
-            f.Wait(50);
-            Assert.Empty(f.Logouts); // 65 s since the session came up, 50 s since the server last answered
+            f.Wait(80);
+            Assert.Empty(f.Logouts); // 95 s since the session came up, 80 s since the server last answered
         }
 
         [Fact]
@@ -180,10 +180,10 @@ namespace Gordian.Core.Tests.Network
         }
 
         [Fact]
-        public async Task SixtySecondsOfSilence_EndsTheSessionAsATimeout()
+        public async Task NinetySecondsOfSilence_EndsTheSessionAsATimeout()
         {
             var f = new Fixture();
-            f.Wait(59.9);
+            f.Wait(89.9);
             Assert.Empty(f.Logouts);
 
             f.Wait(0.1);
@@ -198,7 +198,7 @@ namespace Gordian.Core.Tests.Network
             // Nothing more is sent, and the session ends once.
             await f.Net.QueueChunkAsync(LifecycleOutboundPackets.BuildPos(sequenceId: 0, x: 1f, y: 2f, z: 3f, dir: 0, moveFrame: 1));
             Assert.Empty(f.Sent);
-            f.Wait(60);
+            f.Wait(90);
             Assert.Single(f.Logouts);
         }
 
@@ -207,7 +207,7 @@ namespace Gordian.Core.Tests.Network
         {
             var f = new Fixture();
             await f.Net.RequestLogoutAsync(shutdown: false);
-            f.Wait(60);
+            f.Wait(90);
             var logout = Assert.Single(f.Logouts);
             Assert.Equal(ReqLogoutKind.Logout, logout.RequestedKind);
             Assert.True(logout.ReturnsToLobby);
@@ -238,7 +238,7 @@ namespace Gordian.Core.Tests.Network
 
             f.Wait(30);
             Assert.False(f.Net.IsConnectionLost);
-            f.Wait(30);
+            f.Wait(60);
             Assert.Equal(LogoutState.Timeout, Assert.Single(f.Logouts).State);
         }
 
@@ -260,7 +260,7 @@ namespace Gordian.Core.Tests.Network
             var silent = new Fixture(clock);
             var answered = new Fixture(clock);
 
-            for (int i = 0; i < 13; i++)
+            for (int i = 0; i < 19; i++)
             {
                 clock.Advance(TimeSpan.FromSeconds(5));
                 answered.ReceiveServerDatagram();
