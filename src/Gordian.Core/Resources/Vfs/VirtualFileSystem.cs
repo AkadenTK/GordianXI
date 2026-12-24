@@ -413,7 +413,7 @@ namespace Gordian.Core.Resources.Vfs
         }
 
         /// <summary>
-        /// <c>vfs.json</c> as a Save made with hot reload off wrote it (#382), listed by <see cref="GetPacks"/> until a
+        /// <c>vfs.json</c> as a Save wrote it (#382), listed by <see cref="GetPacks"/> until a
         /// reload mounts it; null after every reload.
         /// </summary>
         private VfsConfig? _savedConfig;
@@ -519,13 +519,13 @@ namespace Gordian.Core.Resources.Vfs
                     return false;
                 }
                 StopConfigRetry(); // this save holds the discovered packs too
+                _savedConfig = config; // what a reload mounts if it cannot read the file back (#1621)
 
                 if (!config.HotReload)
                 {
                     // Hot reload off (#382, round 1): the packs stay as mounted until Reload DATs or the next start.
                     // The switch itself takes effect now: the watcher stops below.
                     _config.HotReload = false;
-                    _savedConfig = config;
                     _reloadPending = !SameMounts(config, _config);
                 }
             }

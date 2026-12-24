@@ -70,7 +70,7 @@ namespace Gordian.App.Services
                         return "Could not save vfs.json (see the log); nothing was reloaded.";
                     }
                     string report = settings.HotReload
-                        ? $"Saved vfs.json and reloaded{KeptSettingsNote(vfs)}: {Describe(vfs)}"
+                        ? $"Saved vfs.json and reloaded: {Describe(vfs)}"
                         : vfs.IsReloadPending
                             ? $"Saved vfs.json. {PendingNote}"
                             : "Saved vfs.json. The packs in use already match it.";

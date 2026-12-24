@@ -229,6 +229,25 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal("a", ReadResolved(vfs));
         }
 
+        /// <summary>A Save with hot reload on mounts what it saved even when another program locks the file right after it (#1621).</summary>
+        [Fact]
+        public void SaveSettings_WithHotReloadOn_MountsWhatItSaved_WhenVfsJsonIsLockedRightAfter()
+        {
+            MakeDatPack("A", "a");
+            WriteConfig(false, ("A", false, 20));
+            using var vfs = new VirtualFileSystem(_game, _resources);
+            FileStream? held = null;
+            vfs.ConfigWritten = () => held ??= new FileStream(ConfigPath, FileMode.Open, FileAccess.Read, FileShare.None);
+
+            bool saved = vfs.SaveSettings(new VfsSettings(true, true, [new VfsPackChoice("A", true)], []));
+            using (held)
+            {
+                Assert.True(saved);
+                Assert.Equal(VfsConfigLoad.Unreadable, vfs.ConfigLoad);
+                Assert.Equal("a", ReadResolved(vfs));
+            }
+        }
+
         /// <summary>A second resources folder whose vfs.json does not parse does not take the first one's settings (#1621).</summary>
         [Fact]
         public void Initialize_OnAnotherFolderWithABrokenVfsJson_ForgetsTheFirstFoldersPacks()
