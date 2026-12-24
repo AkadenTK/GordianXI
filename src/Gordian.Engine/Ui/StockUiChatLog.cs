@@ -71,7 +71,7 @@ namespace Gordian.Engine.Ui
     /// The message types of the config menu's Log page (each window's list turns each on or off when the log is
     /// split), named after their rows in the config row table (ROM/165/74): the chat rows 36-47 and 196, For Self
     /// 48-53, For Others 54-59 and System 60-62. Values are bit positions of <see cref="StockUiSettingKey.LogWindow1Types"/>
-    /// and <see cref="StockUiSettingKey.LogWindow2Types"/>.
+    /// and <see cref="StockUiSettingKey.LogWindow2Types"/>, except <see cref="Unlisted"/>.
     /// </summary>
     public enum ChatLogType : byte
     {
@@ -354,6 +354,7 @@ namespace Gordian.Engine.Ui
     /// lines whose <see cref="ChatLogLine.Type"/> its Log page list has on (<see cref="Window1Types"/>,
     /// <see cref="Window2Types"/>). The two lists are independent, as retail's are: a type can show in both windows or
     /// in neither. A fresh character has chat in Window 2 and everything else in Window 1 (#1146).
+    /// <see cref="ChatLogType.Unlisted"/> lines are on neither list and always go to Window 1 (#1523).
     /// </para>
     /// </summary>
     public sealed class StockUiChatLog

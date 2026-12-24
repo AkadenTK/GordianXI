@@ -1385,7 +1385,7 @@ namespace Gordian.Engine.Events
             };
             var lines = EventMessageFormatter.FormatRichLines(decoded, context);
             // With the name hidden too: the NPC conversations row ("Obtained key item:" is white, #1347), unless the type's chat
-            // mode has no row: a fixed colour (the conquest tally's grey) and always Window 1 (#1523).
+            // mode has no row: always Window 1, in the mode's fixed colour (0xA1, the conquest tally's grey) if it has one (#1523).
             byte mode = ChatModeOf(message.Type);
             bool hasRow = StockUiTextColors.FontColorForCode(mode) != null;
             PrintLines(lines, speaker, ChatLogChannel.Dialog, IndentsFollowingLines(message.Type),
