@@ -8,7 +8,7 @@ namespace Gordian.Engine.Animation
     /// <summary>
     /// The footfall hook (#40): finds the frames a moving actor's foot lands. The step sounds (<c>FootstepTracker</c>) and
     /// the footprints and foot effects (<c>ZoneTerrainRenderer</c>) each keep one and ask it per actor and frame, so a
-    /// change to when a foot lands (a mount's gait, a new landing rule) is made here once for both.
+    /// change to when a foot lands (a new landing rule) is made here once for both.
     /// </summary>
     /// <remarks>
     /// Provisional: retail fires on the model's foot-landing state (xi-tools <c>docs/sounds/footsteps.md</c> §3, after
@@ -53,10 +53,11 @@ namespace Gordian.Engine.Animation
         /// <summary>
         /// Advances one actor (once per frame) and returns whether a foot landed this frame: the actor is in a stepping
         /// gait, not playing an action, and its clip's phase crossed a landing. The first frame an actor is seen never lands.
+        /// A rider's feet are its mount's (#1250): most mounts' riders hold a pose with no gait of its own.
         /// </summary>
         public bool Step(WorldEntity entity)
         {
-            EntityAnimationState animation = entity.Animation;
+            EntityAnimationState animation = entity.DrawnMount.IsMounted ? entity.MountAnimation : entity.Animation;
             var clip = animation.CurrentClip;
             if (!IsStepping(animation.Current) || clip is null || clip.DurationSeconds <= 0f || animation.IsPlayingAction)
             {

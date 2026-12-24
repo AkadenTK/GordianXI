@@ -31,7 +31,10 @@ namespace Gordian.App.Audio
     /// </remarks>
     public sealed class FootstepTracker
     {
-        /// <summary>Actors further than this from the listener are not tracked (provisional).</summary>
+        /// <summary>
+        /// Actors further than this from the listener are not tracked; their steps are silent from 28.2 yalms
+        /// (<see cref="GameAudioService.FootstepRange"/>).
+        /// </summary>
         public const float HearingRange = 30f;
 
         private readonly FootfallDetector _footfalls = new();
@@ -52,8 +55,14 @@ namespace Gordian.App.Audio
 
             foreach (WorldEntity entity in entities)
             {
-                if (!entity.IsDrawn || Vector3.DistanceSquared(entity.Position, listener) > HearingRange * HearingRange ||
-                    !_footfalls.Step(entity))
+                if (!entity.IsDrawn || Vector3.DistanceSquared(entity.Position, listener) > HearingRange * HearingRange)
+                {
+                    continue;
+                }
+
+                // Asked for while it stands, so a mount's DAT is read by its first step (#1250).
+                FootwearInfo feet = footwear?.Invoke(entity) ?? FootwearInfo.Default;
+                if (!_footfalls.Step(entity))
                 {
                     continue;
                 }
@@ -68,7 +77,6 @@ namespace Gordian.App.Audio
                 // and are still shown, as in retail (#595).
                 if (entity.IsSilent) continue;
 
-                FootwearInfo feet = footwear?.Invoke(entity) ?? FootwearInfo.Default;
                 int sound = sounds.FootstepSound(terrain, feet.MovementChar, feet.ShakeFactor, wet);
                 if (sound != 0)
                 {

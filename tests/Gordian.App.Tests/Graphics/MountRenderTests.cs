@@ -3,7 +3,9 @@ using System;
 using System.IO;
 using System.Numerics;
 using Gordian.App.Graphics;
+using Gordian.Core.Resources.Models;
 using Gordian.Core.World;
+using Gordian.Engine.Animation;
 using Xunit;
 
 namespace Gordian.App.Tests.Graphics
@@ -74,6 +76,34 @@ namespace Gordian.App.Tests.Graphics
             // Facing east (heading 0), seen side-on from the south; internal Y is the height (drawn at display -Y).
             player.EventPose = new EventPose(new Vector3(x, -8.2f, 9f), 0f, 0f);
             return player;
+        }
+
+        /// <summary>
+        /// #1250: a rider out of the camera's view still steps. Its landings are its mount's, so the raptor's gait has to run
+        /// off screen too, though nothing is posed or drawn. Needs no GPU.
+        /// </summary>
+        [Fact]
+        public void ARidersMountKeepsStepping_OffScreen()
+        {
+            RetailData.SkipIfMissing();
+            var rm = new Gordian.Core.Resources.ResourceManager(GameDirectory);
+            rm.InitializeFileTable();
+            var raptor = MountAppearance.FromWire(MountAppearance.StatusMount, 2, 2);
+            var player = new PlayerEntity(0x01000001, 0x401) { Hpp = 100, Mount = raptor, Speed = 80, SpeedBase = 50 };
+            var body = new EntityModel { Skeleton = SkeletonBuilder.WithBody(1f, 2f) };
+            var footfalls = new FootfallDetector();
+            long now = 1;
+            player.Animation.Clock = () => now;
+            int landings = 0;
+            for (int i = 0; i < 180; i++)
+            {
+                now += System.Diagnostics.Stopwatch.Frequency / 60;
+                EntityRenderer.AdvanceOffScreen(player, body, mounted: true, new MountFrame(raptor, true), rm, player.ServerId,
+                    isLocalPlayerEngaged: false, isLocalPlayerKnockoutHeld: false, 1 / 60f);
+                if (footfalls.Step(player)) landings++;
+            }
+
+            Assert.InRange(landings, 5, 9); // 3 s, a step about every 0.4 s
         }
 
         /// <summary>

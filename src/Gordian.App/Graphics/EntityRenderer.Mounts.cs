@@ -88,16 +88,22 @@ namespace Gordian.App.Graphics
             var gpuModel = GetOrUploadGpuModel(mount);
             if (gpuModel.Submeshes.Count == 0) return null;
 
+            StepMountMotion(entity, frame, mount, engaged, isLocalPlayer, frameSeconds);
+            var palette = _jointPaletteByEntity.GetOrAdd(key, NewJointPalette);
+            palette.Set = UpdateJointPalette(mount, gpuModel.JointLimit, entity.MountAnimation, null, Vector2.Zero, null, palette.Poses, out var pose);
+            var ride = PrepareRide(cl, entity, frame, character, resources, mount, gpuModel, palette, key, pose, drawScale);
+            return ride is { } prepared ? prepared with { Pose = pose } : null;
+        }
+
+        /// <summary>Advances a mount's motion by its rider's <paramref name="frameSeconds"/>, on screen or off.</summary>
+        private static void StepMountMotion(WorldEntity entity, in MountFrame frame, EntityModel mount, bool engaged, bool isLocalPlayer, float frameSeconds)
+        {
             // A leaving mount plays its coff whatever its former rider does (#437).
             var category = frame.Departing ? AnimationCategory.Idle : AnimationStateClassifier.Classify(entity, engaged, isLocalPlayer);
             if (!entity.IsMotionStopped || entity.MountAnimation.CurrentClip == null)
             {
                 entity.MountAnimation.Advance(frameSeconds, category, 0, mount);
             }
-            var palette = _jointPaletteByEntity.GetOrAdd(key, NewJointPalette);
-            palette.Set = UpdateJointPalette(mount, gpuModel.JointLimit, entity.MountAnimation, null, Vector2.Zero, null, palette.Poses, out var pose);
-            var ride = PrepareRide(cl, entity, frame, character, resources, mount, gpuModel, palette, key, pose, drawScale);
-            return ride is { } prepared ? prepared with { Pose = pose } : null;
         }
 
         private MountRide? PrepareRide(CommandList cl, WorldEntity entity, in MountFrame frame, EntityModel? character, ResourceManager resources,
