@@ -295,6 +295,27 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(new[] { 900 }, Messages(host));
         }
 
+        /// <summary>A fade 0x7A stops is forgotten: the entity's next 0x6C runs to its own alpha.</summary>
+        [Fact]
+        public void Opcode7ASub0_ForgetsTheFadeItStops()
+        {
+            // Director: 27 Actor slot 1 ; 1C 5 ; 7A 00 Actor ; 27 Actor slot 2 ; 00
+            var director = Block(Director, new uint[] { 5 },
+                Code(0x27, 8, Id(Actor), 1, 0x1C, Ref(0), 0x7A, 0, Id(Actor), 0x27, 8, Id(Actor), 2, 0x00));
+            // Actor: slot 1 fades to 0 over 1000 frames, slot 2 to 64 over 4 frames.
+            var actor = Block(Actor, new uint[] { 0, 1000, 64, 4 },
+                Code(0x00),
+                Code(0x6C, Id(Actor), Ref(0), Ref(1), 0x00),
+                Code(0x6C, Id(Actor), Ref(2), Ref(3), 0x00));
+            var (scene, host) = Scene(director, actor);
+            host.Alphas[Actor] = 0x80; // in the zone
+
+            for (int i = 0; i < 40 && !scene.IsFinished; i++) scene.Tick(Frame);
+
+            Assert.True(scene.IsFinished);
+            Assert.Equal(64, host.Alphas[Actor]);
+        }
+
         /// <summary>An actor outside the event is skipped; an entity clearing itself stops there, as at a 0x00.</summary>
         [Fact]
         public void Opcode7A_OnAnActorOutsideTheEvent_GoesOn_AndOnItself_Stops()
