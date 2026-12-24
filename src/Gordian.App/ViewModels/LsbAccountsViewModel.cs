@@ -10,7 +10,7 @@ using Gordian.App.Common;
 using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.LandSandBoat;
 using Gordian.Core.Profiles;
-using QRCoder;
+using Net.Codecrete.QrCodeGenerator;
 
 namespace Gordian.App.ViewModels
 {
@@ -320,13 +320,9 @@ namespace Gordian.App.ViewModels
         private string? ProfileKey() =>
             MatchingProfiles.Select(p => p.OtpSeed?.Trim()).FirstOrDefault(TotpEngine.IsValidSecret);
 
-        /// <summary>A QR code PNG for <paramref name="text"/>.</summary>
-        public static byte[] RenderQrCode(string text)
-        {
-            using var generator = new QRCodeGenerator();
-            using var data = generator.CreateQrCode(text, QRCodeGenerator.ECCLevel.M);
-            return new PngByteQRCode(data).GetGraphic(6);
-        }
+        /// <summary>A QR code PNG for <paramref name="text"/>: 6 pixels a module, inside the 4-module white border scanners need.</summary>
+        public static byte[] RenderQrCode(string text) =>
+            QrCode.EncodeText(text, QrCode.Ecc.Medium).ToPngBitmap(border: 4, scale: 6);
 
         // ---- Commands ------------------------------------------------------------------------------------------
 

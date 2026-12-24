@@ -217,10 +217,8 @@ namespace Gordian.Engine.Ui
 
         private int StorageOf(ushort itemId) => ItemLookup?.Invoke(itemId)?.FurnitureStorage ?? 0;
 
-        /// <summary>Whether Mog Safe 2 is open to the character; set by the session.</summary>
-        public Func<bool>? MogSafe2Unlocked { get; set; }
-
-        private bool Safe2Locked => MogSafe2Unlocked?.Invoke() == false;
+        /// <summary>Whether Mog Safe 2 is closed to the character: it opens with the second floor (#1596).</summary>
+        private bool Safe2Locked => MogHouse is { SecondFloorUnlocked: false };
 
         /// <summary>The mannequin the open Mannequin window dresses, or null: the camera turns to it and it spins.</summary>
         public FurniturePlacement? OpenMannequin
@@ -352,7 +350,7 @@ namespace Gordian.Engine.Ui
             {
                 lock (_sync) Push(StockUiMogHouse.LayoutFloorMenu, null, Array.Empty<string>(), null, null);
             }
-            NoticePosted?.Invoke(StockUiMogHouse.LayoutEntryNotice);
+            PostMoogleText(StockUiMogHouse.LayoutEntryMessage, StockUiMogHouse.LayoutEntryNotice);
         }
 
         /// <summary>
@@ -499,15 +497,15 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Layout on a menu, then a Mog Safe: the item list ("Mog Safe 21/80") of the safe's furnishings not placed yet (video at
-        /// 0:31). The pick goes in hand where retail starts it (<see cref="MogHouseLayoutState.HoldNew"/>). The list stands alone:
-        /// the Mog Safe / Mog Safe 2 picker and the menu under it close as it opens, so Cancel goes back to the grid (retail on local
-        /// LSB, 2026-12-12, #1150).
+        /// Layout on a menu, then a Mog Safe: the item list ("Mog Safe 21/80") of the safe's furnishings (video at 0:31),
+        /// those placed on the other floor left out. The pick goes in hand where retail starts it
+        /// (<see cref="MogHouseLayoutState.HoldNew"/>). The list stands alone: the Mog Safe / Mog Safe 2 picker and the menu under it
+        /// close as it opens, so Cancel goes back to the grid (retail on local LSB, 2026-12-12, #1150).
         /// </summary>
         private void OpenSafeList(StockUiOpenMenu from, ContainerId safe, string title)
         {
             RefreshFurniture();
-            var picker = new StockUiItemPicker(_ => SafeRows(safe), _ => 1, (row, _) => HoldFromSafe(row), title, Count: safe);
+            var picker = new StockUiItemPicker(_ => SafeRows(safe), _ => 1, (row, _) => HoldFromSafe(row), title, Count: safe, IsMogHouse: true);
             if (OpenItemPicker(from, SafeListX, picker) is not { } list) return;
             lock (_sync)
             {
@@ -522,7 +520,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// A Mog Safe's furnishings for Layout: placed ones in green, as equipped items are (round 2), and picking one takes it
-        /// up as Rearrange does; a piece on the other floor is greyed, and flowerpots on a second floor (LandSandBoat refuses them).
+        /// up as Rearrange does; a piece placed on the other floor is left out (retail on local LSB, 2026-12-23, #1619), and
+        /// flowerpots are greyed on a second floor (LandSandBoat refuses them).
         /// </summary>
         private List<StockUiItemRow> SafeRows(ContainerId safe)
         {
@@ -532,9 +531,9 @@ namespace Gordian.Engine.Ui
             {
                 var piece = layout.Pieces.FirstOrDefault(p => p.Container == safe && p.Slot == row.Slot);
                 if (piece.ItemId == 0) continue;
-                bool otherFloor = piece.Installed && piece.SecondFloor != layout.SecondFloor;
+                if (piece.Installed && piece.SecondFloor != layout.SecondFloor) continue;
                 bool pot = !piece.Installed && layout.SecondFloor && (layout.InfoFor(piece.ItemId).Flags & Gordian.Core.Resources.Tables.FurnitureFlags.Flowerpot) != 0;
-                rows.Add(row with { Equipped = piece.Installed, Greyed = otherFloor || pot, GreyedReason = otherFloor ? StockUiMogHouse.OtherFloorNotice : pot ? StockUiMogHouse.CellNotUsableNotice : null });
+                rows.Add(row with { Equipped = piece.Installed, Greyed = pot, GreyedReason = pot ? StockUiMogHouse.CellNotUsableNotice : null });
             }
             return rows;
         }
@@ -623,12 +622,6 @@ namespace Gordian.Engine.Ui
                 ItemLookup = ItemLookup,
                 ItemOwner = this,
             };
-            var greyed = new HashSet<int>();
-            for (int button = 1; button < StockUiMogHouse.UnequipAllButton; button++)
-            {
-                if (StockUiCheck.TryGetSlot(button, out var slot) && StockUiMogHouse.MannequinIndex(slot) < 0) greyed.Add(button);
-            }
-            window.SetGreyed(greyed);
             window.LabelImages = new Dictionary<int, UiShapeReference>
             {
                 [StockUiMogHouse.UnequipAllButton] = new(0, StockUiMogHouse.UnequipAllImage, StockUiParty.LabelGroup),
@@ -636,79 +629,97 @@ namespace Gordian.Engine.Ui
             window.SelectedButtonId = 1;
             lock (_sync)
             {
-                window.CompanionRows = MannequinRows(mannequin, null);
+                RefreshMannequinWindow(window, mannequin);
                 PushOpen(window);
             }
             Changed?.Invoke();
         }
 
         /// <summary>
-        /// The Storage's equipment for the window's list, for one slot or (null) all of it. What this mannequin wears there is green
-        /// and Confirm takes it off; what another mannequin wears is locked (the item's lock flag) and greyed.
+        /// The Storage's equipment for the window's list, for one slot or (null) all a mannequin can wear, in the Config's Inventory
+        /// Type order. What this mannequin wears in any slot is green, what another one wears grey, and both stay so whatever slot
+        /// the cursor is on (retail on local LSB, 2026-12-23, #1619). Who wears what is read from the mannequins, not from the
+        /// items' lock flags: LandSandBoat leaves the flag set after Unequip, and retail lists the item white again.
         /// </summary>
         private List<StockUiItemRow> MannequinRows(FurniturePlacement mannequin, EquipSlotId? slot)
         {
             var rows = new List<StockUiItemRow>();
             if (Inventory is not { } inventory) return rows;
-            var gear = MannequinGearOf(mannequin);
-            int index = slot is { } s ? StockUiMogHouse.MannequinIndex(s) : -1;
-            byte worn = index >= 0 ? gear[index] : (byte)0;
-            var items = inventory.SnapshotItems(ContainerId.Storage);
-            Array.Sort(items, (a, b) => a.Slot.CompareTo(b.Slot));
-            foreach (var item in items)
+            var worn = WornBy(mannequin);
+            var others = new HashSet<byte>();
+            foreach (var piece in MogHouseLayout.Pieces)
+            {
+                if (!MogHouseFurniture.IsMannequin(piece.ItemId) || (piece.Container == mannequin.Container && piece.Slot == mannequin.Slot)) continue;
+                others.UnionWith(WornBy(piece));
+            }
+            foreach (var item in inventory.SnapshotItems(ContainerId.Storage))
             {
                 if (item.ItemId == 0 || ItemLookup?.Invoke(item.ItemId) is not { } record || !StockUiItems.IsEquipment(record) || record.EquipSlotsMask == 0) continue;
                 if (slot is { } fit ? !StockUiItems.FitsSlot(record, fit) : !StockUiMogHouse.MannequinSlots.Any(m => StockUiItems.FitsSlot(record, (EquipSlotId)m.EquipBit))) continue;
-                bool here = worn != 0 && item.Slot == worn;
-                bool locked = item.LockFlag != ItemLockFlag.Normal && !here;
+                bool here = worn.Contains(item.Slot);
                 rows.Add(new StockUiItemRow(item.ItemId, record.Name, item.Count, ContainerId.Storage, item.Slot, Math.Max(1, (int)record.StackSize),
-                    Equipped: here || item.LockFlag == ItemLockFlag.Mannequin, Greyed: slot != null && locked, GreyedReason: locked ? StockUiMogHouse.LockedGearNotice : null));
+                    Equipped: here, Greyed: !here && others.Contains(item.Slot)));
             }
+            int type = SortType;
+            rows.Sort((a, b) => StockUiItems.CompareForSort(a, b, ItemLookup, type));
             return rows;
         }
 
-        /// <summary>Confirm in the Mannequin window: Unequip All, or a lit slot's list beside the grid.</summary>
+        /// <summary>The Storage slots of what a mannequin wears.</summary>
+        private HashSet<byte> WornBy(FurniturePlacement mannequin)
+        {
+            var gear = MannequinGearOf(mannequin);
+            var worn = new HashSet<byte>();
+            for (int i = 0; i < StockUiMogHouse.MannequinSlots.Count; i++)
+            {
+                if (gear[i] != 0) worn.Add(gear[i]);
+            }
+            return worn;
+        }
+
+        /// <summary>
+        /// Fills the Mannequin window: its list, and the slots a mannequin does not wear dim, as is Unequip All while it wears nothing
+        /// (retail on local LSB, 2026-12-23, #1619). Call under the lock.
+        /// </summary>
+        private void RefreshMannequinWindow(StockUiOpenMenu window, FurniturePlacement mannequin)
+        {
+            window.CompanionRows = MannequinRows(mannequin, null);
+            var greyed = new HashSet<int>();
+            for (int button = 1; button < StockUiMogHouse.UnequipAllButton; button++)
+            {
+                if (StockUiCheck.TryGetSlot(button, out var slot) && StockUiMogHouse.MannequinIndex(slot) < 0) greyed.Add(button);
+            }
+            if (WornBy(mannequin).Count == 0) greyed.Add(StockUiMogHouse.UnequipAllButton);
+            window.SetGreyed(greyed);
+        }
+
+        /// <summary>
+        /// Confirm in the Mannequin window: Unequip All, which asks first (No under the cursor), or a lit slot's list beside the
+        /// grid; a dim one only buzzes (<see cref="RefusesConfirm"/>). In a slot's list a white piece goes on and a green one,
+        /// whichever slot it is worn in, empties this slot (retail on local LSB, 2026-12-23, #1619).
+        /// </summary>
         private void ActivateMannequinWindow(StockUiOpenMenu window, UiMenuButton button)
         {
-            if (window.Mannequin is not { } mannequin || MogHouse is not { } house) return;
+            if (window.Mannequin is not { } mannequin || MogHouse is not { } house || window.IsGreyed(button.ButtonId)) return;
             if (button.ButtonId == StockUiMogHouse.UnequipAllButton)
             {
-                _ = SendMogHouseAsync(() => house.MannequinAsync(SubcontainerKind.UnequipAll, mannequin, SubcontainerSlotIndex.MainWeapon, 0), "Mannequin");
+                OpenYesNo(MenuText(StockUiMogHouse.UnequipAllMessage, StockUiMogHouse.UnequipAllPrompt), defaultYes: false, yes =>
+                {
+                    if (yes == true) _ = SendMogHouseAsync(() => house.MannequinAsync(SubcontainerKind.UnequipAll, mannequin, SubcontainerSlotIndex.MainWeapon, 0), "Mannequin");
+                });
                 return;
             }
-            if (!StockUiCheck.TryGetSlot(button.ButtonId, out var slot) || window.IsGreyed(button.ButtonId)) return;
+            if (!StockUiCheck.TryGetSlot(button.ButtonId, out var slot)) return;
             int index = StockUiMogHouse.MannequinIndex(slot);
             if (index < 0) return;
             var subSlot = StockUiMogHouse.MannequinSlots[index].Slot;
             var picker = new StockUiItemPicker(_ => MannequinRows(mannequin, slot), _ => 1, (row, count) =>
             {
-                byte worn = MannequinGearOf(mannequin)[index];
                 var close = Top;
                 if (close != null && close.Picker != null) CloseMenu(close);
-                _ = SendMogHouseAsync(() => house.MannequinAsync(row.Slot == worn ? SubcontainerKind.Unequip : SubcontainerKind.Equip, mannequin, subSlot, row.Slot), "Mannequin");
-            }, StockUiMogHouse.LayoutTitle, HelpTextId: StockUiMogHouse.MannequinHelp);
+                _ = SendMogHouseAsync(() => house.MannequinAsync(row.Equipped ? SubcontainerKind.Unequip : SubcontainerKind.Equip, mannequin, subSlot, row.Slot), "Mannequin");
+            }, StockUiMogHouse.LayoutTitle, IsMogHouse: true);
             OpenItemPicker(window, StockUiMogHouse.MannequinListX, picker);
-        }
-
-        /// <summary>The cursor in the Mannequin window passes over the dim slots to the next lit one. Call under the lock.</summary>
-        private bool TryMoveMannequin(InputAction direction)
-        {
-            if (_open.Length == 0 || _open[^1] is not { IsMannequinWindow: true } window || window.SelectedButton is not { } from) return false;
-            var at = from;
-            for (int step = 0; step < 4; step++)
-            {
-                int next = direction switch
-                {
-                    InputAction.MenuUp => at.NavUp, InputAction.MenuDown => at.NavDown, InputAction.MenuLeft => at.NavLeft, _ => at.NavRight,
-                };
-                if (next <= 0 || next == at.ButtonId || window.Menu.FindButton(next) is not { } button) break;
-                at = button;
-                if (window.IsGreyed(next)) continue;
-                window.SelectedButtonId = next;
-                SoundCue?.Invoke(StockUiSoundCue.CursorMove);
-                break;
-            }
-            return true;
         }
 
         /// <summary>The Storage item a mannequin wears in an equipment slot, or null.</summary>
@@ -719,17 +730,22 @@ namespace Gordian.Engine.Ui
             return storageSlot != 0 ? StorageItem(storageSlot) : null;
         }
 
-        /// <summary>Greys the Mog Safes' placed furniture in a View House list: it cannot leave the safe while it stands in the room (round 2).</summary>
+        /// <summary>
+        /// Greys the Mog Safes' placed furniture in a View House list: it cannot leave the safe while it stands in the room (round 2).
+        /// A piece on the home's other floor is marked for the list to draw it red (retail on local LSB, 2026-12-23, #1619).
+        /// PROVISIONAL: plain grey where no floor of the home is around (a rented room, or outside), which retail was not seen in.
+        /// </summary>
         private void GreyPlacedFurniture(List<StockUiItemRow> rows)
         {
             if (Inventory is not { } inventory) return;
+            bool? floor = MogHouse is { ShowsOwnFurniture: true } house ? house.OnSecondFloor : null;
             for (int i = 0; i < rows.Count; i++)
             {
                 var row = rows[i];
                 if (row.Container is not (ContainerId.MogSafe or ContainerId.MogSafe2) || !MogHouseFurniture.IsFurniture(row.ItemId, ItemLookup)) continue;
-                if (inventory.TryGetItem(row.Container, row.Slot, out var item) && FurniturePlacement.Read(item).Installed)
+                if (inventory.TryGetItem(row.Container, row.Slot, out var item) && FurniturePlacement.Read(item) is { Installed: true } piece)
                 {
-                    rows[i] = row with { Greyed = true };
+                    rows[i] = row with { Greyed = true, OnOtherFloor = floor is { } here && piece.SecondFloor != here };
                 }
             }
         }

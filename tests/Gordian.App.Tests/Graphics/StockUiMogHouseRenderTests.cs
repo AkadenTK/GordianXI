@@ -103,7 +103,7 @@ namespace Gordian.App.Tests.Graphics
 
             // The other layout menus and the away menu, each over its authored place.
             menus.CloseAll();
-            foreach (string name in new[] { StockUiMogHouse.LayoutFloorMenu, StockUiMogHouse.ClearAllMenu, StockUiMogHouse.LayoutMannequinMenu, StockUiMogHouse.AwayMoogleMenu, StockUiViewHouse.AwayMenuName, StockUiMogHouse.SafeMenu, StockUiMenuEntries.MainMenu })
+            foreach (string name in new[] { StockUiMogHouse.LayoutFloorMenu, StockUiMogHouse.ClearAllMenu, StockUiMogHouse.LayoutMannequinMenu, StockUiMogHouse.AwayMoogleMenu, StockUiViewHouse.HomeMenuName, StockUiViewHouse.AwayMenuName, StockUiMogHouse.SafeMenu, StockUiMenuEntries.MainMenu })
             {
                 menus.CloseAll();
                 Assert.True(menus.Open(name));

@@ -520,21 +520,25 @@ namespace Gordian.Core.Animation
 
         /// <summary>
         /// Loads an event motion bank onto the entity (opcode 0x5B; thread-safe): its routines play for event gestures
-        /// before the model's own. Loading the same bank again changes nothing. Returns whether the bank was new to the entity.
+        /// before the model's own, those of the bank loaded last first. A bank loaded again becomes the last: 0x5B names the bank
+        /// its routine is in, and two banks can have one of that name (Upper Jeuno event 10221 gives Tenzen <c>odo0</c> from
+        /// file 32531 after loading 49797, which has another, #456). Returns whether the bank was new to the entity.
         /// </summary>
         public bool AddEventMotionBank(EventMotionBank bank)
         {
             ArgumentNullException.ThrowIfNull(bank);
             var banks = _eventBanks;
+            int index = Array.IndexOf(banks, bank);
+            if (index >= 0 && index == banks.Length - 1) return false;
+            var next = new EventMotionBank[index < 0 ? banks.Length + 1 : banks.Length];
+            int count = 0;
             foreach (var loaded in banks)
             {
-                if (ReferenceEquals(loaded, bank)) return false;
+                if (!ReferenceEquals(loaded, bank)) next[count++] = loaded;
             }
-            var next = new EventMotionBank[banks.Length + 1];
-            banks.CopyTo(next, 0);
-            next[^1] = bank;
+            next[count] = bank;
             _eventBanks = next;
-            return true;
+            return index < 0;
         }
 
         /// <summary>Drops the event motion banks (the event ended; thread-safe).</summary>

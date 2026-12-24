@@ -1350,7 +1350,7 @@ namespace Gordian.App.Graphics
         /// until it came into view (#875: retail plays them from every direction, LSB West Sarutabaruta, 2026-12-08). The same
         /// claim of the frame's time, state and freeze rule as the drawn path, which takes over where this leaves off.
         /// </summary>
-        private static void AdvanceOffScreen(WorldEntity entity, EntityModel? entityModel, bool mounted, in MountFrame mountFrame,
+        internal static void AdvanceOffScreen(WorldEntity entity, EntityModel? entityModel, bool mounted, in MountFrame mountFrame,
             ResourceManager? resourceManager, uint localPlayerServerId, bool isLocalPlayerEngaged, bool isLocalPlayerKnockoutHeld,
             float deltaSeconds)
         {
@@ -1360,6 +1360,11 @@ namespace Gordian.App.Graphics
             bool isLocalPlayer = entity.ServerId == localPlayerServerId;
             bool engaged = isLocalPlayer ? isLocalPlayerEngaged : (entity.ClaimServerId != 0 || entity.AnimationState == 1);
             StepMotion(entity, frameSeconds, AnimationStateClassifier.Classify(entity, engaged, isLocalPlayer, knockoutHeld: isLocalPlayerKnockoutHeld), skinnedModel);
+            // A rider's steps follow its mount's gait (#1250).
+            if (mountFrame.Mount.IsMounted && resourceManager != null && resourceManager.TryLoadMountModel(mountFrame.Mount, out var mount) && mount != null)
+            {
+                StepMountMotion(entity, mountFrame, mount, engaged, isLocalPlayer, frameSeconds);
+            }
         }
 
         /// <summary>

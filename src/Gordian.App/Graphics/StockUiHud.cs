@@ -818,7 +818,14 @@ namespace Gordian.App.Graphics
             var layout = menus.MogHouseLayout;
             if (_font is not { } font || !layout.Active) return;
             var resources = _resources;
-            StockUiMogHouseLayoutWindow.Draw(renderer, library, layout, ViewProjection, id => resources?.TryLoadFurnitureModel(id) != null, Layout.EffectiveScale, width, height, Stopwatch.GetTimestamp());
+            // Mannequins and statues stand in the room as entities, with no footprint under them. The Mannequin window shows no Layout
+            // cursor on its mannequin (retail on local LSB, 2026-12-23, #1619).
+            if (menus.OpenMannequin == null)
+            {
+                StockUiMogHouseLayoutWindow.Draw(renderer, library, layout, ViewProjection,
+                    id => MogHouseFurniture.IsMannequin(id) || resources?.TryLoadFurnitureModel(id) != null || resources?.GetFurnitureActor(id) != null,
+                    Layout.EffectiveScale, width, height, Stopwatch.GetTimestamp());
+            }
             if (menus.OpenMenus.Count == 0)
             {
                 StockUiHelpBar.DrawOnScreen(renderer, library, font, _logFont, StockUiMogHouseLayoutWindow.Title, StockUiMogHouseLayoutWindow.HelpLine,
@@ -1110,8 +1117,9 @@ namespace Gordian.App.Graphics
                 for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].HidesActionCategories && (menu.Name.Equals(StockUiActionMenu.MagicCategoryMenu, StringComparison.OrdinalIgnoreCase)
                     || menu.Name.Equals(StockUiActionMenu.AbilityMenu, StringComparison.OrdinalIgnoreCase));
                 // A View House storage puts its Options window where the storage list was (#23, round 1 image-8); one only viewed
-                // has no options and leaves the list up (retail on local LSB, 2026-12-22, #1482).
-                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.Storage && menus.HasStorageOptions(open[j]) && StockUiViewHouse.IsStorageMenu(menu.Name);
+                // has no options and leaves the list up (retail on local LSB, 2026-12-22, #1482). The main menu goes too, since the options
+                // may leave it clear (2026-12-23, #1619).
+                for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.Storage && menus.HasStorageOptions(open[j]) && (StockUiViewHouse.IsStorageMenu(menu.Name) || menu.PageRing.Count > 0);
                 // The Recycling Bin's list shows no options beside it (retail on local LSB, 2026-12-19, #1428).
                 for (int j = i + 1; j < open.Count && !covered; j++) covered = open[j].ItemListKind == StockUiItemListKind.RecycleBin && menu.IsItemOptions;
                 if (covered) continue;

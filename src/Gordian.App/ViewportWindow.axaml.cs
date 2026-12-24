@@ -798,10 +798,11 @@ namespace Gordian.App
 
             // Assignment owns the press before any chat shortcut or Full type-to-chat interpretation.
             // IsCapturingKeyboard also covers the assigned key's repeats until every key is released. A character key pressed alone
-            // over an assignment window is the pointed row's new key (#1543), unless the menus are hidden.
+            // over an assignment window is the pointed row's new key (#1543), unless the menus are hidden. An open chat line has
+            // the keyboard before either: an event's number or password prompt can open it over a waiting row (#1612).
             bool menusShown = !session.ActionService.UiVisibility.IsHidden(StockUiElement.Menus);
-            if (session.ActionService.Menus.IsCapturingKeyboard
-                || (menusShown && session.ActionService.Menus.TakesCharacterKeys && !session.Chat.Input.IsOpen && mods == InputModifiers.None && KeyboardAssignments.IsCharacterKey(gKey)))
+            if (!session.Chat.Input.IsOpen && (session.ActionService.Menus.IsCapturingKeyboard
+                || (menusShown && session.ActionService.Menus.TakesCharacterKeys && mods == InputModifiers.None && KeyboardAssignments.IsCharacterKey(gKey))))
             {
                 session.InputState.SetModifiers(mods);
                 session.InputState.SetKeyDown(AvaloniaInputMapper.ToGordianKey(e.Key, e.PhysicalKey));
@@ -864,7 +865,14 @@ namespace Gordian.App
             // Space opens the input line over a target, a menu (the engaged command menu included), an event or a
             // selected log, as retail does (#780). No chat key opens it while an event's message mode hides the log it is
             // drawn on (Space is then Confirm). Enter is never a chat key (#673).
-            if (gKey != GordianKey.None && !chatHidden && !session.Events.HidesLog
+            // Nor does any over a Key Assignment window, where retail's Space does nothing (local LSB, 2026-12-23, #1612).
+            bool overKeyAssignment = menusShown && session.ActionService.Menus.TakesCharacterKeys;
+            if (overKeyAssignment && gKey == GordianKey.Space && mods == InputModifiers.None)
+            {
+                e.Handled = true;
+                return;
+            }
+            if (gKey != GordianKey.None && !chatHidden && !overKeyAssignment && !session.Events.HidesLog
                 && chat.TryOpen(gKey, mods, session.Locomotion.Profile, e.KeySymbol))
             {
                 e.Handled = true;
@@ -873,7 +881,7 @@ namespace Gordian.App
 
             // Full-size typing starts the line before gameplay sees the key, but only platform TextInput inserts
             // the character, preserving the platform's layout, Shift and Caps Lock handling.
-            if (!chatHidden && typed && chat.TryOpenForTyping(gKey, mods, session.Locomotion.Profile)) return;
+            if (!chatHidden && !overKeyAssignment && typed && chat.TryOpenForTyping(gKey, mods, session.Locomotion.Profile)) return;
 
             // Escape locks an unlocked stock UI (once no menu is open for it to cancel first).
             if (e.Key == Key.Escape && !(menusShown && session.ActionService.Menus.IsOpen) && session.ActionService.UiDrag.Unlocked)

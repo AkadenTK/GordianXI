@@ -126,7 +126,7 @@ namespace Gordian.App.Graphics
                             if (!IsGlyph(part)) renderer.DrawPart(part, bx, by, s);
                         }
                     }
-                    else if ((menu.IsMannequinWindow || (menu.ConfigPage != null && !TryGetGreyedLabel(library, button, out _)))
+                    else if (((menu.IsMannequinWindow && button.ButtonId != StockUiMogHouse.UnequipAllButton) || (menu.ConfigPage != null && !TryGetGreyedLabel(library, button, out _)))
                         && menu.IsGreyed(button.ButtonId))
                     {
                         // The slots a mannequin does not wear are dim (image-49), and so is a config choice that cannot be
@@ -134,10 +134,11 @@ namespace Gordian.App.Graphics
                         // 2026-12-12, #1146). Style Lock's two choices have one (2026-12-21, #1480).
                         renderer.DrawImage(label, bx, by, s, DimLabel);
                     }
-                    else if ((menu.IsJobChangeMenu || menu.IsSynthesisGrid) && menu.IsGreyed(button.ButtonId))
+                    else if ((menu.IsJobChangeMenu || menu.IsSynthesisGrid || menu.IsMannequinWindow) && menu.IsGreyed(button.ButtonId))
                     {
                         // Support Job before the character has one: the DAT has no greyed image for it, so the client darkens
-                        // the label, under the cursor too (#1284); so is OK on a History recipe short of an item (#1412).
+                        // the label, under the cursor too (#1284); so is OK on a History recipe short of an item (#1412)
+                        // and Unequip All on a mannequin wearing nothing (retail on local LSB, 2026-12-23, #1619).
                         foreach (var part in label.Parts)
                         {
                             UiColor? tint = part.BlendMode != UiBlendMode.Alpha ? null

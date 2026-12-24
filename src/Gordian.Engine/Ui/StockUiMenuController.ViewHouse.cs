@@ -39,9 +39,17 @@ namespace Gordian.Engine.Ui
         /// </summary>
         public const string AwayMenuName = "storage2";
 
-        /// <summary>Whether a menu is a list of storages: the main menu's View House or a travelling moogle's.</summary>
+        /// <summary>
+        /// The Mog House moogle's storages (<c>storage</c>, 112 x 248 at 16,80, on the log; menu DAT read 2026-12-23): <c>storage2</c>'s
+        /// rows with Storage third (buttons 1-15; help 355). Retail opens it from the Mog House menu's Storage (the maintainer's
+        /// capture, 2026-11-07, San d'Oria; local LSB, 2026-12-23, Bastok Mines, #1596).
+        /// </summary>
+        public const string HomeMenuName = "storage";
+
+        /// <summary>Whether a menu is a list of storages: the main menu's View House, the Mog House moogle's or a travelling moogle's.</summary>
         public static bool IsStorageMenu(string name) =>
-            name.Equals(MenuName, StringComparison.OrdinalIgnoreCase) || name.Equals(AwayMenuName, StringComparison.OrdinalIgnoreCase);
+            name.Equals(MenuName, StringComparison.OrdinalIgnoreCase) || name.Equals(HomeMenuName, StringComparison.OrdinalIgnoreCase)
+            || name.Equals(AwayMenuName, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>The storage's options (<c>itmsortw</c>): Auto (1), Manual (2), Switch (3).</summary>
         public const string OptionsMenu = "itmsortw";
@@ -74,6 +82,15 @@ namespace Gordian.Engine.Ui
             (13, ContainerId.Wardrobe6), (14, ContainerId.Wardrobe7), (15, ContainerId.Wardrobe8),
         };
 
+        /// <summary><c>storage</c>'s buttons by storage.</summary>
+        private static readonly (int Button, ContainerId Container)[] HomeButtons =
+        {
+            (1, ContainerId.MogSafe), (2, ContainerId.MogSafe2), (3, ContainerId.Storage), (4, ContainerId.MogLocker),
+            (5, ContainerId.MogSatchel), (6, ContainerId.MogSack), (7, ContainerId.MogCase), (8, ContainerId.Wardrobe),
+            (9, ContainerId.Wardrobe2), (10, ContainerId.Wardrobe3), (11, ContainerId.Wardrobe4), (12, ContainerId.Wardrobe5),
+            (13, ContainerId.Wardrobe6), (14, ContainerId.Wardrobe7), (15, ContainerId.Wardrobe8),
+        };
+
         /// <summary><c>storage2</c>'s buttons by storage.</summary>
         private static readonly (int Button, ContainerId Container)[] AwayButtons =
         {
@@ -84,6 +101,7 @@ namespace Gordian.Engine.Ui
         };
 
         public static IReadOnlyList<(int Button, ContainerId Container)> Storages => Buttons;
+        public static IReadOnlyList<(int Button, ContainerId Container)> HomeStorages => HomeButtons;
         public static IReadOnlyList<(int Button, ContainerId Container)> AwayStorages => AwayButtons;
 
         public static bool TryGetStorage(int button, out ContainerId container)
@@ -112,7 +130,7 @@ namespace Gordian.Engine.Ui
         public static bool IsWardrobe(ContainerId container) =>
             container == ContainerId.Wardrobe || container is >= ContainerId.Wardrobe2 and <= ContainerId.Wardrobe8;
 
-        /// <summary>The moogle's "I'll look after your items, kupo!" as a storage opens in the Mog House (ROM/27/76).</summary>
+        /// <summary>The moogle's "I'll look after your items, kupo!" as a storage opens on the Mog House's first floor (ROM/27/76).</summary>
         public const int MoogleMessage = 46;
         public const string MoogleFallback = "I'll look after your items, kupo!";
 
@@ -201,16 +219,19 @@ namespace Gordian.Engine.Ui
             list.ItemListKind != StockUiItemListKind.Storage || list.StoragePartner != null;
 
         /// <summary>
-        /// Opens the list of storages over the main menu or a moogle's (a travelling moogle has its own), the storages the server has
-        /// not given greyed. Call under the lock.
+        /// Opens the list of storages over the main menu or a moogle's (the Mog House's and a travelling one's each have their own),
+        /// the storages the server has not given greyed. Call under the lock.
         /// </summary>
         private StockUiOpenMenu? OpenViewHouse(StockUiOpenMenu from)
         {
-            bool away = from.Name.Equals(StockUiMogHouse.AwayMoogleMenu, StringComparison.OrdinalIgnoreCase);
-            var menu = Push(away ? StockUiViewHouse.AwayMenuName : StockUiViewHouse.MenuName, from, Array.Empty<string>(), null, null);
+            var (name, storages) =
+                from.Name.Equals(StockUiMogHouse.MoogleMenu, StringComparison.OrdinalIgnoreCase) ? (StockUiViewHouse.HomeMenuName, StockUiViewHouse.HomeStorages)
+                : from.Name.Equals(StockUiMogHouse.AwayMoogleMenu, StringComparison.OrdinalIgnoreCase) ? (StockUiViewHouse.AwayMenuName, StockUiViewHouse.AwayStorages)
+                : (StockUiViewHouse.MenuName, StockUiViewHouse.Storages);
+            var menu = Push(name, from, Array.Empty<string>(), null, null);
             if (menu == null) return null;
             var greyed = new HashSet<int>();
-            foreach (var (button, container) in away ? StockUiViewHouse.AwayStorages : StockUiViewHouse.Storages)
+            foreach (var (button, container) in storages)
             {
                 // The Mog Locker is never greyed: retail opens it with no slots or no lease ("Locker 0/0", #1200; XiPackets 0x001C). Nor
                 // is Storage with no slots ("Storage 0/0", local LSB, 2026-12-22, #1482).
@@ -243,8 +264,8 @@ namespace Gordian.Engine.Ui
                 PushOpen(menu);
             }
             if (IsLockedLocker(container)) ErrorPosted?.Invoke(StockUiViewHouse.LockerNoAccessMessage);
-            // Every storage, each time it opens, but only in the Mog House: a travelling moogle's Storage prints nothing (retail on
-            // local LSB, 2026-12-22, #1482).
+            // Every storage, each time it opens, but only on the Mog House's first floor: a travelling moogle's Storage prints nothing
+            // (retail on local LSB, 2026-12-22, #1482), nor does one on the second floor (2026-12-23, #1619).
             else if (InMogHouse?.Invoke() == true) PostMoogleLine(StockUiViewHouse.MoogleMessage, StockUiViewHouse.MoogleFallback);
             Changed?.Invoke();
             return menu;
@@ -254,10 +275,11 @@ namespace Gordian.Engine.Ui
         /// Confirm on a View House item: C2S 0x029 moves it to the other list's first free slot (the storage's item to the
         /// inventory, the inventory's to the storage), a stack after the quantity prompt asks how many. A greyed row does nothing
         /// but buzz (<see cref="RefusesConfirm"/>): in a storage only viewed here, with the other side full, and a worn or placed
-        /// item (retail on local LSB, 2026-12-22, #1482).
+        /// item (retail on local LSB, 2026-12-22, #1482). A piece placed on the home's other floor says so (2026-12-23, #1619).
         /// </summary>
         private void MoveFromStorage(StockUiOpenMenu list, StockUiItemRow row)
         {
+            if (row.OnOtherFloor) ReplyPosted?.Invoke(MenuText(StockUiMogHouse.OtherFloorMessage, StockUiMogHouse.OtherFloorNotice));
             if (row.Greyed) return;
             if (ItemMove == null)
             {

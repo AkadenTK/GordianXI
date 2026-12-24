@@ -482,6 +482,8 @@ namespace Gordian.Engine.Ui
             // Remodel's "Make changes?" stands over the house styles' right part, and the list stays drawn under it (retail on
             // local LSB, 2026-12-20, #1483).
             if (IsPrompt && other.Name.Equals(StockUiMogHouse.StyleListMenu, StringComparison.OrdinalIgnoreCase)) return false;
+            // The Mannequin window stays drawn beside Unequip All's question (retail on local LSB, 2026-12-23, #1619).
+            if (IsPrompt && other.IsMannequinWindow) return false;
             // An objective's page stays up over the log's "Your progress will be reset ..." question (retail on local LSB,
             // 2026-12-22, #1525).
             if (IsPrompt && other.QuestLogView == StockUiQuestLogView.RoeDetail) return false;
@@ -1886,7 +1888,7 @@ namespace Gordian.Engine.Ui
             bool changed = false;
             (StockUiSettingKey Key, int Value)? edit = null;
             bool pageMoved;
-            lock (_sync) pageMoved = TryMoveStatusPage(direction) || TryMoveJobPointPage(direction) || TryMoveRoeCategory(direction) || TryMoveStorageSide(direction) || TryMoveQuestLog(direction) || TryMoveMannequin(direction);
+            lock (_sync) pageMoved = TryMoveStatusPage(direction) || TryMoveJobPointPage(direction) || TryMoveRoeCategory(direction) || TryMoveStorageSide(direction) || TryMoveQuestLog(direction);
             if (pageMoved)
             {
                 Changed?.Invoke();
@@ -3157,7 +3159,7 @@ namespace Gordian.Engine.Ui
         /// guild's stock, or one the shop will not buy), for which retail plays se4 and nothing else (#1012); or an action list's
         /// row the list refuses (<see cref="RowRefusal"/>), for which retail plays se4 before its line (#1072); or a greyed item
         /// row or the synthesis grid's OK with nothing it can make (#1411); or a treasure row you passed on or a greyed Cast Lot
-        /// or Pass (#1541).
+        /// or Pass (#1541); or a dim slot of the Mannequin window or a greyed row of its lists (#1619).
         /// </summary>
         private bool RefusesConfirm()
         {
@@ -3170,6 +3172,8 @@ namespace Gordian.Engine.Ui
             // Support Job before the character has one (retail, maintainer's check 2026-12-16, #1284).
             if (top is { IsJobChangeMenu: true }) return top.IsGreyed(top.SelectedButtonId);
             if (top is { IsDeliveryWindow: true }) return RefusesDelivery(top);
+            if (top is { IsMannequinWindow: true }) return top.IsGreyed(top.SelectedButtonId);
+            if (top is { Picker.IsMogHouse: true }) return top.SelectedItemRow is { Greyed: true };
             // A treasure row you passed on, and a greyed Cast Lot (retail se4 on local LSB, 2026-12-22, #1541).
             if (top is { IsTreasureList: true }) return top.SelectedTreasureRow is { Entry: TreasureEntryKind.Pass };
             if (top is { TreasureActionSlot: not null }) return top.IsGreyed(top.SelectedButtonId);
@@ -3397,6 +3401,12 @@ namespace Gordian.Engine.Ui
 
         #region Mouse
 
+        /// <summary>
+        /// Whether the chat line is open. The menus under it then ignore clicks, hovering and the wheel, as retail's do
+        /// (local LSB, 2026-12-23, #1612).
+        /// </summary>
+        public Func<bool>? ChatLineOpen { get; set; }
+
         private volatile StockUiMenuPlacement[] _placements = Array.Empty<StockUiMenuPlacement>();
         private MouseButton _pressesTaken;
         private StockUiOpenMenu? _sliderMenu;
@@ -3432,6 +3442,7 @@ namespace Gordian.Engine.Ui
             if (_suspended) return false;
             (StockUiSettingKey Key, int Value)? edit = null;
             bool changed = false, hovered = false, over;
+            bool chatOpen = ChatLineOpen?.Invoke() == true;
             lock (_sync)
             {
                 if (_sliderMenu != null && _sliderButton != null && ReferenceEquals(Top, _sliderMenu))
@@ -3439,7 +3450,7 @@ namespace Gordian.Engine.Ui
                     edit = SliderValueAt(_sliderMenu, _sliderPlacement, _sliderButton, x);
                 }
                 over = TryHit(x, y, out var menu, out var button, out _);
-                if (_sliderMenu == null && over && button != null && menu!.TakesDeliveryPointer(button.ButtonId, click: false) && ReferenceEquals(menu, Top) && !IsPageArrow(menu!, button) && !IsQuestLogArrow(menu!, button)
+                if (_sliderMenu == null && !chatOpen && over && button != null && menu!.TakesDeliveryPointer(button.ButtonId, click: false) && ReferenceEquals(menu, Top) && !IsPageArrow(menu!, button) && !IsQuestLogArrow(menu!, button)
                     && !menu!.IsQuantity && menu.SelectedButtonId != button.ButtonId)
                 {
                     menu.SelectedButtonId = button.ButtonId;
@@ -3458,7 +3469,8 @@ namespace Gordian.Engine.Ui
         /// open menu window), in which case it is not game input. Left on an entry selects and activates it (a
         /// parent menu still on screen first closes the windows opened from it; a slider takes the value under the
         /// pointer and follows it until release; a page arrow turns the page); right over a menu cancels, as the
-        /// Cancel key does. Each plays the sound its key would (retail, #1075).
+        /// Cancel key does. Each plays the sound its key would (retail, #1075). While the chat line is open
+        /// (<see cref="ChatLineOpen"/>) the press only stops there.
         /// </summary>
         public bool OnMouseDown(MouseButton mouseButton, float x, float y)
         {
@@ -3467,10 +3479,12 @@ namespace Gordian.Engine.Ui
             (StockUiSettingKey Key, int Value)? edit = null;
             bool activate = false, changed = false;
             StockUiSoundCue? cue = null;
+            bool chatOpen = ChatLineOpen?.Invoke() == true;
             lock (_sync)
             {
                 if (!TryHit(x, y, out var menu, out var button, out var placement)) return false;
                 _pressesTaken |= mouseButton;
+                if (chatOpen) return true;
                 if (button != null && !menu!.TakesDeliveryPointer(button.ButtonId, click: true)) button = null;
                 // A right press cancels (below, outside the lock); a left press on a window's body only stops there.
                 if (mouseButton == MouseButton.Left && button != null && menu != null)
@@ -3566,15 +3580,17 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The mouse wheel turned over the screen (<paramref name="delta"/> in notches, positive away from the
         /// player). Over a scrolling list it scrolls by one entry a notch (no wrap); over any other menu it is only
-        /// swallowed (not the camera's zoom). Returns true when the pointer is over an open menu.
+        /// swallowed (not the camera's zoom), as over any menu while the chat line is open. Returns true when the pointer is over an open menu.
         /// </summary>
         public bool OnMouseWheel(float x, float y, float delta)
         {
             if (CursorHasInput) return false;
             bool changed = false;
+            bool chatOpen = ChatLineOpen?.Invoke() == true;
             lock (_sync)
             {
                 if (!TryHit(x, y, out var menu, out _, out _)) return false;
+                if (chatOpen) return true;
                 if (menu is { IsQuantity: true } && delta != 0)
                 {
                     int steps = Math.Max(1, (int)Math.Round(Math.Abs(delta)));
@@ -3597,11 +3613,12 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>
-        /// Whether a screen point is over an entry the pointer can click (retail then shows its hover pointer).
+        /// Whether a screen point is over an entry the pointer can click (retail then shows its hover pointer); none is while
+        /// the chat line is open.
         /// </summary>
         public bool IsOverEntry(float x, float y)
         {
-            if (_open.Length == 0) return false;
+            if (_open.Length == 0 || ChatLineOpen?.Invoke() == true) return false;
             lock (_sync) return TryHit(x, y, out _, out var button, out _) && button != null;
         }
 

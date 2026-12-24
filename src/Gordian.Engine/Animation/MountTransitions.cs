@@ -89,6 +89,16 @@ namespace Gordian.Engine.Animation
         /// <summary>The chocobo rider's <c>coff</c>: <c>ch1</c> 104 ticks then <c>ch2</c> 72.</summary>
         public const int ChocoboRiderDismountTicks = 180;
 
+        /// <summary>The <c>coff</c> of a rider on any other mount: it stands idle (<c>idl</c>) for 80 ticks.</summary>
+        public const int OtherRiderDismountTicks = 80;
+
+        /// <summary>
+        /// How long <paramref name="mount"/>'s rider takes to get off (its <c>coff</c>), in seconds: the mount's music plays on
+        /// that long (#1247).
+        /// </summary>
+        public static float RiderDismountSeconds(in MountAppearance mount) =>
+            (mount.RidesChocobo ? ChocoboRiderDismountTicks : OtherRiderDismountTicks) / EntityAnimationState.RoutineTicksPerSecond;
+
         /// <summary>How a leaving mount moves and fades (60 Hz ticks, yalms), read from its <c>coff</c>.</summary>
         public readonly record struct DepartProfile(int TotalTicks, int MoveStart, int MoveTicks, float MoveYalms, int FadeStart, int FadeTicks);
 

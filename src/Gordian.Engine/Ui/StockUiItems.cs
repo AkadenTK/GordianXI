@@ -92,6 +92,9 @@ namespace Gordian.Engine.Ui
         /// <summary>A linkshell item's colour (<see cref="StockUiItems.LinkshellColorOf"/>): its icon is drawn in it; 0 for other items.</summary>
         public ushort LinkshellColor { get; init; }
 
+        /// <summary>A furnishing placed on the home's other floor, in a Mog Safe's storage list: greyed, drawn red (#1619).</summary>
+        public bool OnOtherFloor { get; init; }
+
         /// <summary>
         /// A temporary item (the Temporary Items container, LandSandBoat location 3: what a battlefield or Assault gives for
         /// that run). Retail lists these at the top of the Items lists with a pale peach name (#596).
@@ -691,7 +694,7 @@ namespace Gordian.Engine.Ui
         }
 
         /// <summary>Two rows in the order of the Config's Inventory Type (<see cref="AutoOrder"/>), equal items by slot.</summary>
-        private static int CompareForSort(in StockUiItemRow a, in StockUiItemRow b, Func<ushort, ItemRecord?>? lookup, int type)
+        internal static int CompareForSort(in StockUiItemRow a, in StockUiItemRow b, Func<ushort, ItemRecord?>? lookup, int type)
         {
             int by = type == 2
                 ? string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase)

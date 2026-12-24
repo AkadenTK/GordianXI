@@ -9,6 +9,22 @@ using Gordian.Core.Diagnostics;
 
 namespace Gordian.Core.Resources.Vfs
 {
+    /// <summary>What <see cref="VfsConfig.Load"/> found.</summary>
+    public enum VfsConfigLoad
+    {
+        /// <summary>The file was read.</summary>
+        Loaded,
+
+        /// <summary>There is no file yet.</summary>
+        Missing,
+
+        /// <summary>The file is there but cannot be read now, such as while another program saves it.</summary>
+        Unreadable,
+
+        /// <summary>The file was read but is not valid JSON, such as after a slip in a hand edit.</summary>
+        Invalid,
+    }
+
     /// <summary>
     /// Configuration data contract for vfs.json.
     /// Manages user activation toggles and priority stacking for legacy DAT packs and modern asset packs.
@@ -30,32 +46,46 @@ namespace Gordian.Core.Resources.Vfs
         [JsonPropertyName("assets")]
         public List<VfsPackEntry> Assets { get; set; } = new();
 
-        public static VfsConfig LoadOrCreate(string configPath)
+        /// <summary>
+        /// Reads <c>vfs.json</c>. <paramref name="config"/> holds the defaults unless the answer is
+        /// <see cref="VfsConfigLoad.Loaded"/>; after <see cref="VfsConfigLoad.Unreadable"/> or
+        /// <see cref="VfsConfigLoad.Invalid"/> they must not be saved over the player's file (#1621).
+        /// </summary>
+        /// <param name="configPath">The file to read.</param>
+        /// <param name="config">The settings read, or the defaults.</param>
+        /// <param name="retry">True when trying again after a failure already logged: another one is logged as Debug.</param>
+        public static VfsConfigLoad Load(string configPath, out VfsConfig config, bool retry = false)
         {
-            if (File.Exists(configPath))
-            {
-                try
-                {
-                    string json = File.ReadAllText(configPath);
-                    var loaded = JsonSerializer.Deserialize<VfsConfig>(json, JsonOptions);
-                    if (loaded != null)
-                    {
-                        return loaded;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    GordianLog.Error(LogCategories.Vfs, $"Failed to parse vfs.json from {configPath}: {ex.Message}");
-                }
-            }
+            config = new VfsConfig();
+            if (!File.Exists(configPath)) return VfsConfigLoad.Missing;
 
-            return new VfsConfig();
+            try
+            {
+                config = JsonSerializer.Deserialize<VfsConfig>(File.ReadAllText(configPath), JsonOptions)
+                         ?? throw new JsonException("it holds no settings.");
+                return VfsConfigLoad.Loaded;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                string message = $"Could not read vfs.json from {configPath}: {ex.Message}";
+                if (retry) GordianLog.Debug(LogCategories.Vfs, message);
+                else GordianLog.Warn(LogCategories.Vfs, message);
+                return VfsConfigLoad.Unreadable;
+            }
+            catch (Exception ex)
+            {
+                string message = $"Failed to parse vfs.json from {configPath}: {ex.Message}";
+                if (retry) GordianLog.Debug(LogCategories.Vfs, message);
+                else GordianLog.Error(LogCategories.Vfs, message);
+                return VfsConfigLoad.Invalid;
+            }
         }
 
         /// <summary>Writes <c>vfs.json</c>; false (and an error logged) when it cannot be written.</summary>
         /// <param name="configPath">The file to write.</param>
         /// <param name="text">The text written (empty when nothing was), so the caller need not read the file back.</param>
-        public bool TrySave(string configPath, out string text)
+        /// <param name="retry">True when trying again after a failure already logged: another one is logged as Debug.</param>
+        public bool TrySave(string configPath, out string text, bool retry = false)
         {
             text = string.Empty;
             try
@@ -73,7 +103,9 @@ namespace Gordian.Core.Resources.Vfs
             }
             catch (Exception ex)
             {
-                GordianLog.Error(LogCategories.Vfs, $"Failed to save vfs.json to {configPath}: {ex.Message}");
+                string message = $"Failed to save vfs.json to {configPath}: {ex.Message}";
+                if (retry) GordianLog.Debug(LogCategories.Vfs, message);
+                else GordianLog.Error(LogCategories.Vfs, message);
                 return false;
             }
         }

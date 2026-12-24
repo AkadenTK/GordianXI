@@ -57,7 +57,11 @@ namespace Gordian.App.Tests.ViewModels
 
         private string Resolved() => _vfs.TryResolveDat("ROM/1/1.DAT", out var asset) && asset != null ? asset.ReadAllText() : "<missing>";
 
-        private VfsConfig Saved() => VfsConfig.LoadOrCreate(Path.Combine(_resources, VirtualFileSystem.ConfigFileName));
+        private VfsConfig Saved()
+        {
+            VfsConfig.Load(Path.Combine(_resources, VirtualFileSystem.ConfigFileName), out var config);
+            return config;
+        }
 
         [Fact]
         public void ShowingThePage_ListsThePacksInPriorityOrder()
@@ -103,6 +107,31 @@ namespace Gordian.App.Tests.ViewModels
             Assert.Equal(["C", "A", "B"], page.DatPacks.Select(r => r.Id));
             Assert.Equal("in use", page.DatPacks[0].StateText);
             Assert.False(page.IsReloadPending);
+        }
+
+        /// <summary>Reload DATs says when it kept the old settings because <c>vfs.json</c> could not be used (#1621).</summary>
+        [Fact]
+        public void ReloadDats_SaysWhenVfsJsonCouldNotBeUsed()
+        {
+            var page = Page();
+            string config = Path.Combine(_resources, VirtualFileSystem.ConfigFileName);
+            string good = File.ReadAllText(config);
+
+            using (new FileStream(config, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                page.ReloadDatsCommand.Execute(null);
+            }
+            Assert.Contains("vfs.json could not be read, so the mod settings are unchanged for now; it is tried again", page.StatusText, StringComparison.Ordinal);
+
+            File.WriteAllText(config, "{ \"dats\": [");
+            page.ReloadDatsCommand.Execute(null);
+            Assert.Contains("vfs.json has a mistake in it, so the mod settings are unchanged", page.StatusText, StringComparison.Ordinal);
+            Assert.Equal("A", Resolved());
+
+            File.WriteAllText(config, good);
+            page.ReloadDatsCommand.Execute(null);
+            Assert.StartsWith("DATs reloaded", page.StatusText, StringComparison.Ordinal);
+            Assert.DoesNotContain("unchanged", page.StatusText, StringComparison.Ordinal);
         }
 
         [Fact]
