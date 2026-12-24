@@ -30,6 +30,12 @@ namespace Gordian.Core.Resources.Vfs
         void Reload();
 
         /// <summary>
+        /// What the last reload found in <c>vfs.json</c>. After <see cref="VfsConfigLoad.Unreadable"/> or
+        /// <see cref="VfsConfigLoad.Invalid"/> it kept the settings it had (#1621), so an edit to the file is not in use.
+        /// </summary>
+        VfsConfigLoad ConfigLoad { get; }
+
+        /// <summary>
         /// The <c>hotReload</c> switch in <c>vfs.json</c> as last read or saved; every reload and every Mods page Save
         /// applies it (#382).
         /// </summary>
@@ -58,7 +64,8 @@ namespace Gordian.Core.Resources.Vfs
         /// Writes the Mods settings page's switches and pack order to <c>vfs.json</c> (#382). With the saved
         /// <c>hotReload</c> on it reloads, as a hot reload of that save would; with it off the packs stay as they are
         /// until a reload (<see cref="IsReloadPending"/>), and only the hot reload watcher is stopped. False when there
-        /// is no resources folder or the file cannot be written; nothing changes then.
+        /// is no resources folder or the file cannot be read or written, or does not parse and cannot be copied
+        /// to <c>vfs.json.bad</c> first; nothing changes then.
         /// </summary>
         bool SaveSettings(VfsSettings settings);
 

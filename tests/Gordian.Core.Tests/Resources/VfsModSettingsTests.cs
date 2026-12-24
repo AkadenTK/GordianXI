@@ -150,7 +150,7 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(1, reloads);
             Assert.False(vfs.IsReloadPending);
             Assert.Equal("b", ReadResolved(vfs));
-            var saved = VfsConfig.LoadOrCreate(ConfigPath);
+            VfsConfig.Load(ConfigPath, out var saved);
             Assert.Equal(["B", "A"], saved.Dats.Select(d => d.Id));
             Assert.All(saved.Dats, d => Assert.True(d.Enabled));
             Assert.True(saved.Dats[0].Priority > saved.Dats[1].Priority);
@@ -159,6 +159,109 @@ namespace Gordian.Core.Tests.Resources
             Assert.True(vfs.SaveSettings(new VfsSettings(true, true, [new VfsPackChoice("B", false), new VfsPackChoice("A", false)], [])));
             Assert.Equal("base", ReadResolved(vfs));
             Assert.Empty(vfs.ActiveDatPacks);
+        }
+
+        /// <summary>A Save while another program has vfs.json locked fails and leaves the file as it was (#1621).</summary>
+        [Fact]
+        public void SaveSettings_WhileVfsJsonCannotBeRead_Fails_AndChangesNothing()
+        {
+            MakeDatPack("A", "a");
+            WriteConfig(false, ("A", true, 20));
+            using var vfs = new VirtualFileSystem(_game, _resources);
+            string before = File.ReadAllText(ConfigPath);
+            int writes = 0;
+            vfs.ConfigWriting = () => writes++;
+
+            using (new FileStream(ConfigPath, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.False(vfs.SaveSettings(new VfsSettings(true, false, [new VfsPackChoice("A", false)], [])));
+            }
+
+            Assert.Equal(0, writes);
+            Assert.Equal(before, File.ReadAllText(ConfigPath));
+            Assert.False(vfs.IsReloadPending);
+        }
+
+        /// <summary>A Save replaces a vfs.json that does not parse with what the page shows, and keeps a copy of it (#1621).</summary>
+        [Fact]
+        public void SaveSettings_ReplacesAVfsJsonThatDoesNotParse()
+        {
+            MakeDatPack("A", "a");
+            WriteConfig(false, ("A", false, 20));
+            using var vfs = new VirtualFileSystem(_game, _resources);
+            File.WriteAllText(ConfigPath, "{ \"dats\": [");
+
+            Assert.True(vfs.SaveSettings(new VfsSettings(true, false, [new VfsPackChoice("A", true)], [])));
+
+            Assert.Equal(VfsConfigLoad.Loaded, VfsConfig.Load(ConfigPath, out var saved));
+            Assert.True(Assert.Single(saved.Dats).Enabled);
+            Assert.Equal("{ \"dats\": [", File.ReadAllText(ConfigPath + ".bad"));
+        }
+
+        /// <summary>A broken vfs.json that cannot be copied aside is not replaced (#1621).</summary>
+        [Fact]
+        public void SaveSettings_LeavesABrokenVfsJson_WhenItCannotBeCopiedAside()
+        {
+            MakeDatPack("A", "a");
+            WriteConfig(false, ("A", false, 20));
+            using var vfs = new VirtualFileSystem(_game, _resources);
+            File.WriteAllText(ConfigPath, "{ \"dats\": [");
+            Directory.CreateDirectory(ConfigPath + ".bad"); // a folder in the copy's place refuses it
+
+            Assert.False(vfs.SaveSettings(new VfsSettings(true, false, [new VfsPackChoice("A", true)], [])));
+
+            Assert.Equal("{ \"dats\": [", File.ReadAllText(ConfigPath));
+        }
+
+        /// <summary>Breaking vfs.json after a Save that waits for a reload keeps what was saved, not the packs from before it (#1621).</summary>
+        [Fact]
+        public void Reload_WithABrokenVfsJson_AfterASaveWithHotReloadOff_MountsWhatWasSaved()
+        {
+            MakeDatPack("A", "a");
+            WriteConfig(false, ("A", false, 20));
+            using var vfs = new VirtualFileSystem(_game, _resources);
+            Assert.True(vfs.SaveSettings(new VfsSettings(true, false, [new VfsPackChoice("A", true)], [])));
+            Assert.Equal("base", ReadResolved(vfs));
+
+            File.WriteAllText(ConfigPath, "{ \"dats\": [");
+            vfs.Reload();
+
+            Assert.Equal("a", ReadResolved(vfs));
+        }
+
+        /// <summary>A Save with hot reload on mounts what it saved even when another program locks the file right after it (#1621).</summary>
+        [Fact]
+        public void SaveSettings_WithHotReloadOn_MountsWhatItSaved_WhenVfsJsonIsLockedRightAfter()
+        {
+            MakeDatPack("A", "a");
+            WriteConfig(false, ("A", false, 20));
+            using var vfs = new VirtualFileSystem(_game, _resources);
+            FileStream? held = null;
+            vfs.ConfigWritten = () => held ??= new FileStream(ConfigPath, FileMode.Open, FileAccess.Read, FileShare.None);
+
+            bool saved = vfs.SaveSettings(new VfsSettings(true, true, [new VfsPackChoice("A", true)], []));
+            using (held)
+            {
+                Assert.True(saved);
+                Assert.Equal(VfsConfigLoad.Unreadable, vfs.ConfigLoad);
+                Assert.Equal("a", ReadResolved(vfs));
+            }
+        }
+
+        /// <summary>A second resources folder whose vfs.json does not parse does not take the first one's settings (#1621).</summary>
+        [Fact]
+        public void Initialize_OnAnotherFolderWithABrokenVfsJson_ForgetsTheFirstFoldersPacks()
+        {
+            MakeDatPack("A", "a");
+            WriteConfig(false, ("A", true, 20));
+            using var vfs = new VirtualFileSystem(_game, _resources);
+            string other = Path.Combine(_root, "other");
+            Directory.CreateDirectory(other);
+            File.WriteAllText(Path.Combine(other, VirtualFileSystem.ConfigFileName), "{ \"dats\": [");
+
+            vfs.Initialize(_game, other);
+
+            Assert.Empty(vfs.GetPacks());
         }
 
         [Fact]
@@ -178,7 +281,7 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal("a", ReadResolved(vfs));          // still mounted as before
             Assert.True(vfs.IsEnabled);
             Assert.False(vfs.SavedEnabled);
-            var saved = VfsConfig.LoadOrCreate(ConfigPath);
+            VfsConfig.Load(ConfigPath, out var saved);
             Assert.False(saved.Enabled);
             Assert.Equal(["B", "A"], saved.Dats.Select(d => d.Id));
 
@@ -221,7 +324,8 @@ namespace Gordian.Core.Tests.Resources
 
             Assert.False(vfs.IsEnabled);
             Assert.Equal("base", ReadResolved(vfs));
-            Assert.False(VfsConfig.LoadOrCreate(ConfigPath).Enabled);
+            VfsConfig.Load(ConfigPath, out var onDisk);
+            Assert.False(onDisk.Enabled);
         }
 
         [Fact]
