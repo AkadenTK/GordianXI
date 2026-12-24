@@ -111,6 +111,12 @@ namespace Gordian.Engine.Ui
         StandardBattle,
         CallsForHelp,
         BasicSystem,
+
+        /// <summary>
+        /// No row on the Log page, so no bit in the two lists: Window 1 always shows it. Retail's zone messages in chat modes
+        /// 0xA1 and 0 (Port Bastok, local LSB, 2026-12-24, #1523: they stayed there with every Window 1 row off).
+        /// </summary>
+        Unlisted,
     }
 
     /// <summary>What a run of a log line draws (#633, #650).</summary>
@@ -382,7 +388,7 @@ namespace Gordian.Engine.Ui
         public Func<uint> Window2Types { get; set; } = () => DefaultWindow2Types;
 
         /// <summary>Whether a window (1 or 2) shows a line while the log is split.</summary>
-        public bool Shows(int window, ChatLogLine line) =>
+        public bool Shows(int window, ChatLogLine line) => line.Type == ChatLogType.Unlisted ? window == 1 :
             ((window == 2 ? Window2Types() : Window1Types()) & Bit(line.Type)) != 0;
 
         /// <summary>True when the log is split into two windows (config "Log Window Multi-window" not OFF).</summary>

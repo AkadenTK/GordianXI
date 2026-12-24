@@ -847,6 +847,49 @@ namespace Gordian.Engine.Tests.Network
         }
 
         /// <summary>
+        /// #1523: a zone message's type picks its chat mode (XiPackets 0x0036 and 0x002A). Types 1 and 5 (0xA1) are grey, as
+        /// retail draws the conquest tally; the others, and 8 and up, keep the NPC conversations colour. Only types 0, 2 and 3
+        /// indent the following lines, and types 1, 5 and 8 and up go to Window 1 whatever the Log page says (retail, 2026-12-24).
+        /// </summary>
+        [Theory]
+        [InlineData(0, 0x8E, false, true)]
+        [InlineData(1, 0xA1, true, false)]
+        [InlineData(2, 0x90, false, true)]
+        [InlineData(3, 0x91, false, true)]
+        [InlineData(4, 0x92, false, false)]
+        [InlineData(5, 0xA1, true, false)]
+        [InlineData(6, 0x94, false, false)]
+        [InlineData(7, 0x95, false, false)]
+        [InlineData(8, 0, false, false)]
+        public void TalkNum_TypePicksTheColourAndTheIndent(byte type, byte mode, bool grey, bool indented)
+        {
+            var table = DialogTable(Msg("Global balance of power:", 0x07, "1st: San d'Oria", 0x00, 0x07));
+            var parser = NewParser(out var dispatcher);
+            var controller = new EventDialogController(id => id == ZoneDialogTable.GetFileId(0) ? table : null);
+            var chat = new StockUiChat();
+            chat.Log.Window1Types = () => 0;
+            var lines = new List<ChatLogLine>();
+            chat.Log.LineAdded += lines.Add;
+            controller.Attach(parser.Progression, parser.ProgressionModule, parser.World, parser.LocalPlayer, chat, new StockUiMenuController(), () => "Cybin");
+
+            var p = new byte[12];
+            BinaryPrimitives.WriteUInt32LittleEndian(p.AsSpan(0), LocalId);
+            BinaryPrimitives.WriteUInt16LittleEndian(p.AsSpan(6), 0x8000);
+            p[8] = type;
+            Receive(dispatcher, 0x036, p);
+
+            Assert.Equal(mode, EventDialogController.ChatModeOf(type));
+            Assert.Equal(new[] { "Global balance of power:", (indented ? "  " : "") + "1st: San d'Oria" }, lines.Select(line => line.Text));
+            Assert.All(lines, line =>
+            {
+                Assert.Equal((ChatLogChannel.Dialog, StockUiFontColorId.Npc), (line.Channel, line.FontColor));
+                Assert.Equal(grey ? StockUiTextColors.ForCode(0xA1) : null, line.Tint);
+                bool unlisted = grey || type >= 8;
+                Assert.Equal((unlisted, !unlisted), (chat.Log.Shows(1, line), chat.Log.Shows(2, line)));
+            });
+        }
+
+        /// <summary>
         /// The trust NPC's YOU_LEARNED_TRUST (#757): S2C 0x02A with the no-name bit and the trust's spell id as number 1
         /// prints "You learned Trust: {11 01}!" with the spell's name, as retail does ("You learned Trust: Valaineral!").
         /// </summary>
