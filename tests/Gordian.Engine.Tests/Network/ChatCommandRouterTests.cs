@@ -193,7 +193,7 @@ namespace Gordian.Engine.Tests.Network
         [InlineData("/check Tarudrake", ChatCommandResultKind.Check)]
         [InlineData("/invite Tarudrake", ChatCommandResultKind.Ignored)]
         [InlineData("/invite foo", ChatCommandResultKind.Ignored)]
-        [InlineData("/pcmd add", ChatCommandResultKind.Ignored)]
+        [InlineData("/pcmd add", ChatCommandResultKind.PartyInvite)] // the current target (#1563)
         [InlineData("/ma", ChatCommandResultKind.CombatCast)]
         [InlineData("/ws", ChatCommandResultKind.CombatWeaponskill)]
         [InlineData("/help", ChatCommandResultKind.CallForHelp)]

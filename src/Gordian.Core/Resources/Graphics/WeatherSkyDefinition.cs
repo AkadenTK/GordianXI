@@ -267,6 +267,13 @@ namespace Gordian.Core.Resources.Graphics
         public bool GroundColored { get; set; }
 
         /// <summary>
+        /// Set for a light's glow, the size of its source in yalms (<see cref="ParticleGeneratorDefinition.GlowSourceSize"/>,
+        /// Section 3 op 0x53): it is drawn at the share of its source the eye can see, depth-tested its negative
+        /// <see cref="DepthOffset"/> nearer the eye, so the lamp and beams around the light do not cut it.
+        /// </summary>
+        public float? GlowSourceSize { get; set; }
+
+        /// <summary>
         /// Fixed texture-factor alpha (0-255) from the generator's blend opcode (Section 2 Opcode 0x1E, bit 0x20),
         /// replacing the authored colour's alpha; null when the generator has none.
         /// </summary>

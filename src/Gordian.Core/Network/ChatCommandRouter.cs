@@ -18,6 +18,8 @@ namespace Gordian.Core.Network
         PartyKick,
         /// <summary><c>/pcmd leader &lt;name&gt;</c>: passes party leadership (C2S 0x077 kind 0, change kind 0 SetPartyLeader); <see cref="ChatCommandResult.TargetName"/> is the name.</summary>
         PartyLeader,
+        /// <summary><c>/pcmd looter &lt;name&gt;</c>: makes a member the quartermaster (C2S 0x077 kind 0, change kind 4 SetQuartermaster, #1563); <see cref="ChatCommandResult.TargetName"/> is the name.</summary>
+        PartyLooter,
         CombatAttack,
         CombatAttackOff,
         CombatCast,
@@ -156,7 +158,7 @@ namespace Gordian.Core.Network
         TargetBattleNpc,
         /// <summary><c>/lastsynth</c>: repeats the last synthesis with the same items (#362).</summary>
         LastSynth,
-        /// <summary><c>/acmd &lt;add|leave|breakup|kick|leader&gt; [name]</c>: alliance commands (#362); <see cref="ChatCommandResult.Message"/> is the arguments.</summary>
+        /// <summary><c>/acmd &lt;add|leave|breakup|kick|leader|looter&gt; [name]</c>: alliance commands (#362); <see cref="ChatCommandResult.Message"/> is the arguments.</summary>
         AllianceCommand,
         DiscoverCommands,
         DiscoverGmCommands,
@@ -292,7 +294,7 @@ namespace Gordian.Core.Network
                     "invite" or "inv" => TryParseRestMode(args.Trim(), out var seekMode)
                         ? new ChatCommandResult { Kind = ChatCommandResultKind.SeekParty, Rest = seekMode }
                         : Ignored(), // retail's /invite Name sends nothing and prints nothing (#1064)
-                    "kick" => ParseKick(args, world),
+                    "kick" => string.IsNullOrWhiteSpace(args) ? Ignored() : ParsePartyMember(ChatCommandResultKind.PartyKick, args), // GordianXI's own; alone it prints nothing (#1064)
                     "pcmd" or "partycmd" => ParsePartyCmd(args, world),
 
                     // Combat & Action commands
@@ -586,12 +588,8 @@ namespace Gordian.Core.Network
 
         private static ChatCommandResult ParseInvite(string name, WorldState? world)
         {
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                return Ignored(); // PROVISIONAL: /pcmd add alone not tried on retail; nothing, as /kick alone (#1064)
-            }
-
-            string targetName = name.Trim();
+            // The first word, as retail (2026-12-23); empty for /pcmd add alone, which invites the current target (#1563).
+            string targetName = name.Trim().Split(' ', 2)[0].Trim('"');
             if (world != null && world.TryGetByName(targetName, out var entity) && entity != null)
             {
                 return new ChatCommandResult
@@ -606,34 +604,6 @@ namespace Gordian.Core.Network
             return new ChatCommandResult
             {
                 Kind = ChatCommandResultKind.PartyInvite,
-                TargetServerId = 0,
-                TargetIndex = 0,
-                TargetName = targetName
-            };
-        }
-
-        private static ChatCommandResult ParseKick(string name, WorldState? world)
-        {
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                return Ignored(); // retail prints nothing for /kick alone (#1064)
-            }
-
-            string targetName = name.Trim();
-            if (world != null && world.TryGetByName(targetName, out var entity) && entity != null)
-            {
-                return new ChatCommandResult
-                {
-                    Kind = ChatCommandResultKind.PartyKick,
-                    TargetServerId = entity.ServerId,
-                    TargetIndex = entity.TargetIndex,
-                    TargetName = entity.Name
-                };
-            }
-
-            return new ChatCommandResult
-            {
-                Kind = ChatCommandResultKind.PartyKick,
                 TargetServerId = 0,
                 TargetIndex = 0,
                 TargetName = targetName
@@ -658,13 +628,22 @@ namespace Gordian.Core.Network
                 "decline" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyDecline },
                 "leave" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyLeave },
                 "breakup" or "disband" => new ChatCommandResult { Kind = ChatCommandResultKind.PartyDisband },
-                "kick" => ParseKick(subArgs, world),
-                "leader" => subArgs.Length == 0
-                    // Retail: "Spelling of name is incorrect.", then the command error (local LSB, 2026-12-11, #1064).
-                    ? new ChatCommandResult { Kind = ChatCommandResultKind.CommandError, Message = NameMisspeltText }
-                    : new ChatCommandResult { Kind = ChatCommandResultKind.PartyLeader, TargetName = subArgs.Trim('"') },
+                "kick" => ParsePartyMember(ChatCommandResultKind.PartyKick, subArgs),
+                "leader" => ParsePartyMember(ChatCommandResultKind.PartyLeader, subArgs),
+                "looter" => ParsePartyMember(ChatCommandResultKind.PartyLooter, subArgs),
                 _ => Ignored() // retail prints nothing for /pcmd foo (#1064)
             };
+        }
+
+        /// <summary>
+        /// The name after <c>/pcmd leader</c>, <c>looter</c> or <c>kick</c>: its first word, anything after it ignored. With no
+        /// name, retail prints "Spelling of name is incorrect.", then the command error (local LSB, 2026-12-11, #1064;
+        /// <c>looter</c>, <c>kick</c> and the extra word 2026-12-23, #1563).
+        /// </summary>
+        private static ChatCommandResult ParsePartyMember(ChatCommandResultKind kind, string args)
+        {
+            if (args.Length == 0) return new ChatCommandResult { Kind = ChatCommandResultKind.CommandError, Message = NameMisspeltText };
+            return new ChatCommandResult { Kind = kind, TargetName = args.Split(' ', 2)[0].Trim('"') };
         }
 
         /// <summary>
@@ -897,7 +876,7 @@ namespace Gordian.Core.Network
         /// </summary>
         private static ChatCommandResult CommandError() => new ChatCommandResult { Kind = ChatCommandResultKind.CommandError };
 
-        /// <summary>Retail's line before the command error of <c>/pcmd leader</c> and <c>/acmd leader</c> with no name (retail on local LSB, 2026-12-11, #1064).</summary>
+        /// <summary>Retail's line before the command error of <c>leader</c>, <c>looter</c> and <c>kick</c> (<c>/pcmd</c> and <c>/acmd</c>) with no name, or a placeholder that stands for nobody (retail on local LSB, 2026-12-11, #1064, and 2026-12-23, #1563).</summary>
         public const string NameMisspeltText = "Spelling of name is incorrect.";
 
         /// <summary>A line retail takes and does nothing with (<see cref="ChatCommandResultKind.Ignored"/>).</summary>

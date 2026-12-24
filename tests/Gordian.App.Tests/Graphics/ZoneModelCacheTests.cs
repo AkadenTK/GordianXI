@@ -30,11 +30,11 @@ namespace Gordian.App.Tests.Graphics
                 var (geometry, textures) = Interior("file500");
                 var key = new Key(Kind.Interior, 42, 0);
 
-                var first = shared.ZoneModels.Acquire(key, 230, geometry.MeshGroups, textures, ownLightSlots: false, releaseCpu: () => geometry.ReleaseRenderData(textures, keepRayMesh: false));
+                var first = shared.ZoneModels.Acquire(key, 230, geometry.MeshGroups, textures, ownLightSlots: false, releaseCpu: () => geometry.ReleaseRenderData(textures));
                 Assert.NotNull(first);
                 Assert.True(geometry.IsRenderDataReleased);
                 Assert.True(textures["tex"].PixelsReleased);
-                Assert.Null(geometry.MeshGroups[0].RayPositions);
+                Assert.NotNull(geometry.MeshGroups[0].RayPositions);
 
                 // A second window: the resident copy, no upload, whatever the state of the CPU copy.
                 Assert.True(shared.ZoneModels.TryAcquire(key, out var second));

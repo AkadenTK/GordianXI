@@ -546,6 +546,7 @@ namespace Gordian.Engine.Tests.Network
         [InlineData("/acmd add Gemini", 0x06E)]
         [InlineData("/acmd kick Gemini", 0x071)]
         [InlineData("/acmd leader Gemini", 0x077)]
+        [InlineData("/acmd looter Gemini", 0x077)]
         [InlineData("/acmd leave", 0x06F)]
         [InlineData("/acmd breakup", 0x070)]
         public async Task PartyAndAllianceCommands_PrintNothing(string line, int packetId)
@@ -562,6 +563,109 @@ namespace Gordian.Engine.Tests.Network
         }
 
         /// <summary>
+        /// <c>add</c> with no name, or a placeholder, invites the target: a player is sent C2S 0x06E, anyone else gets retail's
+        /// line, and nobody gets nothing (retail on local LSB with a packet log, 2026-12-23, #1563).
+        /// </summary>
+        [Theory]
+        [InlineData("/pcmd add", EntityType.Player, 0, "")]
+        [InlineData("/pcmd add <t>", EntityType.Player, 0, "")]
+        [InlineData("/pcmd add Gemini extra", EntityType.Player, 0, "")]
+        [InlineData("/acmd add", EntityType.Player, 5, "")]
+        [InlineData("/acmd add <t>", EntityType.Player, 5, "")]
+        [InlineData("/pcmd add", EntityType.Monster, null, PlayerActionService.CannotInviteText)]
+        [InlineData("/pcmd add <t>", EntityType.Monster, null, PlayerActionService.CannotInviteText)]
+        [InlineData("/acmd add", EntityType.Monster, null, PlayerActionService.CannotInviteText)]
+        [InlineData("/pcmd add <bt>", EntityType.Player, null, "")]
+        [InlineData("/pcmd add <stpc>", EntityType.Player, null, "")]
+        [InlineData("/acmd add <bt>", EntityType.Player, null, "")]
+        [InlineData("/pcmd add", null, null, "")]
+        [InlineData("/acmd add", null, null, "")]
+        public async Task PartyAdd_InvitesTheTarget(string line, EntityType? target, int? partyKind, string message)
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out _, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            if (target is { } type)
+            {
+                var entity = new WorldEntity(0x101, 0x101, type) { Name = "Gemini" };
+                parser.World.UpsertEntity(entity);
+                actions.SetTarget(entity);
+            }
+            sent.Clear();
+
+            var result = await actions.ExecuteCommandAsync(line);
+
+            Assert.Equal(message, result.Message);
+            if (partyKind == null) { Assert.Empty(sent); return; }
+            Assert.Equal((0x06E, partyKind.Value), (Header(Assert.Single(sent)).Id, sent[0][10]));
+        }
+
+        /// <summary>
+        /// The party roles and the alliance kick take a placeholder's name, and an unknown one's first word, capitalised (retail
+        /// on local LSB with a packet log, 2026-12-23, #1563).
+        /// </summary>
+        [Theory]
+        [InlineData("/pcmd leader <t>", "Gemini", 0, 0)]
+        [InlineData("/pcmd looter <t>", "Gemini", 0, 4)]
+        [InlineData("/acmd leader <t>", "Gemini", 5, 1)]
+        [InlineData("/acmd looter <t>", "Gemini", 5, 4)]
+        [InlineData("/acmd kick <t>", "Gemini", 5, null)]
+        [InlineData("/acmd kick nOBODYXYZ extra", "Nobodyxyz", 5, null)]
+        public async Task PartyRolesAndAllianceKick_SendTheName(string line, string name, byte kind, int? changeKind)
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out _, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            var gemini = new WorldEntity(0x101, 0x101, EntityType.Player) { Name = "Gemini" };
+            parser.World.UpsertEntity(gemini);
+            actions.SetTarget(gemini);
+            sent.Clear();
+
+            await actions.ExecuteCommandAsync(line);
+
+            byte[] expected = changeKind is { } change
+                ? PartyPacketBuilder.BuildGroupChange2(name, kind, (byte)change, 0)
+                : PartyPacketBuilder.BuildGroupStrike(name, kind, 0);
+            Assert.Equal(expected.Skip(4), Assert.Single(sent).Skip(4));
+        }
+
+        /// <summary>The Party menu's Distribution makes the member it picked the quartermaster: C2S 0x077 kind 0, change kind 4 (#489, #1563).</summary>
+        [Fact]
+        public async Task DistributionMenu_MakesTheMemberQuartermaster()
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out _, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            Task Send(ReadOnlyMemory<byte> chunk, bool urgent) { sent.Add(chunk.ToArray()); return Task.CompletedTask; }
+            var social = new Gordian.Engine.Ui.StockUiSocialActions(actions, parser.Party, new PartyPacketModule(parser.Party, Send),
+                new ChatPacketModule(Send), () => 1, () => "Cybin", () => 235);
+
+            Assert.Null(await social.RunAsync(Gordian.Engine.Ui.StockUiSocialCommand.SetQuartermaster, new Gordian.Engine.Ui.StockUiPerson("Gemini"), 0));
+
+            Assert.Equal(PartyPacketBuilder.BuildGroupChange2("Gemini", 0, 4, 0).Skip(4), Assert.Single(sent).Skip(4));
+        }
+
+        /// <summary>
+        /// A party slot names its member in another zone too: retail sent <c>/pcmd looter &lt;p1&gt;</c> and
+        /// <c>/pcmd leader &lt;p1&gt;</c> with the member's name (local LSB with a packet log, 2026-12-23, #1563). An empty slot
+        /// is refused.
+        /// </summary>
+        [Fact]
+        public async Task PartySlot_NamesAMemberInAnotherZone()
+        {
+            var sent = new List<byte[]>();
+            var parser = NewParser(out _, sent);
+            var actions = PlayerActionService.ForParser(parser);
+            parser.Party.UpsertMember(new PartyMember { ServerId = 0x102, Name = "Faraway", MemberNumber = 1, ZoneId = 235 });
+
+            await actions.ExecuteCommandAsync("/pcmd looter <p1>");
+            Assert.Equal(PartyPacketBuilder.BuildGroupChange2("Faraway", 0, 4, 0).Skip(4), Assert.Single(sent).Skip(4));
+
+            Assert.Equal(PlayerActionResultKind.CommandError, (await actions.ExecuteCommandAsync("/pcmd looter <p2>")).Kind);
+            Assert.Single(sent);
+        }
+
+        /// <summary>
         /// A kick goes by name (#1461): a placeholder is its target's name, quotes come off, and a placeholder that points at
         /// nobody sends nothing.
         /// </summary>
@@ -570,6 +674,7 @@ namespace Gordian.Engine.Tests.Network
         [InlineData("/kick <t>", "Gemini")]
         [InlineData("/pcmd kick gemini", "Gemini")]
         [InlineData("/pcmd kick \"Faraway\"", "Faraway")]
+        [InlineData("/pcmd kick Faraway extra", "Faraway")]
         [InlineData("/pcmd kick <bt>", null)]
         [InlineData("/acmd kick <bt>", null)]
         public async Task PartyKick_SendsTheNameItPointsAt(string line, string? expected)

@@ -166,6 +166,21 @@ namespace Gordian.App.Tests.Graphics
             Assert.Equal(0.4f, box.Max.Y, 3);
         }
 
+        /// <summary>#1575: the box a body hides glows in goes where an event's motion takes it, and no further.</summary>
+        [Fact]
+        public void PosedBox_FollowsThePose()
+        {
+            var skeleton = OneJoint();
+            var actor = Model(new Vector3(-0.5f, -2f, -0.5f), new Vector3(0.5f, 0f, 0.5f), skeleton);
+            var motion = EntityRenderer.SampleIdleMotion(skeleton, idle: null, new SkeletonPoseEvaluator.PoseBuffer());
+            var bound = motion.BindMin;
+
+            var box = EntityRenderer.PosedBox(actor, motion, new SkeletonPoseEvaluator.EvaluatedPose([Quaternion.Identity], [bound + new Vector3(20f, 0f, 0f)]));
+
+            Assert.InRange(box.Max.X, 20.5f, 24f);
+            Assert.InRange(box.Max.Z, 0.5f, 4f);
+        }
+
         [Fact]
         public void IdleMotion_WithoutAnIdle_IsTheBindPose()
         {

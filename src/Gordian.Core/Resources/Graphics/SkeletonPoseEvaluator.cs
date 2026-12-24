@@ -592,29 +592,39 @@ namespace Gordian.Core.Resources.Graphics
             }
 
             int j0 = Math.Clamp(v.Joint0, 0, pose.Rotations.Length - 1);
-            Vector3 s0 = j0 < pose.Scales.Length ? pose.Scales[j0] : Vector3.One;
-            Vector3 p0 = Vector3.Transform(s0 * v.Position0, pose.Rotations[j0]);
-            Vector3 t0 = pose.Translations[j0];
+            Vector3 finalPos = SkinPosition(v.Position0, v.Position1, v.Weight0, v.Weight1, v.Joint0, v.Joint1, pose.Rotations, pose.Translations, pose.Scales);
             Vector3 n0 = Vector3.Transform(v.Normal0, pose.Rotations[j0]);
 
             if (v.Joint1 < 0 || pose.Rotations.Length == 1)
             {
                 Vector3 finalNormal = n0.LengthSquared() > 0.0001f ? Vector3.Normalize(n0) : Vector3.UnitY;
-                return (t0 + p0, finalNormal);
+                return (finalPos, finalNormal);
             }
 
             int j1 = Math.Clamp(v.Joint1, 0, pose.Rotations.Length - 1);
-            Vector3 s1 = j1 < pose.Scales.Length ? pose.Scales[j1] : Vector3.One;
-            Vector3 p1 = Vector3.Transform(s1 * v.Position1, pose.Rotations[j1]);
-            Vector3 t1 = pose.Translations[j1];
             Vector3 n1 = Vector3.Transform(v.Normal1, pose.Rotations[j1]);
 
-            // Double joint: positions are pre-weighted: p_i = w_i * local
-            Vector3 finalPos = p0 + (v.Weight0 * t0) + p1 + (v.Weight1 * t1);
             Vector3 normSum = (n0 * v.Weight0) + (n1 * v.Weight1);
             Vector3 finalNorm = normSum.LengthSquared() > 0.0001f ? Vector3.Normalize(normSum) : Vector3.UnitY;
 
             return (finalPos, finalNorm);
+        }
+
+        /// <summary>
+        /// Where a vertex on one joint, or two (<paramref name="joint1"/> 0 or more), is in a pose given as its arrays, which
+        /// <paramref name="rotations"/> gives the joint count of. A second joint's positions are weighted already.
+        /// </summary>
+        public static Vector3 SkinPosition(Vector3 position0, Vector3 position1, float weight0, float weight1, int joint0, int joint1,
+            ReadOnlySpan<Quaternion> rotations, ReadOnlySpan<Vector3> translations, ReadOnlySpan<Vector3> scales)
+        {
+            if (rotations.Length == 0) return position0;
+            int j0 = Math.Clamp(joint0, 0, rotations.Length - 1);
+            Vector3 p0 = Vector3.Transform(j0 < scales.Length ? scales[j0] * position0 : position0, rotations[j0]);
+            if (joint1 < 0 || rotations.Length == 1) return translations[j0] + p0;
+
+            int j1 = Math.Clamp(joint1, 0, rotations.Length - 1);
+            Vector3 p1 = Vector3.Transform(j1 < scales.Length ? scales[j1] * position1 : position1, rotations[j1]);
+            return p0 + (weight0 * translations[j0]) + p1 + (weight1 * translations[j1]);
         }
 
         /// <summary>

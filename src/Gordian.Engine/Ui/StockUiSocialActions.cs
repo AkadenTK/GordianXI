@@ -27,7 +27,7 @@ namespace Gordian.Engine.Ui
     /// </remarks>
     public sealed class StockUiSocialActions : IStockUiSocial
     {
-        private const byte PartyKindParty = 0, SetQuartermaster = 4, SetLottery = 5, SetLevelSync = 6, DisableLevelSync = 7;
+        private const byte PartyKindParty = 0, SetLottery = 5, SetLevelSync = 6, DisableLevelSync = 7;
         private const byte RequestAdd = 0, RequestRemove = 1;
         private const byte PearlToSack = 2, SackToPearl = 3;
 
@@ -327,8 +327,7 @@ namespace Gordian.Engine.Ui
                     await _partyModule.SendGroupChange2Async(_selfName(), PartyKindParty, SetLottery).ConfigureAwait(false);
                     return null;
                 case StockUiSocialCommand.SetQuartermaster:
-                    await _partyModule.SendGroupChange2Async(person.Name, PartyKindParty, SetQuartermaster).ConfigureAwait(false);
-                    return null;
+                    return await CommandAsync($"/pcmd looter {person.Name}").ConfigureAwait(false);
                 case StockUiSocialCommand.RequestJoin or StockUiSocialCommand.CancelRequest:
                     uint id = person.ServerId != 0 ? person.ServerId : person.CharacterId;
                     if (id == 0) return "That player cannot be found.";

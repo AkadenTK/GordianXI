@@ -39,6 +39,16 @@ namespace Gordian.Core.Tests.Animation
             return new AnimationClip { Name = name, NumFrames = 31, KeyFrameDuration = 1f / 15f, Tracks = tracks };
         }
 
+        /// <summary>
+        /// A state whose clock stands still: an action stamped with its <see cref="EntityAnimationState.Now"/> has never waited,
+        /// however long a loaded machine takes to reach the next frame, so it starts at its first tick (#1616).
+        /// </summary>
+        private static EntityAnimationState StandingClock()
+        {
+            long start = Stopwatch.GetTimestamp();
+            return new EntityAnimationState { Clock = () => start };
+        }
+
         private static float JointDegrees(EntityAnimationState state, Skeleton skeleton)
         {
             var rot = state.EvaluatePose(skeleton).Rotations[1];
@@ -58,9 +68,9 @@ namespace Gordian.Core.Tests.Animation
             model.RebuildMotionRoutines();
             var skeleton = TwoJoints();
 
-            var state = new EntityAnimationState();
+            var state = StandingClock();
             state.Advance(0f, AnimationCategory.Idle, 0, model);
-            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotion, Routine = "@tl0", ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotion, Routine = "@tl0", ReceivedTimestamp = state.Now });
 
             var angles = new List<float>();
             for (int tick = 0; tick < 60; tick++)
@@ -91,9 +101,9 @@ namespace Gordian.Core.Tests.Animation
             model.RebuildMotionRoutines();
             var skeleton = TwoJoints();
 
-            var state = new EntityAnimationState();
+            var state = StandingClock();
             state.Advance(0f, AnimationCategory.Idle, 0, model);
-            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotion, Routine = "chn0", ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotion, Routine = "chn0", ReceivedTimestamp = state.Now });
             float previous = JointDegrees(state, skeleton);
             for (int tick = 0; tick < 50; tick++)
             {
@@ -133,9 +143,9 @@ namespace Gordian.Core.Tests.Animation
                 MotionRoutineBuilder.PlayClip("wlk?", 15, 48, 30, 0, 0x1001),
                 MotionRoutineBuilder.PlayClip("idl?", 240, 240, 30, 0, 0x1001)), "@tl0")!;
             model.RebuildMotionRoutines();
-            var state = new EntityAnimationState();
+            var state = StandingClock();
             state.Advance(0f, AnimationCategory.Idle, 0, model);
-            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotion, Routine = "@tl0", ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotion, Routine = "@tl0", ReceivedTimestamp = state.Now });
             for (int i = 0; i < ticks; i++) state.Advance(Tick, AnimationCategory.Idle, 0, model);
             return (model, state);
         }
@@ -155,7 +165,7 @@ namespace Gordian.Core.Tests.Animation
             state.AttachTrace(traces.Add);
             traces.Clear();
 
-            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = "@tl0", ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = "@tl0", ReceivedTimestamp = state.Now });
             state.Advance(Tick, AnimationCategory.Idle, 0, model);
 
             Assert.Null(state.ActiveRequest);
@@ -176,12 +186,12 @@ namespace Gordian.Core.Tests.Animation
         public void CarriedOnTurnIdle_ReturnsToTheStanceWhenTheEventEnds()
         {
             var (model, state) = TurningOnItsIdleStep(40);
-            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = "@tl0", ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = "@tl0", ReceivedTimestamp = state.Now });
             state.Advance(Tick, AnimationCategory.Idle, 0, model);
             var carried = state.CurrentClip;
             float elapsed = state.ElapsedSeconds;
 
-            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = string.Empty, ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = string.Empty, ReceivedTimestamp = state.Now });
             state.Advance(Tick, AnimationCategory.Idle, 0, model);
 
             Assert.NotNull(carried);
@@ -197,7 +207,7 @@ namespace Gordian.Core.Tests.Animation
             state.AttachTrace(traces.Add);
             traces.Clear();
 
-            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = string.Empty, ReceivedTimestamp = Stopwatch.GetTimestamp() });
+            state.EnqueueAction(new ActionRequest { Motion = ActionMotion.EventMotionStop, Routine = string.Empty, ReceivedTimestamp = state.Now });
             state.Advance(Tick, AnimationCategory.Idle, 0, model);
 
             Assert.Null(state.ActiveRequest);
