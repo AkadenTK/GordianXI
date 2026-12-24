@@ -134,6 +134,43 @@ namespace Gordian.App.Tests.ViewModels
             Assert.DoesNotContain("unchanged", page.StatusText, StringComparison.Ordinal);
         }
 
+        /// <summary>
+        /// A Save that fails because another program has <c>vfs.json</c> open (readable but not writable, or not even
+        /// readable) keeps the edits, so pressing Save again writes them (#1631).
+        /// </summary>
+        [Theory]
+        [InlineData(FileShare.Read)]
+        [InlineData(FileShare.None)]
+        public void Save_ThatFails_KeepsTheEdits_SoItCanBePressedAgain(FileShare share)
+        {
+            var page = Page();
+            page.HotReload = true;
+            page.DatPacks[2].Enabled = true;                 // C on
+            page.DatPacks[2].MoveUpCommand.Execute(null);    // C above B
+            page.DatPacks[1].MoveUpCommand.Execute(null);    // C above A
+
+            using (new FileStream(Path.Combine(_resources, VirtualFileSystem.ConfigFileName), FileMode.Open, FileAccess.Read, share))
+            {
+                page.SaveCommand.Execute(null);
+            }
+
+            Assert.Contains("Could not save vfs.json", page.StatusText, StringComparison.Ordinal);
+            Assert.True(page.HotReload);
+            Assert.Equal(["C", "A", "B"], page.DatPacks.Select(r => r.Id));
+            Assert.Equal([true, true, false], page.DatPacks.Select(r => r.Enabled));
+            Assert.True(page.IsDirty);
+            Assert.True(page.SaveCommand.CanExecute(null));
+            Assert.Equal(["A", "B", "C"], Saved().Dats.Select(d => d.Id));
+            Assert.Equal("A", Resolved());
+
+            page.SaveCommand.Execute(null);
+
+            Assert.Contains("Saved vfs.json", page.StatusText, StringComparison.Ordinal);
+            Assert.False(page.IsDirty);
+            Assert.Equal(["C", "A", "B"], Saved().Dats.Select(d => d.Id));
+            Assert.Equal("C", Resolved());
+        }
+
         [Fact]
         public void Save_WithHotReloadOff_WritesVfsJson_AndWaitsForReloadDats()
         {
