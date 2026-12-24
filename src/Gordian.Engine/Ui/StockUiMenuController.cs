@@ -482,6 +482,8 @@ namespace Gordian.Engine.Ui
             // Remodel's "Make changes?" stands over the house styles' right part, and the list stays drawn under it (retail on
             // local LSB, 2026-12-20, #1483).
             if (IsPrompt && other.Name.Equals(StockUiMogHouse.StyleListMenu, StringComparison.OrdinalIgnoreCase)) return false;
+            // The Mannequin window stays drawn beside Unequip All's question (retail on local LSB, 2026-12-23, #1619).
+            if (IsPrompt && other.IsMannequinWindow) return false;
             // An objective's page stays up over the log's "Your progress will be reset ..." question (retail on local LSB,
             // 2026-12-22, #1525).
             if (IsPrompt && other.QuestLogView == StockUiQuestLogView.RoeDetail) return false;
@@ -1867,7 +1869,7 @@ namespace Gordian.Engine.Ui
             bool changed = false;
             (StockUiSettingKey Key, int Value)? edit = null;
             bool pageMoved;
-            lock (_sync) pageMoved = TryMoveStatusPage(direction) || TryMoveJobPointPage(direction) || TryMoveRoeCategory(direction) || TryMoveStorageSide(direction) || TryMoveQuestLog(direction) || TryMoveMannequin(direction);
+            lock (_sync) pageMoved = TryMoveStatusPage(direction) || TryMoveJobPointPage(direction) || TryMoveRoeCategory(direction) || TryMoveStorageSide(direction) || TryMoveQuestLog(direction);
             if (pageMoved)
             {
                 Changed?.Invoke();
@@ -3144,7 +3146,7 @@ namespace Gordian.Engine.Ui
         /// guild's stock, or one the shop will not buy), for which retail plays se4 and nothing else (#1012); or an action list's
         /// row the list refuses (<see cref="RowRefusal"/>), for which retail plays se4 before its line (#1072); or a greyed item
         /// row or the synthesis grid's OK with nothing it can make (#1411); or a treasure row you passed on or a greyed Cast Lot
-        /// or Pass (#1541).
+        /// or Pass (#1541); or a dim slot of the Mannequin window or a greyed row of its lists (#1619).
         /// </summary>
         private bool RefusesConfirm()
         {
@@ -3157,6 +3159,8 @@ namespace Gordian.Engine.Ui
             // Support Job before the character has one (retail, maintainer's check 2026-12-16, #1284).
             if (top is { IsJobChangeMenu: true }) return top.IsGreyed(top.SelectedButtonId);
             if (top is { IsDeliveryWindow: true }) return RefusesDelivery(top);
+            if (top is { IsMannequinWindow: true }) return top.IsGreyed(top.SelectedButtonId);
+            if (top is { Picker.IsMogHouse: true }) return top.SelectedItemRow is { Greyed: true };
             // A treasure row you passed on, and a greyed Cast Lot (retail se4 on local LSB, 2026-12-22, #1541).
             if (top is { IsTreasureList: true }) return top.SelectedTreasureRow is { Entry: TreasureEntryKind.Pass };
             if (top is { TreasureActionSlot: not null }) return top.IsGreyed(top.SelectedButtonId);

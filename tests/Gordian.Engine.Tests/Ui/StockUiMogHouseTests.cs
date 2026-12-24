@@ -18,7 +18,7 @@ namespace Gordian.Engine.Tests.Ui
     /// <summary>The Mog House menus (#93): the moogle's menu, Layout (C2S 0x0FA / 0x0FB), Open Mog House / Remodel (0x0CB), the mannequin (0x03B).</summary>
     public class StockUiMogHouseTests
     {
-        private const ushort SimpleBed = 2, OakBed = 3, OakTable = 24, Vase = 150, Flag = 181, BrassFlowerpot = 217, HumeMannequin = 256, AtomosStatue = 281, BronzeCap = 12448, LeatherVest = 12568;
+        private const ushort SimpleBed = 2, OakBed = 3, OakTable = 24, Vase = 150, Flag = 181, BrassFlowerpot = 217, HumeMannequin = 256, AtomosStatue = 281, BronzeCap = 12448, LeatherVest = 12568, BronzeSword = 16535, BronzeKnife = 16465;
 
         private static readonly Dictionary<ushort, ItemRecord> Records = new()
         {
@@ -32,6 +32,8 @@ namespace Gordian.Engine.Tests.Ui
             [AtomosStatue] = new ItemRecord { ItemId = AtomosStatue, Name = "Atomos Statue", ItemType = MogHouseFurniture.FurnishingItemType },
             [BronzeCap] = new ItemRecord { ItemId = BronzeCap, Name = "Bronze Cap", ItemType = 5, EquipSlotsMask = 1 << (int)EquipSlotId.Head },
             [LeatherVest] = new ItemRecord { ItemId = LeatherVest, Name = "Leather Vest", ItemType = 5, EquipSlotsMask = 1 << (int)EquipSlotId.Body },
+            [BronzeSword] = new ItemRecord { ItemId = BronzeSword, Name = "Bronze Sword", ItemType = 4, EquipSlotsMask = (1 << (int)EquipSlotId.Main) | (1 << (int)EquipSlotId.Sub) },
+            [BronzeKnife] = new ItemRecord { ItemId = BronzeKnife, Name = "Bronze Knife", ItemType = 4, EquipSlotsMask = (1 << (int)EquipSlotId.Main) | (1 << (int)EquipSlotId.Sub) },
         };
 
         private static readonly Dictionary<ushort, FurnitureInfo> Furniture = new()
@@ -101,7 +103,9 @@ namespace Gordian.Engine.Tests.Ui
             List(StockUiMogHouse.ClearAllMenu, 16, 256, 2),
             List(StockUiMogHouse.LayoutMannequinMenu, 16, 208, 5),
             List(StockUiViewHouse.MenuName, 384, 48, 15),
+            List(StockUiViewHouse.HomeMenuName, 16, 80, 15),
             List(StockUiViewHouse.AwayMenuName, 16, 96, 14),
+            List(StockUiViewHouse.OptionsMenu, 384, 48, 3),
             List(StockUiMenuEntries.MessageYesNoMenu, 130, 200, 2),
             new UiMenuDefinition
             {
@@ -161,6 +165,7 @@ namespace Gordian.Engine.Tests.Ui
                 Menus.MogHouse = House;
                 Menus.InMogHouse = () => InMogHouse;
                 Menus.NoticePosted += Notices.Add;
+                Menus.ReplyPosted += Notices.Add;
                 Menus.MogHouseLayout.InfoOf = id => Furniture.TryGetValue(id, out var info) ? info : null;
                 Inventory.SetContainerSizes(ContainerId.Inventory, 80, 80);
                 Inventory.SetContainerSizes(ContainerId.MogSafe, 80, 80);
@@ -217,19 +222,20 @@ namespace Gordian.Engine.Tests.Ui
             }
         }
 
-        private static byte[] Ext(bool installed, byte x, byte z, byte rotation)
+        private static byte[] Ext(bool installed, byte x, byte z, byte rotation, bool secondFloor = false)
         {
             var ext = new byte[24];
-            ext[1] = installed ? (byte)0x40 : (byte)0;
+            ext[1] = (byte)((installed ? 0x40 : 0) | (secondFloor ? 0x01 : 0));
             ext[6] = x;
             ext[8] = z;
             ext[9] = rotation;
             return ext;
         }
 
-        private static byte[] MannequinExt(byte x, byte z, byte head)
+        private static byte[] MannequinExt(byte x, byte z, byte head, byte main = 0)
         {
             var ext = Ext(true, x, z, 0);
+            ext[10] = main;
             ext[13] = head;
             return ext;
         }
@@ -244,6 +250,39 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(h.Menus.OpenMoogleMenu());
             Assert.Equal(StockUiMogHouse.AwayMoogleMenu, h.Menus.Top!.Name);
             Assert.Single(h.Menus.OpenMenus);
+        }
+
+        /// <summary>
+        /// #1596: the Mog House moogle's Storage opens the DAT's <c>storage</c> on the log, with Storage third and lit at no slots;
+        /// Switch and Cancel both go back to it. The main menu's View House stays <c>mogcont</c> (retail on local LSB, 2026-12-23).
+        /// </summary>
+        [Fact]
+        public void HomeMoogle_OpensItsOwnListOfStorages()
+        {
+            var h = new Harness();
+            h.Moogle(1); // Storage
+            var storages = h.Menus.Top!;
+            Assert.Equal(StockUiViewHouse.HomeMenuName, storages.Name);
+            Assert.True(StockUiViewHouse.IsStorageMenu(storages.Name));
+            Assert.True(StockUiMogHouse.StandsOnLog(storages.Name));
+            Assert.Equal(Enumerable.Range(1, 15), StockUiViewHouse.HomeStorages.Select(s => s.Button));
+            Assert.Equal(new[] { ContainerId.MogSafe, ContainerId.MogSafe2, ContainerId.Storage, ContainerId.MogLocker }, StockUiViewHouse.HomeStorages.Take(4).Select(s => s.Container));
+            Assert.False(storages.IsGreyed(3)); // Storage: no size from the server
+            Assert.True(storages.IsGreyed(5)); // Mog Satchel: neither
+
+            h.Choose(1); // Mog Safe
+            var safe = h.Menus.Top!;
+            Assert.Equal(ContainerId.MogSafe, safe.ItemContainer);
+            Assert.Equal(ContainerId.Inventory, safe.StoragePartner);
+            Assert.True(h.Menus.ToggleItemOptions());
+            h.Choose(StockUiViewHouse.SwitchButton);
+            Assert.Same(storages, h.Menus.Top);
+            h.Choose(3);
+            Assert.Equal(ContainerId.Storage, h.Menus.Top!.ItemContainer);
+            h.Menus.CloseTop();
+            Assert.Same(storages, h.Menus.Top);
+            h.Menus.CloseTop();
+            Assert.Equal(StockUiMogHouse.MoogleMenu, h.Menus.Top!.Name);
         }
 
         /// <summary>
@@ -329,7 +368,7 @@ namespace Gordian.Engine.Tests.Ui
         {
             var h = new Harness();
             h.Moogle(1);
-            Assert.Equal(StockUiViewHouse.MenuName, h.Menus.Top!.Name);
+            Assert.Equal(StockUiViewHouse.HomeMenuName, h.Menus.Top!.Name);
             h.Moogle(4);
             Assert.Equal("Gardening is not available yet.", h.Notices.Last());
         }
@@ -600,6 +639,7 @@ namespace Gordian.Engine.Tests.Ui
             var layout = h.Menus.MogHouseLayout;
             Assert.True(layout.SecondFloor);
             Assert.Null(layout.Selected);
+            Assert.Empty(h.Notices); // no moogle there to speak (retail on local LSB, 2026-12-23, #1619)
             h.Menus.ConfirmLayoutCell();
             h.Choose(1);
             h.Choose(2); // Mog Safe 2: only the flowerpot, which the second floor refuses
@@ -705,11 +745,19 @@ namespace Gordian.Engine.Tests.Ui
             Assert.False(window.IsGreyed(1));
             Assert.Equal(BronzeCap, window.MannequinItemIn(2)); // Head, worn from Storage slot 3
 
-            // The cursor passes the dim slots: Main to Sub, Ranged, then past Ammo round to Main.
+            // The cursor visits the dim slots, where Confirm only buzzes (retail on local LSB, 2026-12-23, #1619).
+            var cues = new List<StockUiSoundCue>();
+            h.Menus.SoundCue += cues.Add;
             h.Menus.Move(Gordian.Engine.Input.InputAction.MenuRight);
             Assert.Equal(5, window.SelectedButtonId);
             h.Menus.Move(Gordian.Engine.Input.InputAction.MenuRight);
             Assert.Equal(9, window.SelectedButtonId);
+            h.Menus.Move(Gordian.Engine.Input.InputAction.MenuRight);
+            Assert.Equal(13, window.SelectedButtonId);
+            new MenuKeyboard(h.Menus).Press(GordianKey.Enter);
+            Assert.Equal(StockUiSoundCue.Unavailable, cues.Last());
+            Assert.Same(window, h.Menus.Top);
+            Assert.Empty(h.Notices.Skip(1)); // the Layout's entry line alone
             h.Menus.Move(Gordian.Engine.Input.InputAction.MenuRight);
             Assert.Equal(1, window.SelectedButtonId);
 
@@ -726,7 +774,14 @@ namespace Gordian.Engine.Tests.Ui
             h.Pick(BronzeCap);
             Assert.Equal($"0x03B Unequip {(byte)ContainerId.MogSafe}:2 Head 3", h.House.Sent.Last());
 
+            // Unequip All asks first, No under the cursor.
             h.Choose(StockUiMogHouse.UnequipAllButton);
+            Assert.Equal(StockUiMenuEntries.MessageYesNoMenu, h.Menus.Top!.Name);
+            Assert.Equal(StockUiMogHouse.UnequipAllPrompt, h.Menus.Top!.Message);
+            Assert.Equal(2, h.Menus.Top!.SelectedButtonId);
+            Assert.True(window.HidesPointerUnderChild);
+            Assert.False(h.Menus.Top!.OverlapsAuthored(window)); // the window stays drawn
+            h.Choose(1);
             for (int i = 0; i < 200 && !h.House.Sent.Last().Contains("UnequipAll"); i++) Task.Delay(5).Wait();
             Assert.Equal($"0x03B UnequipAll {(byte)ContainerId.MogSafe}:2 MainWeapon 0", h.House.Sent.Last());
 
@@ -824,17 +879,82 @@ namespace Gordian.Engine.Tests.Ui
             Assert.DoesNotContain(world.Entities, e => e.Appearance.ModelId == 0);
         }
 
+        /// <summary>
+        /// #1619: the list beside the grid and a slot's own list colour a piece alike whatever slot the cursor is on: what this
+        /// mannequin wears green, what another wears grey, sorted by the Inventory Type (retail on local LSB, 2026-12-23). A lock flag
+        /// the server left on an item no mannequin wears changes nothing.
+        /// </summary>
+        [Fact]
+        public void Mannequin_ListsColourByWhoWearsThePiece()
+        {
+            var h = new Harness();
+            h.Inventory.SetItemAttributes(ContainerId.Storage, 4, LeatherVest, 1, 0, ItemLockFlag.Mannequin, ReadOnlySpan<byte>.Empty);
+            h.Inventory.SetItemAttributes(ContainerId.Storage, 6, BronzeSword, 1, 0, ItemLockFlag.Mannequin, ReadOnlySpan<byte>.Empty);
+            h.Inventory.SetItemAttributes(ContainerId.Storage, 7, BronzeKnife, 1, 0, ItemLockFlag.Mannequin, ReadOnlySpan<byte>.Empty);
+            h.Inventory.SetItemAttributes(ContainerId.MogSafe, 2, HumeMannequin, 1, 0, ItemLockFlag.Normal, MannequinExt(16, 4, head: 3, main: 6));
+            h.Inventory.SetItemAttributes(ContainerId.MogSafe2, 5, HumeMannequin, 1, 0, ItemLockFlag.Normal, MannequinExt(16, 12, head: 0, main: 7));
+            h.Moogle(5);
+            var layout = h.Menus.MogHouseLayout;
+            layout.SelectedKey = (ContainerId.MogSafe, 2);
+            h.Menus.ConfirmLayoutCell();
+            h.Choose(1); // Equip
+            var window = h.Menus.Top!;
+            Assert.True(window.IsMannequinWindow);
+            foreach (int button in new[] { 1, 2, 9, 13, StockUiMogHouse.UnequipAllButton })
+            {
+                window.SelectedButtonId = button;
+                Assert.Equal(new[] { (BronzeKnife, false, true), (BronzeSword, true, false), (BronzeCap, true, false), (LeatherVest, false, false) },
+                    window.CompanionRows.Select(r => (r.ItemId, r.Equipped, r.Greyed)));
+            }
+
+            // Sub: the knife another mannequin holds only buzzes, and the sword in this one's Main is green here too: Confirm empties Sub.
+            var cues = new List<StockUiSoundCue>();
+            h.Menus.SoundCue += cues.Add;
+            h.Notices.Clear();
+            h.Choose(5);
+            var list = h.Menus.Top!;
+            Assert.Equal(new[] { (BronzeKnife, false, true), (BronzeSword, true, false) }, list.ItemRows.Select(r => (r.ItemId, r.Equipped, r.Greyed)));
+            list.SelectedButtonId = 1;
+            new MenuKeyboard(h.Menus).Press(GordianKey.Enter);
+            Assert.Equal(StockUiSoundCue.Unavailable, cues.Last());
+            Assert.Same(list, h.Menus.Top);
+            Assert.Empty(h.Notices);
+            list.SelectedButtonId = 2;
+            Assert.False(list.DescribedItemWorn); // its name is white in the item window
+            h.Menus.Activate();
+            Assert.Same(window, h.Menus.Top);
+            Assert.Equal($"0x03B Unequip {(byte)ContainerId.MogSafe}:2 SubWeapon 6", h.House.Sent.Last());
+        }
+
+        /// <summary>#1619: Unequip All is greyed on a mannequin that wears nothing (retail on local LSB, 2026-12-23).</summary>
+        [Fact]
+        public void Mannequin_UnequipAll_IsGreyedWhenNothingIsWorn()
+        {
+            var h = new Harness();
+            h.Moogle(5);
+            h.Menus.MoveLayoutCursor(1, 0);
+            h.Menus.ConfirmLayoutCell();
+            h.Choose(1); // Equip
+            var window = h.Menus.Top!;
+            Assert.False(window.IsGreyed(StockUiMogHouse.UnequipAllButton));
+            h.Inventory.SetItemAttributes(ContainerId.MogSafe, 2, HumeMannequin, 1, 0, ItemLockFlag.Normal, MannequinExt(16, 4, head: 0));
+            h.Menus.OnItemsChanged();
+            Assert.True(window.IsGreyed(StockUiMogHouse.UnequipAllButton));
+            h.Choose(StockUiMogHouse.UnequipAllButton);
+            Assert.Same(window, h.Menus.Top);
+        }
+
         [Fact]
         public void Safe2_IsGreyedUntilUnlocked_AndReadsSafe2()
         {
             var h = new Harness();
-            h.Menus.MogSafe2Unlocked = () => false;
+            h.House.SecondFloorUnlocked = false;
             h.Moogle(5);
             h.Menus.ConfirmLayoutCell();
             h.Choose(3);
             Assert.True(h.Menus.Top!.IsGreyed(StockUiMogHouse.SafeMenuSafe2Button));
             h.Menus.CloseAll();
-            h.Menus.MogSafe2Unlocked = () => true;
+            h.House.SecondFloorUnlocked = true;
             h.Menus.ConfirmLayoutCell();
             h.Choose(3);
             Assert.False(h.Menus.Top!.IsGreyed(StockUiMogHouse.SafeMenuSafe2Button));
@@ -842,9 +962,12 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.CloseAll();
             h.Menus.CancelLayout();
             h.Menus.CloseAll();
-            h.Menus.MogSafe2Unlocked = () => false;
-            h.Moogle(1); // Storage: mogcont
-            Assert.True(h.Menus.Top!.IsGreyed(StockUiMogHouse.ViewHouseSafe2Button));
+            h.House.SecondFloorUnlocked = false;
+            h.Moogle(1); // Storage
+            Assert.True(h.Menus.Top!.IsGreyed(StockUiViewHouse.HomeStorages.Single(s => s.Container == ContainerId.MogSafe2).Button));
+            h.House.SecondFloorUnlocked = true;
+            h.Moogle(1);
+            Assert.False(h.Menus.Top!.IsGreyed(StockUiViewHouse.HomeStorages.Single(s => s.Container == ContainerId.MogSafe2).Button));
             Assert.Equal("Safe 2", StockUiViewHouse.Title(ContainerId.MogSafe2));
         }
 
@@ -871,6 +994,30 @@ namespace Gordian.Engine.Tests.Ui
             h.Pick(SimpleBed);
             Assert.Equal(SimpleBed, layout.Held?.ItemId);
             Assert.Equal((2, 16), (layout.HeldX, layout.HeldZ));
+        }
+
+        /// <summary>
+        /// #1619: a Mog Safe's list for Layout leaves out a piece placed on the other floor, from either floor, and keeps one not
+        /// placed (retail on local LSB, 2026-12-23, seen from the first floor).
+        /// </summary>
+        [Theory]
+        [InlineData(false, new[] { SimpleBed, HumeMannequin, OakBed })]
+        [InlineData(true, new[] { OakBed, OakTable })]
+        public void SafeList_LeavesOutTheOtherFloorsPieces(bool upstairs, ushort[] listed)
+        {
+            var h = new Harness();
+            h.House.OnSecondFloor = upstairs;
+            h.Inventory.SetItemAttributes(ContainerId.MogSafe, 4, OakTable, 1, 0, ItemLockFlag.Normal, Ext(true, 4, 4, 0, secondFloor: true));
+            h.Moogle(5);
+            h.Menus.ConfirmLayoutCell();
+            h.Choose(3); // Layout
+            h.Choose(1); // Mog Safe
+            var list = h.Menus.Top!;
+            Assert.Equal(listed.Order(), list.ItemRows.Select(r => r.ItemId).Order());
+            Assert.All(list.ItemRows, r => Assert.False(r.Greyed));
+            Assert.Equal((listed.Length, 80), (list.ItemHelpBar!.Value.Numerator, list.ItemHelpBar!.Value.Denominator));
+            list.SelectedButtonId = list.ItemRows.ToList().FindIndex(r => r.Equipped) + 1;
+            Assert.False(list.DescribedItemWorn); // its name is white in the item window
         }
 
         [Fact]
@@ -1016,6 +1163,36 @@ namespace Gordian.Engine.Tests.Ui
             var rows = h.Menus.Top!.ItemRows;
             Assert.True(rows.Single(r => r.ItemId == SimpleBed).Greyed);
             Assert.False(rows.Single(r => r.ItemId == OakBed).Greyed);
+        }
+
+        /// <summary>
+        /// #1619: in a Mog Safe's storage list a piece placed on the home's other floor is marked apart and says so on Confirm, while
+        /// this floor's only buzzes (retail on local LSB, 2026-12-23); away from the home's floors both are plain grey.
+        /// </summary>
+        [Theory]
+        [InlineData(false, true, OakTable)]
+        [InlineData(true, true, SimpleBed)]
+        [InlineData(false, false, 0)]
+        public void ViewHouse_MarksTheOtherFloorsPieces(bool upstairs, bool home, int marked)
+        {
+            var h = new Harness();
+            h.House.OnSecondFloor = upstairs;
+            h.House.ShowsOwnFurniture = home;
+            h.Inventory.SetItemAttributes(ContainerId.MogSafe, 4, OakTable, 1, 0, ItemLockFlag.Normal, Ext(true, 4, 4, 0, secondFloor: true));
+            h.Moogle(1);
+            h.Choose(1); // Mog Safe
+            var list = h.Menus.Top!;
+            foreach (ushort id in new[] { SimpleBed, OakTable })
+            {
+                int index = list.ItemRows.ToList().FindIndex(r => r.ItemId == id);
+                Assert.True(list.ItemRows[index].Greyed);
+                Assert.Equal(id == marked, list.ItemRows[index].OnOtherFloor);
+                h.Notices.Clear();
+                list.SelectedButtonId = index + 1;
+                h.Menus.Activate();
+                Assert.Same(list, h.Menus.Top);
+                Assert.Equal(id == marked ? new[] { StockUiMogHouse.OtherFloorNotice } : Array.Empty<string>(), h.Notices);
+            }
         }
 
         [Fact]

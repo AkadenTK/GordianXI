@@ -45,6 +45,12 @@ namespace Gordian.App.Graphics
         private static readonly UiColor White = new(0x80, 0x80, 0x80, 0x80);
         private static readonly UiColor GreyTint = new(0x48, 0x48, 0x48, 0x80);
 
+        /// <summary>
+        /// A furnishing placed on the home's other floor, in a Mog Safe's storage list (#1619): red, sampled peak (218, 89, 127) on the
+        /// retail client on local LSB (2026-12-23).
+        /// </summary>
+        internal static readonly UiColor OtherFloorTint = new(0x6D, 0x2D, 0x40, 0x80);
+
         /// <summary>Worn items' names (retail capture: peak (183, 255, 213), light green).</summary>
         internal static readonly UiColor EquippedTint = new(0x5C, 0x80, 0x6A, 0x80);
 
@@ -154,6 +160,9 @@ namespace Gordian.App.Graphics
             else if (menu.ItemListKind == StockUiItemListKind.Picker && menu.Parent is { IsTradeWindow: true } or { IsDeliveryWindow: true }) DrawDescription(renderer, library, font, logFont, menu, placement,
                 // The trade picker's: under the trade windows beside "Current Gil", with the count prompt open too (retail, 2026-12-07, #868).
                 StockUiTrade.DescriptionX, placement.Y + (DescriptionTop - frame.Y) * s);
+            // A mannequin's slot list: where the grid's stood, under both (retail on local LSB, 2026-12-23, #1619).
+            else if (menu.Parent is { IsMannequinWindow: true } mannequin) DrawDescription(renderer, library, font, logFont, menu, placement,
+                mannequin.Menu.Frame.X, placement.Y + (DescriptionTop - frame.Y) * s, emptyWhenNone: true);
             else if (menu.ItemListKind is StockUiItemListKind.SynthesisMaterials or StockUiItemListKind.SynthesisHistory)
             {
                 // Under the synthesis grid at (16, 240), as the video and the History capture show it; beside the count prompt
@@ -214,11 +223,12 @@ namespace Gordian.App.Graphics
                 bool staysGrey = grey && menu.ItemListKind is (StockUiItemListKind.Crystals or StockUiItemListKind.SynthesisMaterials
                     or StockUiItemListKind.Items or StockUiItemListKind.Usable or StockUiItemListKind.Storage or StockUiItemListKind.RecycleBin);
                 // A worn piece stays green under the cursor in the Equipment window's lists and a set's (retail on local LSB,
-                // 2026-12-21, #1480).
-                bool staysGreen = row.Equipped && menu.ItemListKind == StockUiItemListKind.Equipment;
+                // 2026-12-21, #1480), and a placed or worn one in the Mog House's Layout lists (2026-12-23, #1619).
+                bool staysGreen = row.Equipped && (menu.ItemListKind == StockUiItemListKind.Equipment || menu.Picker is { IsMogHouse: true });
+                staysGrey |= grey && menu.Picker is { IsMogHouse: true };
                 bool selectedTint = i == selected && row.PlacedIn == StockUiRowPlacedIn.None && !staysGrey && !staysGreen;
                 UiColor? tint = i == picked ? PickedTint : selectedTint ? SelectedRowTint : row.PlacedIn == StockUiRowPlacedIn.TradeSlot ? TradePlacedTint
-                    : grey ? GreyTint : row.PlacedIn == StockUiRowPlacedIn.SynthesisGrid ? SynthesisPlacedTint
+                    : row.OnOtherFloor ? OtherFloorTint : grey ? GreyTint : row.PlacedIn == StockUiRowPlacedIn.SynthesisGrid ? SynthesisPlacedTint
                     : row.IsUseReadyAt(now) && menu.ItemListKind is StockUiItemListKind.Items or StockUiItemListKind.Usable ? UseReadyTint
                     : row.Equipped ? EquippedTint
                     : row.IsTemporary ? TemporaryTint : row.SetAction != StockUiSetRowAction.None ? SetActionTint

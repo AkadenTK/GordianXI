@@ -158,6 +158,9 @@ namespace Gordian.Engine.Tests.Ui
                 sync[35] = unlocked ? (byte)1 : (byte)0;
                 session.LocalPlayer.ApplyCharSync(new EntitySyncPacket(sync));
                 Assert.Equal(unlocked, session.LocalPlayer.CharSync.MogExpansionUnlocked);
+                // Mog Safe 2 opens with the second floor, not with the size S2C 0x01C gives it (#1596).
+                session.Inventory.SetContainerSizes(ContainerId.MogSafe2, 80, 80);
+                Assert.Equal(unlocked, menus.MogHouse!.SecondFloorUnlocked);
 
                 session.ActionService.SetTarget(new WorldEntity(MogHouseRooms.ExitDoorServerId, 1, EntityType.Door) { Name = "Door", IsSpawned = true });
                 await session.ActionService.TalkToTargetAsync();
@@ -167,6 +170,44 @@ namespace Gordian.Engine.Tests.Ui
                 Assert.True(menu!.IsQuery);
                 Assert.Equal(4, menu.QueryOptions.Count);
                 Assert.Equal(greyed, menu.QueryOptions[MogHouseExitMenu.ChangeFloors - 1].Greyed);
+            }
+            finally { CameraConfigSessionTests.DeleteSettings(path); }
+        }
+
+        /// <summary>
+        /// C2S 0x03B from the Mannequin window: Equip names the Storage slot, Unequip and Unequip All name container 18 and slot 0
+        /// whatever they are given (retail on local LSB, 2026-12-23, #1619).
+        /// </summary>
+        [Theory]
+        [InlineData(SubcontainerKind.Equip, (uint)ContainerId.Storage, 6)]
+        [InlineData(SubcontainerKind.Unequip, 18u, 0)]
+        [InlineData(SubcontainerKind.UnequipAll, 18u, 0)]
+        public async System.Threading.Tasks.Task Mannequin_NamesAnItemOnlyToEquip(SubcontainerKind kind, uint container, byte slot)
+        {
+            string name = "MogHouseMannequin_" + Guid.NewGuid().ToString("N");
+            string path = CameraConfigSessionTests.SettingsPath(name);
+            try
+            {
+                var sent = new List<byte[]>();
+                var net = new SessionNetworkManager("127.0.0.1", 54230)
+                {
+                    OutboundChunkOverride = (data, _) =>
+                    {
+                        lock (sent) sent.Add(data.ToArray());
+                        return System.Threading.Tasks.Task.CompletedTask;
+                    }
+                };
+                using var session = new CharacterSession(name, 1001, "fixture", net, new InputProfileHub(new InputProfile()));
+                var mannequin = new FurniturePlacement { Container = ContainerId.MogSafe, Slot = 2 };
+                await session.ActionService.Menus.MogHouse!.MannequinAsync(kind, mannequin, SubcontainerSlotIndex.Head, 6);
+
+                byte[] packet;
+                lock (sent) packet = Assert.Single(sent, p => (BinaryPrimitives.ReadUInt16LittleEndian(p) & 0x1FF) == 0x03B);
+                Assert.Equal((uint)kind, BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(4, 4)));
+                Assert.Equal(2, packet[12]);
+                Assert.Equal((byte)SubcontainerSlotIndex.Head, packet[13]);
+                Assert.Equal(container, BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(16, 4)));
+                Assert.Equal(slot, packet[20]);
             }
             finally { CameraConfigSessionTests.DeleteSettings(path); }
         }

@@ -61,7 +61,7 @@ namespace Gordian.App.Graphics
             }
             else if (layout.Selected is { } shown && hasModel?.Invoke(shown.ItemId) == false && !layout.InfoFor(shown.ItemId).IsWall)
             {
-                // A mannequin or statue the room cannot draw yet still shows where it stands.
+                // A piece the room cannot draw still shows where it stands.
                 var (w, d) = MogHouseFurniture.Footprint(layout.InfoFor(shown.ItemId), shown.Rotation);
                 DrawCells(renderer, layout, view, shown.X, shown.Z, w, d, 0f, FootprintColor, line);
             }

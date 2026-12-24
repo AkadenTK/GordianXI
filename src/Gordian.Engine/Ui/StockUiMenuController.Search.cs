@@ -47,14 +47,14 @@ namespace Gordian.Engine.Ui
         /// under their pages (2026-12-20, #1486). Remodel's house styles under "Make changes?" show no pointer either
         /// (2026-12-20, #1483), nor do the Config list under a page and a page under its question (2026-12-22, #1544), nor does
         /// View House under a storage only viewed (2026-12-22, #1482), nor the Treasure Pool list under Cast Lot / Pass or with the
-        /// cursor on Done (2026-12-22, #1542).
+        /// cursor on Done (2026-12-22, #1542), nor the Mannequin window under a slot's list or its question (2026-12-23, #1619).
         /// </summary>
         public bool HidesPointerUnderChild => PageRing.Count > 0 || PeoplePurpose == StockUiPeoplePurpose.LinkshellItems || Name.Equals(StockUiSearch.SearchMenu, StringComparison.OrdinalIgnoreCase)
             || Name.Equals(StockUiQuestLog.GroupMenu, StringComparison.OrdinalIgnoreCase)
             || Name.Equals(StockUiMogHouse.StyleListMenu, StringComparison.OrdinalIgnoreCase)
             || Name.Equals(StockUiMenuEntries.ConfigMenu, StringComparison.OrdinalIgnoreCase) || ConfigPage != null
             || StockUiViewHouse.IsStorageMenu(Name)
-            || IsTreasureList;
+            || IsTreasureList || IsMannequinWindow;
 
         /// <summary>Search by Level's range (<c>scchar</c>), drawn in its two fields.</summary>
         public byte LevelMin { get; internal set; }
