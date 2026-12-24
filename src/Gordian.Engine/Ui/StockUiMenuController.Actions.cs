@@ -62,6 +62,14 @@ namespace Gordian.Engine.Ui
         /// (retail SMN/RDM with Carbuncle on local LSB, 2026-12-12, #1071). Job Traits leaves the Abilities window up.
         /// </summary>
         public bool HidesActionCategories => StockUiActionMenu.HasOptions(ActionList) || ActionList is StockUiActionList.PetCommands or StockUiActionList.PetAbilities;
+
+        /// <summary>
+        /// Whether retail carries out <c>/equip</c> and <c>/check</c> with this window open (<see cref="StockUiMenuController.HasWindowOpen"/>):
+        /// the main menu, the command menu, and Magic and Abilities with their lists.
+        /// </summary>
+        internal bool LetsCommandsThrough => IsCommandMenu || IsActionList || IsActionOptions
+            || Name is StockUiMenuEntries.MainMenu or StockUiMenuEntries.MainMenuPage2 or StockUiActionMenu.MagicCategoryMenu
+                or StockUiActionMenu.CommandMagicCategoryMenu or StockUiActionMenu.AbilityMenu or StockUiActionMenu.CommandAbilityMenu;
     }
 
     public sealed partial class StockUiMenuController
@@ -97,8 +105,8 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// The open menus stay on screen but take no keys, buttons, clicks or wheel: the sub-target cursor drawn over them has
-        /// them, and a click on a row confirms the cursor (the engaged command menu's Switch Target, #770). The pointer still
-        /// moves their highlight, and the help bar with it (retail on local LSB, 2026-12-03: hovering Disengage showed
+        /// them, and a click on a row confirms the cursor (the engaged command menu's Switch Target, #770, and a typed command's
+        /// cursor, #1567). The pointer still moves their highlight, and the help bar with it (retail on local LSB, 2026-12-03: hovering Disengage showed
         /// "Cancel auto-attack.", and the click then sent change-target, not Disengage).
         /// </summary>
         public bool InputHeld

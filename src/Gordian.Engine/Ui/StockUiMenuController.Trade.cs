@@ -375,7 +375,10 @@ namespace Gordian.Engine.Ui
 
         private bool OutOfTradeRange(uint serverId) => TradeDistanceTo?.Invoke(serverId) is { } distance && distance > StockUiTrade.Range;
 
-        /// <summary>A zone change: the trade window closes (the server ends the trade) and requests are forgotten.</summary>
+        /// <summary>
+        /// A zone change: the trade window closes and requests are forgotten. Nothing is sent: LandSandBoat has ended the trade and
+        /// told the partner by the time S2C 0x00B comes (local LSB, 2026-12-23, #1587). Retail still sends C2S 0x033 Cancel then.
+        /// </summary>
         public void CloseTrade()
         {
             _tradeRequestedTo = 0;
@@ -387,7 +390,7 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// Set when the command menu under a player trade window lost its target, or an event started: the window stays (closing
-        /// it would leave the server's trade open, as nothing would send C2S 0x033 Cancel), and the menus close with it.
+        /// it would cancel the trade), and the menus close with it.
         /// </summary>
         private volatile bool _closeMenusAfterTrade;
 
@@ -412,7 +415,7 @@ namespace Gordian.Engine.Ui
         /// The server started an event: the open menus close and stay closed after it, whatever started it (retail on local LSB,
         /// 2026-12-21, #1488: the main menu open, an event from an NPC trade and one a GM started). PROVISIONAL (an event started
         /// during a player trade on retail would settle it): a player trade window stays until the trade ends, as closing it
-        /// would leave the server's trade open, and the menus close with it.
+        /// would cancel the trade, and the menus close with it.
         /// </summary>
         public void CloseForEvent()
         {
@@ -422,6 +425,21 @@ namespace Gordian.Engine.Ui
                 return;
             }
             CloseAll();
+        }
+
+        /// <summary>
+        /// The server moves the character to another zone (S2C 0x00B): every window closes, as retail's do before the screen goes
+        /// black (retail on local LSB, 2026-12-23, #1587: a trade window and the menus under it, within 0.1 s of the packet). What
+        /// was open with the server ends without a packet; the KO window stays until the character lives. An event's question is
+        /// left to the event, which ends on arrival: closing it here would answer it on the way.
+        /// </summary>
+        public void CloseForZoneChange()
+        {
+            CloseTrade();
+            OnDeliveryZoneChanged();
+            CloseAuctionHouse();
+            CloseGuildShop();
+            if (!IsInEvent()) CloseAll();
         }
 
         /// <summary>Opens a trade window over <paramref name="parent"/> (null = as the root), the cursor on the first slot.</summary>
@@ -608,8 +626,14 @@ namespace Gordian.Engine.Ui
         {
             // Already closed by the server's answer (S2C 0x022) on the network thread: nothing left to cancel.
             if (!CloseTradeWindow(window) || window.IsNpcTrade) return;
+            await SendTradeCancelAsync(window).ConfigureAwait(false);
+        }
+
+        /// <summary>Tells the server a player trade is off (C2S 0x033 Cancel), which tells the partner (S2C 0x022) and not us.</summary>
+        private Task SendTradeCancelAsync(StockUiOpenMenu window)
+        {
             GordianLog.Info(LogCategories.Trade, $"Cancelling the trade with {window.TradePartner.Name} (C2S 0x033 Cancel).");
-            await SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0)).ConfigureAwait(false);
+            return SendTradeAsync(() => TradeRespond?.Invoke(TradeClientKind.Cancel, 0));
         }
 
         /// <summary>Sends a trade packet; false (with a notice posted) when the session has no sender or the send failed.</summary>

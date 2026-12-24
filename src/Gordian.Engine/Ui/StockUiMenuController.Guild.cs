@@ -149,12 +149,12 @@ namespace Gordian.Engine.Ui
         public bool IsGuildShopOpen => _guildOpen;
 
         /// <summary>
-        /// The guild's status arrived (S2C 0x086): an open guild opens the Buy / Sell window as the root, closing whatever menus
-        /// were open, as the NPC shop does; a closed guild only prints its hours (the log line).
+        /// The guild's status arrived (S2C 0x086): an open guild opens the Buy / Sell window as the root, as the NPC shop does
+        /// (<see cref="RefuseServerWindow"/>); a closed guild only prints its hours (the log line).
         /// </summary>
         public void OnGuildStatus(ShopOpenStatus status)
         {
-            if (status != ShopOpenStatus.Open) return;
+            if (status != ShopOpenStatus.Open || RefuseServerWindow("Guild shop")) return;
             StockUiOpenMenu[] closed;
             StockUiOpenMenu? root;
             lock (_sync)
@@ -166,13 +166,7 @@ namespace Gordian.Engine.Ui
                 _guildOpen = root != null;
                 _shopAnchor = MerchantPosition?.Invoke();
             }
-            foreach (var menu in closed)
-            {
-                menu.Cancelled = true;
-                menu.Prompt?.TrySetResult(false);
-                menu.QueryCompleted?.Invoke(255);
-            }
-            if (root != null) Changed?.Invoke();
+            FinishClosing(closed);
         }
 
         /// <summary>Ends the guild shop (a zone change): its windows close; there is no packet for it.</summary>

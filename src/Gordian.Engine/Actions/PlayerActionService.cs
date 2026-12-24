@@ -1291,11 +1291,7 @@ namespace Gordian.Engine.Actions
                     await _partyModule.SendInviteAsync(entity.ServerId, entity.TargetIndex).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, ChatCommandResultKind.PartyInvite);
                 case StockUiMenuCommand.Check:
-                    var check = await CheckAsync(entity.ServerId, entity.TargetIndex).ConfigureAwait(false);
-                    // A monster's check leaves the menu open (#580), so this only re-opens the engaged list after a
-                    // player's check closed it (it does not open over a menu).
-                    if (Combat is { IsEngaged: true }) OpenTargetCommandMenu();
-                    return check;
+                    return await CheckAsync(entity.ServerId, entity.TargetIndex).ConfigureAwait(false);
                 case StockUiMenuCommand.ReleaseTrust:
                 {
                     // The command error is for a typed /refa; the menu names what it can't release (#1064).
@@ -3727,7 +3723,8 @@ namespace Gordian.Engine.Actions
         /// <summary>
         /// The refusal for a parsed line the character can't use now, or null when it may run: while unconscious, the lines
         /// <see cref="UsableWhileUnconscious"/> refuses (#843); while an event runs, those <see cref="UsableDuringEvent"/>
-        /// refuses (#1043); a tell to a blacklisted name (#1416). Typed lines, macros and the command console come here through
+        /// refuses (#1043); a tell to a blacklisted name (#1416); a sub-target placeholder with a window open
+        /// (<see cref="RefusesTypedCursor"/>, #1567). Typed lines, macros and the command console come here through
         /// <see cref="ExecuteCommandAsync"/>; lines with auto-translate phrases through the chat's own check, and the desktop
         /// chat panel, which dispatches on its own, calls it directly.
         /// </summary>
@@ -3741,7 +3738,44 @@ namespace Gordian.Engine.Actions
             }
             if (cmd.Kind == ChatCommandResultKind.SendTell && SocialModule?.Blacklist.IsBlacklisted(cmd.Recipient) == true)
                 return PlayerActionResult.Fail(BlacklistTellRefusal, cmd.Kind);
+            if (RefusesTypedCursor(cmd))
+            {
+                GordianLog.Info(LogCategories.Action, $"Refused {cmd.Kind} with a sub-target placeholder: a window is open.");
+                return PlayerActionResult.Warn(CloseWindowFirstMessage, cmd.Kind);
+            }
             return null;
+        }
+
+        /// <summary>
+        /// Whether a typed action, ranged attack or item would open the sub-target cursor (<c>&lt;st&gt;</c>, <c>&lt;stpc&gt;</c>,
+        /// <c>&lt;stnpc&gt;</c>, <c>&lt;stpt&gt;</c>, <c>&lt;stal&gt;</c>) while a window that makes retail refuse <c>/check</c> is
+        /// open (<see cref="StockUiMenuController.HasWindowOpen"/>). Retail prints <see cref="CloseWindowFirstMessage"/>, opens no
+        /// cursor and keeps the window, a trade included, whatever else is wrong with the line (retail on local LSB, 2026-12-23,
+        /// #1567, over a trade: <c>/ma "Cure" &lt;stpc&gt;</c>, <c>/ma &lt;stpc&gt;</c>, <c>/ma "Foo" &lt;stpc&gt;</c>,
+        /// <c>/item "Potion" &lt;stpc&gt;</c> with none held, <c>/ra &lt;stnpc&gt;</c>, <c>/ws "Hexa Strike" &lt;stnpc&gt;</c> out of
+        /// battle, <c>/ja "Divine Seal" &lt;stpc&gt;</c>).
+        /// </summary>
+        private bool RefusesTypedCursor(ChatCommandResult cmd)
+        {
+            string target;
+            switch (cmd.Kind)
+            {
+                case ChatCommandResultKind.CombatCast:
+                case ChatCommandResultKind.CombatJobAbility:
+                case ChatCommandResultKind.CombatWeaponskill:
+                    target = cmd.TargetName.Length > 0 ? cmd.TargetName : cmd.Message; // "/ma <stpc>" has it as the name
+                    break;
+                case ChatCommandResultKind.ItemUse:
+                    var (name, itemTarget) = StockUiItems.SplitName(cmd.Message);
+                    target = itemTarget.Length > 0 ? itemTarget : name;
+                    break;
+                case ChatCommandResultKind.CombatRanged when cmd.TargetServerId == 0: // not a player by that name
+                    target = $"<{cmd.TargetName}>"; // the router took the brackets off
+                    break;
+                default:
+                    return false;
+            }
+            return ChatCommandRouter.IsTargetToken(target) && TypedSubTarget(target[1..^1].Trim().ToLowerInvariant()) != null && Menus.HasWindowOpen;
         }
 
         private PlayerActionResult? RefuseWhileUnconscious(ChatCommandResult cmd)
@@ -4079,6 +4113,7 @@ namespace Gordian.Engine.Actions
                     return await AttackAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
 
                 case ChatCommandResultKind.Check:
+                    if (Menus.HasWindowOpen) return PlayerActionResult.Warn(CloseWindowFirstMessage, cmd.Kind); // retail, #1567
                     // A placeholder the router could not name (<me>, <p1>, <bt>...) checks what it stands for; one that stands for
                     // nobody checks the current target, as retail does (/check <p1> with no party, <bt> with nothing claimed; #1177).
                     if (cmd.TargetServerId == 0 && cmd.TargetName is { Length: > 0 } token && ResolveTargetToken(token.ToLowerInvariant(), out _) is { } placed)

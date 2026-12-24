@@ -110,7 +110,10 @@ namespace Gordian.Engine.Ui
         /// <summary>
         /// The server opened a box: its answer to Receive or Send, or a delivery NPC's doing (LandSandBoat's
         /// <c>player:openSendBox()</c> sends the same S2C 0x04B DeliOpen with nothing asked; retail opens Send from it, local LSB,
-        /// 2026-12-15, Lanqueron in Southern San d'Oria). Comes on the network thread.
+        /// 2026-12-15, Lanqueron in Southern San d'Oria). Over a window that refuses <c>/check</c> it is refused as a shop is
+        /// (<see cref="RefuseServerWindow"/>), except over another box or the moogle's Receive / Send. Retail then sends nothing
+        /// (local LSB, 2026-12-23, #1567); we send the box's close, so the server does not keep it open.
+        /// Comes on the network thread.
         /// </summary>
         private void OnDeliveryAnswered(DeliveryResponse response)
         {
@@ -122,9 +125,18 @@ namespace Gordian.Engine.Ui
                 _ => DeliveryBox.None,
             };
             if (box == DeliveryBox.None) return;
+            if (DeliveryWindow == null && !IsDeliveryMenu(Top) && RefuseServerWindow("Delivery box"))
+            {
+                Track(commands.CloseAsync);
+                return;
+            }
             if (OpenDeliveryWindow(box) is { } window) Track(() => LoadDeliveryAsync(commands, window));
             else Track(commands.CloseAsync); // no window (no menu DAT): the server must not keep the box open
         }
+
+        /// <summary>Whether a menu is the moogle's Receive / Send, which the box opens over.</summary>
+        private static bool IsDeliveryMenu(StockUiOpenMenu? menu) =>
+            menu != null && menu.Name.Equals(StockUiDelivery.Menu, StringComparison.OrdinalIgnoreCase);
 
         private StockUiOpenMenu? OpenDeliveryWindow(DeliveryBox box)
         {
@@ -140,7 +152,7 @@ namespace Gordian.Engine.Ui
             Volatile.Write(ref _deliveryWindow, null);
             if (DeliveryWindow is { } other) CloseMenu(other);
             // Over the moogle's Receive / Send, which comes back afterwards; from an NPC it stands alone.
-            var over = Top is { } top && top.Name.Equals(StockUiDelivery.Menu, StringComparison.OrdinalIgnoreCase) ? top : null;
+            var over = Top is { } top && IsDeliveryMenu(top) ? top : null;
             if (over == null) CloseAll();
             var window = new StockUiOpenMenu(StockUiDelivery.Merge(upper, lower), over, Array.Empty<string>(), null)
             {

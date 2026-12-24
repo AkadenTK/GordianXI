@@ -160,10 +160,11 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// Retail's refusal of <c>/lastsynth</c> while the synthesis grid is open; the main menu, the Synthesis menu, Crystal
-        /// Synthesis's list and the Items window let it through (retail on local LSB, 2026-12-12, #1157). <c>/equip</c> gives it
-        /// too, in the error pink, while any window past the main menu or the target command menu is open
-        /// (<see cref="StockUiMenuController.HasWindowOpen"/>; the client message table ROM/165/70 #69; <c>/item</c> is not
-        /// refused so, #1089).
+        /// Synthesis's list and the Items window let it through (retail on local LSB, 2026-12-12, #1157). <c>/equip</c> and
+        /// <c>/check</c> (#1567) give it too, in the error pink, while a window that counts is open
+        /// (<see cref="StockUiMenuController.HasWindowOpen"/>; the client message table ROM/165/70 #69), and so does a typed
+        /// action or item with a sub-target placeholder (<see cref="RefusesTypedCursor"/>); <c>/item</c> is not refused with
+        /// another target (#1089).
         /// </summary>
         public const string CloseWindowFirstMessage = "You must close the currently open window to use that command.";
 

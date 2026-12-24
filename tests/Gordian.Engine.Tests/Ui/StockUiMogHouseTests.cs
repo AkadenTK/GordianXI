@@ -247,6 +247,11 @@ namespace Gordian.Engine.Tests.Ui
             Assert.True(h.Menus.OpenMoogleMenu());
             Assert.Equal(StockUiMogHouse.MoogleMenu, h.Menus.Top!.Name);
             h.InMogHouse = false;
+            // Over a window it is ignored without a line (retail on local LSB, 2026-12-23, #1567).
+            Assert.False(h.Menus.OpenMoogleMenu());
+            Assert.Equal(StockUiMogHouse.MoogleMenu, h.Menus.Top!.Name);
+            Assert.Empty(h.Notices);
+            h.Menus.CloseAll();
             Assert.True(h.Menus.OpenMoogleMenu());
             Assert.Equal(StockUiMogHouse.AwayMoogleMenu, h.Menus.Top!.Name);
             Assert.Single(h.Menus.OpenMenus);
@@ -369,6 +374,7 @@ namespace Gordian.Engine.Tests.Ui
             var h = new Harness();
             h.Moogle(1);
             Assert.Equal(StockUiViewHouse.HomeMenuName, h.Menus.Top!.Name);
+            h.Menus.CloseAll();
             h.Moogle(4);
             Assert.Equal("Gardening is not available yet.", h.Notices.Last());
         }
@@ -965,6 +971,7 @@ namespace Gordian.Engine.Tests.Ui
             h.House.SecondFloorUnlocked = false;
             h.Moogle(1); // Storage
             Assert.True(h.Menus.Top!.IsGreyed(StockUiViewHouse.HomeStorages.Single(s => s.Container == ContainerId.MogSafe2).Button));
+            h.Menus.CloseAll(); // an open window keeps the moogle's menu away (#1567)
             h.House.SecondFloorUnlocked = true;
             h.Moogle(1);
             Assert.False(h.Menus.Top!.IsGreyed(StockUiViewHouse.HomeStorages.Single(s => s.Container == ContainerId.MogSafe2).Button));

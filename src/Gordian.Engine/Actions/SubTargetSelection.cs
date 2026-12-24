@@ -11,7 +11,7 @@ namespace Gordian.Engine.Actions
     /// <summary>What the open stock menus do while the sub-target cursor is up.</summary>
     public enum SubTargetMenus
     {
-        /// <summary>They close (a typed command's cursor).</summary>
+        /// <summary>They close.</summary>
         Close,
 
         /// <summary>
@@ -22,7 +22,8 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// They stay on screen, with their own help bar, while the cursor takes the input (the engaged command menu's Switch
-        /// Target, #770: retail on local LSB, 2026-12-03).
+        /// Target, #770: retail on local LSB, 2026-12-03; a typed command's cursor over any menu it may open over, #1567:
+        /// 2026-12-23).
         /// </summary>
         Stay,
     }

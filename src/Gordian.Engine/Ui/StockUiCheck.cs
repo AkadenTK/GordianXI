@@ -65,13 +65,6 @@ namespace Gordian.Engine.Ui
                 info.Name, titleName?.Invoke((int)info.TitleId) ?? string.Empty);
         }
 
-        /// <summary>
-        /// Whether checking a command menu target opens this window: a player, yourself included. A monster's check only
-        /// prints lines in the log, and the command menu stays open for it (retail, local LSB 2026-11-15, #580); pets and
-        /// trusts have no Check row.
-        /// </summary>
-        public static bool OpensWindow(StockUiTargetKind kind) => kind is StockUiTargetKind.Self or StockUiTargetKind.Player;
-
         private static readonly EquipSlotId[] ButtonSlots =
         {
             EquipSlotId.Main, EquipSlotId.Head, EquipSlotId.Body, EquipSlotId.Back,

@@ -238,7 +238,7 @@ namespace Gordian.Engine.Tests.Actions
             _inventory.SetEquip(EquipSlotId.Head, ContainerId.Wardrobe, 7);
             Assert.True(_actions.Menus.OpenMainMenu());
             Assert.True(_actions.Menus.Open(StatusList));
-            foreach (string line in new[] { "/equip head \"Bronze Cap\"", "/equip head" })
+            foreach (string line in new[] { "/equip head \"Bronze Cap\"", "/equip head", "/check <me>", "/check" }) // /check: #1567
             {
                 var refused = await _actions.ExecuteCommandAsync(line);
                 Assert.Equal(PlayerActionResultKind.Warning, refused.Kind);
@@ -250,6 +250,80 @@ namespace Gordian.Engine.Tests.Actions
             var removed = await _actions.ExecuteCommandAsync("/equip head");
             Assert.Equal("Equipment removed.", removed.Message);
             SentPacket(0x050);
+            Assert.NotEqual(PlayerActionService.CloseWindowFirstMessage, (await _actions.ExecuteCommandAsync("/check")).Message);
+        }
+
+        private StockUiOpenMenu OpenOver(string menu)
+        {
+            _actions.Menus.Library = UiResourceLibrary.FromDefinitions(new[] { Menu(menu) });
+            Assert.True(_actions.Menus.Open(menu));
+            return _actions.Menus.Top!;
+        }
+
+        /// <summary>
+        /// #1567: with a window open, retail refuses a typed action whose placeholder would open the sub-target cursor, ahead of
+        /// its other checks, and the window stays (local LSB, 2026-12-23).
+        /// </summary>
+        [Theory]
+        [InlineData("/ma \"Cure\" <stpc>")]
+        [InlineData("/ma Cure <st>")]
+        [InlineData("/ma <stpc>")]
+        [InlineData("/ma \"Foo\" <STPT>")]
+        [InlineData("/song \"Foo\" <stal>")]
+        [InlineData("/ja \"Divine Seal\" <stpc>")]
+        [InlineData("/ws \"Hexa Strike\" <stnpc>")]
+        [InlineData("/ra <stnpc>")]
+        [InlineData("/item Potion <stpc>")]
+        [InlineData("/item \"Fooxyz\" <stpc>")]
+        [InlineData("/item <stpc>")]
+        public async Task TypedCursor_WithAWindowOpen_IsRefused(string line)
+        {
+            var window = OpenOver("statcom2");
+            var refused = await _actions.ExecuteCommandAsync(line);
+            Assert.Equal((PlayerActionResultKind.Warning, PlayerActionService.CloseWindowFirstMessage), (refused.Kind, refused.Message));
+            Assert.Null(_actions.SubTargeting);
+            Assert.Same(window, _actions.Menus.Top);
+            Assert.Empty(_sent);
+        }
+
+        [Theory]
+        [InlineData("/ma \"Foo\" <foo>")]
+        [InlineData("/ma \"Foo\" <lastst>")]
+        [InlineData("/item Potion <me>")]
+        [InlineData("/echo <stpc>")]
+        public async Task OtherPlaceholders_WithAWindowOpen_AreNotRefused(string line)
+        {
+            var window = OpenOver("statcom2");
+            Assert.NotEqual(PlayerActionService.CloseWindowFirstMessage, (await _actions.ExecuteCommandAsync(line)).Message);
+            Assert.Same(window, _actions.Menus.Top);
+        }
+
+        /// <summary>#1567: over the main menu or Magic the cursor opens, and the menu stays on screen without input until it ends.</summary>
+        [Theory]
+        [InlineData(StockUiMenuEntries.MainMenu, false)]
+        [InlineData(StockUiMenuEntries.MainMenu, true)]
+        [InlineData(StockUiActionMenu.MagicCategoryMenu, false)]
+        [InlineData(StockUiActionMenu.MagicCategoryMenu, true)]
+        public async Task TypedCursor_OverTheMainMenuOrMagic_KeepsIt(string name, bool confirm)
+        {
+            var menu = OpenOver(name);
+            Assert.True((await _actions.ExecuteCommandAsync("/item Potion <stpc>")).Success);
+            Assert.Same(menu, _actions.Menus.Top);
+            Assert.True(_actions.Menus.InputHeld);
+            if (confirm) await _actions.ConfirmSubTargetAsync();
+            else _actions.CancelSubTarget();
+            Assert.False(_actions.Menus.InputHeld);
+            Assert.Same(menu, _actions.Menus.Top);
+            Assert.Equal(confirm ? 1 : 0, _sent.Count);
+        }
+
+        /// <summary>#1567: a player whose name reads like a placeholder is a plain target, so the line is not refused.</summary>
+        [Fact]
+        public async Task RangedAttack_OnAPlayerNamedLikeAPlaceholder_IsNotRefused()
+        {
+            _world.UpsertEntity(new WorldEntity(0x03030303, 30, EntityType.Player) { Name = "Stal", Hpp = 100 });
+            OpenOver("statcom2");
+            Assert.NotEqual(PlayerActionService.CloseWindowFirstMessage, (await _actions.ExecuteCommandAsync("/ra Stal")).Message);
         }
 
         /// <summary>#1089: an item the job or level cannot wear is retail's refusal too (a Bronze sword on a Monk).</summary>

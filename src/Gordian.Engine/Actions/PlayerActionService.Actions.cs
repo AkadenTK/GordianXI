@@ -275,7 +275,9 @@ namespace Gordian.Engine.Actions
                 var bits = typed.Bits is { } narrowed
                     ? ((flags & narrowed) == ActionTargetFlags.None ? narrowed : ActionTargetFlags.Self | (flags & (narrowed | ActionTargetFlags.NoTrust)))
                     : (flags == ActionTargetFlags.None ? AnyKind : flags);
-                return StartSubTarget(label, bits, run, null, SubTargetMenus.Close, kind, id, container, slot,
+                // The menus it may open over (the main and command menus, Magic and Abilities: RefusesTypedCursor) stay on
+                // screen with their own help bar, and are still there after Cancel or Confirm (retail on local LSB, 2026-12-23, #1567).
+                return StartSubTarget(label, bits, run, null, SubTargetMenus.Stay, kind, id, container, slot,
                     picks: typed.Picks, placeholder: token, typed: true);
             }
             if (ResolveTargetToken(token, out string? problem) is { } entity) return await run(entity).ConfigureAwait(false);
@@ -652,8 +654,8 @@ namespace Gordian.Engine.Actions
         }
 
         /// <summary>
-        /// Starts the sub-target cursor for an action of a known kind and id, with the menus closed, as a typed placeholder
-        /// does but without its checks (the area guide tests); see
+        /// Starts the sub-target cursor for an action of a known kind and id as a typed placeholder does, but closing the menus
+        /// and without its checks (the area guide tests); see
         /// <see cref="BeginSubTarget(string, ActionTargetFlags, Func{WorldEntity, Task{PlayerActionResult}}, WorldEntity?, SubTargetMenus, bool, string?, Func{WorldEntity, bool}?)"/>.
         /// </summary>
         internal PlayerActionResult BeginSubTarget(ActionKind kind, ushort id, string name, ActionTargetFlags allowed) =>

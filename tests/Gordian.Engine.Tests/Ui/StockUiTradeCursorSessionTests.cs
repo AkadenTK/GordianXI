@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Threading.Tasks;
 using Gordian.Core.Network;
+using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Ui;
 using Gordian.Core.World;
 using Gordian.Engine.Actions;
@@ -131,6 +132,38 @@ namespace Gordian.Engine.Tests.Ui
             session.World.CurrentZoneId = 230;
             session.World.CurrentZoneId = 231; // zoning
             Assert.Equal(0u, session.Inventory.TradeRequesterServerId);
+        }
+
+        [Theory]
+        [InlineData(LogoutState.ZoneChange, false)]
+        [InlineData(LogoutState.MyRoom, false)]
+        [InlineData(LogoutState.None, true)]
+        public void TheZonePacket_ClosesTheMenus(LogoutState state, bool open)
+        {
+            // #1587: they close with S2C 0x00B, not on arrival (0x00A).
+            using var session = NewSession();
+            var menus = session.ActionService.Menus;
+            menus.Library = MainMenuLibrary();
+            Assert.True(menus.OpenMainMenu());
+            var payload = new byte[24];
+            payload[0] = (byte)state;
+            payload[4] = 127; // 127.0.0.1, port 54231: nothing answers there
+            payload[7] = 1;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(8), 54231);
+            void Receive() => session.NetworkManager.Parser.Dispatcher.Dispatch(new PacketHeader(0x00B, 28, 1), payload);
+            Receive();
+            Assert.Equal(open, menus.IsOpen);
+
+            // The server resends it until the client has moved: a menu opened meanwhile stays.
+            menus.CloseAll();
+            Assert.True(menus.OpenMainMenu());
+            Receive();
+            Assert.True(menus.IsOpen);
+
+            // Once in the zone, the next zone change closes them again.
+            session.World.NotifyZoneEntered(231);
+            Receive();
+            Assert.Equal(open, menus.IsOpen);
         }
 
         [Fact]

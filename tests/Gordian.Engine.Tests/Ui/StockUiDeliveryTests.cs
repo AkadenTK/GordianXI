@@ -10,6 +10,7 @@ using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Ui;
 using Gordian.Core.World;
+using Gordian.Engine.Actions;
 using Gordian.Engine.Input;
 using Gordian.Engine.Ui;
 using Xunit;
@@ -770,6 +771,24 @@ namespace Gordian.Engine.Tests.Ui
             Assert.Equal(new[] { DeliveryCommand.Work, DeliveryCommand.Check, DeliveryCommand.Work }, Commands(h.Server));
             await h.Press(StockUiDelivery.ExitButton);
             Assert.Empty(h.Menus.OpenMenus);
+            Assert.Equal(DeliveryBox.None, h.Server.Open);
+        }
+
+        /// <summary>
+        /// #1567: a box the server opens over a window is refused with retail's line and the window stays (local LSB, 2026-12-23,
+        /// over a trade and Items); we send its close so the server does not keep it open.
+        /// </summary>
+        [Fact]
+        public async Task Npc_OverAnotherWindow_IsRefused_AndTheBoxClosed()
+        {
+            var h = new Harness();
+            Assert.True(h.Menus.OpenMoogleMenu());
+            var window = h.Menus.Top;
+            Assert.True(h.Menus.HasWindowOpen);
+            h.Server.OpenSendBox();
+            await h.Settle();
+            Assert.Same(window, Assert.Single(h.Menus.OpenMenus));
+            Assert.Equal(PlayerActionService.CloseWindowFirstMessage, Assert.Single(h.Errors));
             Assert.Equal(DeliveryBox.None, h.Server.Open);
         }
 

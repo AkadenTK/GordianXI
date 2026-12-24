@@ -9,6 +9,7 @@ using Gordian.Core.Resources;
 using Gordian.Core.Resources.Models;
 using Gordian.Core.Resources.Ui;
 using Gordian.Core.World;
+using Gordian.Engine.Actions;
 using Gordian.Engine.Input;
 using Gordian.Engine.Ui;
 using Xunit;
@@ -875,6 +876,144 @@ namespace Gordian.Engine.Tests.Ui
             h.Menus.CloseTop();
             Assert.Same(window, h.Menus.TradeWindow);
             Assert.Empty(h.Sent);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ClosingEveryWindow_CancelsAPlayerTrade_Once(bool pinned)
+        {
+            // #1581: the KO window (pinned) took the trade window's place and the partner was left in the trade.
+            var h = new Harness();
+            h.MainMenuTrade(null);
+            h.Open();
+            h.Sent.Clear();
+            if (pinned) Assert.NotNull(h.Menus.OpenPinned(StockUiMenuEntries.MessageYesNoMenu));
+            else h.Menus.CloseAll();
+            Assert.Null(h.Menus.TradeWindow);
+            Assert.Equal(new[] { "0x033 Cancel 0" }, h.Sent);
+            Assert.Equal("You cannot trade with Cybin at this time.", h.Errors.Single()); // the server answers only the partner
+        }
+
+        [Fact]
+        public void ATradeClosedAfterItsTargetLeft_DoesNotCloseTheMenusOfTheNextTrade()
+        {
+            var h = new Harness();
+            h.CommandMenuTrade(StockUiTargetKind.Player, PartnerId);
+            h.Open();
+            h.Menus.CloseCommandMenu(); // the target went away: the menus are to close with the trade
+            h.Menus.CloseAll();
+            Assert.True(h.Menus.OpenMainMenu());
+            var main = h.Menus.Top;
+            var npc = h.Menus.OpenNpcTrade(main, h.Known[NpcId])!;
+            npc.SelectedButtonId = StockUiTrade.CancelButton;
+            h.Menus.Activate();
+            Assert.Same(main, h.Menus.Top);
+        }
+
+        [Fact]
+        public void AClickOnTheMenuUnderATrade_CancelsIt()
+        {
+            var h = new Harness();
+            h.MainMenuTrade(null);
+            var main = h.Menus.Top!;
+            h.Open();
+            h.Sent.Clear();
+            h.Menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(main, 300, 300, 1f) });
+            var row = main.Menu.Buttons.Single(b => b.ButtonId == 7);
+            Assert.True(h.Menus.OnMouseDown(MouseButton.Left, 300 + row.X + 2, 300 + row.Y + 2));
+            Assert.Null(h.Menus.TradeWindow);
+            Assert.StartsWith("0x033 Cancel", Assert.Single(h.Sent));
+        }
+
+        [Fact]
+        public void AClickOnTheMenuUnderATrade_AfterItsTargetLeft_ClosesTheMenusToo()
+        {
+            var h = new Harness();
+            var command = h.CommandMenuTrade(StockUiTargetKind.Player, PartnerId);
+            h.Open();
+            h.Menus.CloseCommandMenu(); // the target went away: the menus are to close with the trade
+            h.Sent.Clear();
+            h.Menus.SetScreenPlacements(new[] { new StockUiMenuPlacement(command, 300, 300, 1f) });
+            var row = command.Menu.Buttons.First();
+            Assert.True(h.Menus.OnMouseDown(MouseButton.Left, 300 + row.X + 2, 300 + row.Y + 2));
+            Assert.False(h.Menus.IsOpen);
+            Assert.StartsWith("0x033 Cancel", Assert.Single(h.Sent));
+        }
+
+        [Theory]
+        [InlineData("shop")]
+        [InlineData("guild")]
+        [InlineData("auction")]
+        [InlineData("moogle")]
+        public void AShopOpenedByTheServerOverATrade_IsRefused_AndTheTradeStays(string kind)
+        {
+            // Retail on local LSB, 2026-12-23 (#1581): the line, and the trade goes on.
+            var h = new Harness();
+            h.Menus.AuctionHouse = () => h.Inventory.AuctionHouse;
+            h.Inventory.ShopChanged += h.Menus.OnShopChanged;
+            h.Inventory.AuctionHouse.Opened += h.Menus.OnAuctionOpened;
+            h.Open();
+            var trade = h.Menus.Top;
+            h.Sent.Clear();
+            if (kind == "shop") h.Inventory.OpenShop(1);
+            else if (kind == "guild") h.Menus.OnGuildStatus(ShopOpenStatus.Open);
+            else if (kind == "moogle") Assert.False(h.Menus.OpenMoogleMenu());
+            else h.Inventory.AuctionHouse.Apply(new AuctionResponse(AuctionCommand.Open, -1, 1, 0, 0, 0, 0, 0, 0, string.Empty));
+            Assert.Same(trade, h.Menus.Top);
+            Assert.Empty(h.Sent);
+            if (kind == "moogle") Assert.Empty(h.Errors); // retail ignores it without a line (#1567)
+            else Assert.Equal(PlayerActionService.CloseWindowFirstMessage, Assert.Single(h.Errors));
+            Assert.False(h.Inventory.IsShopOpen);
+            Assert.False(h.Menus.IsGuildShopOpen);
+            Assert.False(h.Inventory.AuctionHouse.IsOpen);
+        }
+
+        [Theory]
+        [InlineData(TradeResultKind.Cancel)]
+        [InlineData(TradeResultKind.End)]
+        public void ATradeTheServerEnded_SendsNoCancel(TradeResultKind kind)
+        {
+            var h = new Harness();
+            h.Open();
+            h.Inventory.SetTradeStatus(kind, PartnerId, PartnerIndex);
+            Assert.False(h.Menus.IsOpen);
+            Assert.Empty(h.Sent);
+        }
+
+        [Fact]
+        public void ClosingEveryWindow_WithAnNpcTrade_SendsNothing()
+        {
+            var h = new Harness();
+            Assert.NotNull(h.Menus.OpenNpcTrade(null, h.Known[NpcId]));
+            h.Menus.CloseAll();
+            Assert.Empty(h.Sent);
+        }
+
+        [Fact]
+        public void AZoneChange_ClosesTheTradeAndTheMenuUnderIt_AndSendsNothing()
+        {
+            // #1587: the server has already ended the trade when S2C 0x00B comes.
+            var h = new Harness();
+            h.MainMenuTrade(null);
+            h.Open();
+            h.Sent.Clear();
+            h.Menus.CloseForZoneChange();
+            Assert.False(h.Menus.IsOpen);
+            Assert.Empty(h.Sent);
+        }
+
+        [Fact]
+        public void AZoneChange_LeavesAnEventsQuestionToTheEvent()
+        {
+            var h = new Harness();
+            Assert.True(h.Menus.OpenMainMenu());
+            h.Menus.IsInEvent = () => true;
+            h.Menus.CloseForZoneChange();
+            Assert.True(h.Menus.IsOpen);
+            h.Menus.IsInEvent = () => false;
+            h.Menus.CloseForZoneChange();
+            Assert.False(h.Menus.IsOpen);
         }
 
         [Fact]

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.Resources.Ui;
 using Gordian.Core.World;
@@ -67,10 +68,17 @@ namespace Gordian.Engine.Ui
 
         /// <summary>
         /// S2C 0x02E: the moogle's menu. In the character's own Mog House <c>myroom</c>, elsewhere (a Nomad Moogle)
-        /// <c>mogext</c>; it replaces whatever menu was open.
+        /// <c>mogext</c>; it replaces the main menu, the command menu or Magic. Over a window that refuses <c>/check</c>
+        /// (<see cref="HasWindowOpen"/>) retail ignores it without a line and the window stays (local LSB, 2026-12-23, #1567:
+        /// over a trade and Items).
         /// </summary>
         public bool OpenMoogleMenu()
         {
+            if (HasWindowOpen)
+            {
+                GordianLog.Info(LogCategories.Ui, "The moogle's menu not opened: another window is open.");
+                return false;
+            }
             string name = InMogHouse?.Invoke() == true ? StockUiMogHouse.MoogleMenu : StockUiMogHouse.AwayMoogleMenu;
             CloseAll();
             lock (_sync) return Push(name, null, Array.Empty<string>(), null, null) != null;
@@ -354,6 +362,7 @@ namespace Gordian.Engine.Ui
             MogHouseLayout.Active = false;
             MogHouseLayout.Held = null;
             _ = SendMogHouseAsync(house.FinishLayoutAsync, "Layout");
+            CloseAll(); // the layout's own menu, which would refuse the moogle's
             OpenMoogleMenu();
             if (Top is { } menu && menu.Name.Equals(StockUiMogHouse.MoogleMenu, StringComparison.OrdinalIgnoreCase)) menu.SelectedButtonId = StockUiMogHouse.LayoutButton;
             Changed?.Invoke();
