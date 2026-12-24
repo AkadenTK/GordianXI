@@ -58,7 +58,7 @@ namespace Gordian.Engine.Animation
         /// </summary>
         public const string MoogleRoutine = "job0";
 
-        /// <summary>How far from the character its moogle is looked for, in yalms (a Mog House room, or a moogle just talked to).</summary>
+        /// <summary>PROVISIONAL: how far from the character its moogle is looked for, in yalms, wide enough for a Mog House room or a moogle just talked to.</summary>
         public const float MoogleRange = 15f;
 
         private WorldState? _world;
@@ -131,7 +131,7 @@ namespace Gordian.Engine.Animation
         /// <summary>
         /// Plays the job change effect (<see cref="JobChangeFileId"/>) on the character whose job changed, toward
         /// <paramref name="moogle"/> (the character itself when there is none, as on the Mog House's second floor;
-        /// PROVISIONAL, not compared with retail). The character keeps the look it has now until the effect has faded it out.
+        /// PROVISIONAL, not compared with retail). The character keeps the look it has now until the effect lets go of it, while it is hidden (<see cref="HoldOf"/>).
         /// LandSandBoat sends the new job (S2C 0x01B) before the new look (0x051) in one datagram (retail packet log on local
         /// LSB, 2026-12-24, #1481), so the look is still the old one here.
         /// </summary>
@@ -145,27 +145,32 @@ namespace Gordian.Engine.Animation
                 return;
             }
             double now = ActorColorTrack.Now;
-            if (FadeOf(asset) is { } fade)
+            if (HoldOf(asset) is { } hold)
             {
-                entity.JobChange = new JobChangeFade(entity.DrawnAppearance.Copy(), now + fade.HiddenTick / ActorColorTrack.FramesPerSecond,
-                    now + fade.EndTick / ActorColorTrack.FramesPerSecond);
+                entity.JobChange = new JobChangeFade(entity.DrawnAppearance.Copy(), now + hold.LookTick / ActorColorTrack.FramesPerSecond,
+                    now + hold.EndTick / ActorColorTrack.FramesPerSecond);
             }
             GordianLog.Debug(LogCategories.Anim, $"Job change on {entity.ServerId:X8} toward {(moogle == null ? "itself" : $"{moogle.ServerId:X8}")}: {asset}.");
             Play(entity, asset, moogle, now);
         }
 
-        /// <summary>When the effect's own fades have hidden its actor (alpha 0) and when its last one is over, in ticks; null when it never hides it.</summary>
-        private static (int HiddenTick, int EndTick)? FadeOf(ActionAsset asset)
+        /// <summary>
+        /// When the effect lets go of the old look and when its last fade is over, in ticks; null without a hold (0x2E). The look
+        /// goes with the hold's end (250), not with the end of the fade out (210): on retail the name plate blinks as the new model loads 4.06-4.24 s after
+        /// the 0x01B, and a second change up to then brings the body back in the look from before both (four takes on local LSB,
+        /// 2026-12-24, #1481).
+        /// </summary>
+        private static (int LookTick, int EndTick)? HoldOf(ActionAsset asset)
         {
             if (asset.Effects == null || !asset.Effects.TryGetRoutine(ActionAsset.MainRoutine, out var main)) return null;
-            int hidden = -1, end = 0;
+            int look = 0, end = 0;
             foreach (var command in main.Commands)
             {
-                if (command.Kind != SceneCommandKind.ActorColor) continue;
-                end = Math.Max(end, command.StartFrame + command.Duration);
-                if (hidden < 0 && ActorColorTrack.ColorOf(command.Color).W <= 0f) hidden = command.StartFrame + command.Duration;
+                int commandEnd = command.StartFrame + command.Duration;
+                if (command.Kind == SceneCommandKind.ActorHold) look = Math.Max(look, commandEnd);
+                if (command.Kind is SceneCommandKind.ActorHold or SceneCommandKind.ActorColor) end = Math.Max(end, commandEnd);
             }
-            return hidden < 0 ? null : (hidden, end);
+            return look == 0 ? null : (look, end);
         }
 
         /// <summary>

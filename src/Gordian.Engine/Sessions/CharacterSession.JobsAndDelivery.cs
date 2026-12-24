@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using Gordian.Core.Diagnostics;
 using Gordian.Core.Network.Packets;
 using Gordian.Core.World;
 using Gordian.Engine.Animation;
@@ -64,7 +65,12 @@ namespace Gordian.Engine.Sessions
         /// </summary>
         private void SpinMoogle()
         {
-            if (!World.TryGetByServerId(LocalPlayer.ServerId, out var self) || self == null || LevelChangeEffects.FindMoogle(self) is not { } moogle) return;
+            if (!World.TryGetByServerId(LocalPlayer.ServerId, out var self) || self == null) return;
+            if (LevelChangeEffects.FindMoogle(self) is not { } moogle)
+            {
+                GordianLog.Debug(LogCategories.Anim, $"Change Jobs: no moogle with '{LevelChangeEffectController.MoogleRoutine}' within {LevelChangeEffectController.MoogleRange} yalms to spin.");
+                return;
+            }
             SchedulerPlayback.PlayActor(new ActorSchedulerRequest(World.CurrentZoneId, LevelChangeEffectController.MoogleRoutine, 0,
                 moogle.ServerId, moogle.ServerId, moogle.TargetIndex, moogle.TargetIndex));
         }

@@ -851,8 +851,8 @@ namespace Gordian.App.Graphics
                 // RGB (level down's darkening to black and back, #590). A summoned pet or Trust faded out by it alone is still
                 // there: it animates and keeps its overhead point and name plate, with nothing of it drawn. Retail shows a summoned
                 // avatar's name before its presentation brings the body in, and a released one's grey name until its despawn,
-                // after kesu has faded the body (#889). So is a character changing jobs, name plate up throughout (#1481). Any other entity faded out is left out whole, as before (retail not
-                // compared for a despawning mob).
+                // after kesu has faded the body (#889). So is a character changing jobs, whose name plate stays up
+                // (#1481). Any other entity faded out is left out whole, as before (retail not compared for a despawning mob).
                 var routineColor = Vector3.One;
                 bool routineHidden = false;
                 bool changingJob = entity.IsChangingJob;

@@ -17,7 +17,7 @@ namespace Gordian.Engine.Tests.Ui
     {
         private const int Warrior = 1, Monk = 2, WhiteMage = 3, RedMage = 5, Paladin = 7, Corsair = 17;
 
-        private static UiMenuDefinition Menu(string name, int x, int y, int width, int height, int count, int columns = 1) => new()
+        internal static UiMenuDefinition Menu(string name, int x, int y, int width, int height, int count, int columns = 1) => new()
         {
             Name = name,
             Frame = new UiMenuFrame { X = (short)x, Y = (short)y, Width = (short)width, Height = (short)height },

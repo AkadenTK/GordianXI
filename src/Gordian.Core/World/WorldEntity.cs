@@ -69,11 +69,11 @@ namespace Gordian.Core.World
     }
 
     /// <summary>
-    /// The job change effect playing on a character (#1481): it keeps <paramref name="OldLook"/> until the effect has faded it
-    /// out at <paramref name="HiddenAt"/>, and comes back in the look the server gave it by <paramref name="EndsAt"/> (both
-    /// <see cref="SceneClock"/> seconds). It runs out by itself, so nothing has to end it.
+    /// The job change effect playing on a character (#1481): it keeps <paramref name="OldLook"/> through the fade out until
+    /// <paramref name="LookUntil"/>, while it is hidden, and is back in the look the server gave it by <paramref name="EndsAt"/>
+    /// (both <see cref="SceneClock"/> seconds). It runs out by itself, so nothing has to end it.
     /// </summary>
-    public sealed record JobChangeFade(EntityAppearance OldLook, double HiddenAt, double EndsAt);
+    public sealed record JobChangeFade(EntityAppearance OldLook, double LookUntil, double EndsAt);
 
     public enum LocomotionDirection : byte
     {
@@ -1063,11 +1063,11 @@ namespace Gordian.Core.World
 
         /// <summary>
         /// The look the entity is drawn and animated with: the running event's (<see cref="EventAppearance"/>) while one
-        /// dresses it, else the one it had before a job change until that has faded it out (<see cref="JobChange"/>), else the
+        /// dresses it, else the one it had before a job change until that lets go of it (<see cref="JobChange"/>), else the
         /// server's. Read it once per use, as an event can replace it between two reads.
         /// </summary>
         public EntityAppearance DrawnAppearance =>
-            _eventAppearance ?? (_jobChange is { } change && SceneClock.Seconds < change.HiddenAt ? change.OldLook : Appearance);
+            _eventAppearance ?? (_jobChange is { } change && SceneClock.Seconds < change.LookUntil ? change.OldLook : Appearance);
 
         private volatile float _eventModelScale;
 
