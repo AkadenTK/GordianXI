@@ -135,23 +135,30 @@ namespace Gordian.App.Tests.ViewModels
         }
 
         /// <summary>
-        /// A Save that fails because another program has <c>vfs.json</c> open (readable but not writable, or not even
-        /// readable) keeps the edits, so pressing Save again writes them (#1631).
+        /// A Save that fails because <c>vfs.json</c> cannot be written (read-only) or even read (locked by another
+        /// program) keeps the edits, so pressing Save again writes them (#1631).
         /// </summary>
         [Theory]
-        [InlineData(FileShare.Read)]
-        [InlineData(FileShare.None)]
-        public void Save_ThatFails_KeepsTheEdits_SoItCanBePressedAgain(FileShare share)
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Save_ThatFails_KeepsTheEdits_SoItCanBePressedAgain(bool locked)
         {
+            string config = Path.Combine(_resources, VirtualFileSystem.ConfigFileName);
             var page = Page();
             page.HotReload = true;
             page.DatPacks[2].Enabled = true;                 // C on
             page.DatPacks[2].MoveUpCommand.Execute(null);    // C above B
             page.DatPacks[1].MoveUpCommand.Execute(null);    // C above A
 
-            using (new FileStream(Path.Combine(_resources, VirtualFileSystem.ConfigFileName), FileMode.Open, FileAccess.Read, share))
+            if (locked)
             {
+                using (new FileStream(config, FileMode.Open, FileAccess.Read, FileShare.None)) page.SaveCommand.Execute(null);
+            }
+            else
+            {
+                File.SetAttributes(config, FileAttributes.ReadOnly);
                 page.SaveCommand.Execute(null);
+                File.SetAttributes(config, FileAttributes.Normal);
             }
 
             Assert.Contains("Could not save vfs.json", page.StatusText, StringComparison.Ordinal);
