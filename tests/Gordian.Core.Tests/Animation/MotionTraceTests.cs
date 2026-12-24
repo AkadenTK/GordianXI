@@ -1,6 +1,5 @@
 // tests/Gordian.Core.Tests/Animation/MotionTraceTests.cs
 using System.Collections.Generic;
-using System.Diagnostics;
 using Gordian.Core.Animation;
 using Gordian.Core.Resources.Graphics;
 using Gordian.Core.Resources.Models;
@@ -67,16 +66,6 @@ namespace Gordian.Core.Tests.Animation
             return model;
         }
 
-        /// <summary>
-        /// A state whose clock stands still, for actions stamped with its <see cref="EntityAnimationState.Now"/>: however long
-        /// a loaded machine takes to reach the next frame they haven't waited, so they start at their first tick (#1650).
-        /// </summary>
-        private static EntityAnimationState StandingClock()
-        {
-            long start = Stopwatch.GetTimestamp();
-            return new EntityAnimationState { Clock = () => start };
-        }
-
         private static ActionRequest Gesture(EntityAnimationState state, string routine) => new()
         {
             Motion = ActionMotion.EventMotion,
@@ -89,7 +78,7 @@ namespace Gordian.Core.Tests.Animation
         private static List<(int Frame, MotionTrace Trace)> Play(string routine, int frames, string? then = null, int thenAt = -1, float step = Frame)
         {
             var model = Model();
-            var state = StandingClock();
+            var state = StandingClock.NewState();
             state.Advance(step, AnimationCategory.Idle, 0, model);
             var traces = new List<(int Frame, MotionTrace Trace)>();
             int frame = 0;
@@ -110,7 +99,7 @@ namespace Gordian.Core.Tests.Animation
         public void Attach_ReportsTheIdleAlreadyPlaying_WithItsCompletedLoops()
         {
             var model = Model();
-            var state = StandingClock();
+            var state = StandingClock.NewState();
             for (int i = 0; i < 70; i++) state.Advance(Frame, AnimationCategory.Idle, 0, model);
 
             var idle = Assert.Single(state.AttachTrace(_ => { }));
@@ -246,7 +235,7 @@ namespace Gordian.Core.Tests.Animation
         public void StopRequest_EndsTheRoutineAndItsClip_Stopped()
         {
             var model = Model();
-            var state = StandingClock();
+            var state = StandingClock.NewState();
             state.Advance(Frame, AnimationCategory.Idle, 0, model);
             var traces = new List<(int Frame, MotionTrace Trace)>();
             int frame = 0;
@@ -268,7 +257,7 @@ namespace Gordian.Core.Tests.Animation
         public void Detached_ReportsNothing()
         {
             var model = Model();
-            var state = StandingClock();
+            var state = StandingClock.NewState();
             int calls = 0;
             state.AttachTrace(_ => calls++);
             state.DetachTrace();
@@ -280,7 +269,7 @@ namespace Gordian.Core.Tests.Animation
         [Fact]
         public void PendingEventMotion_NamesAGestureNotStartedYet()
         {
-            var state = StandingClock();
+            var state = StandingClock.NewState();
             state.EnqueueAction(Gesture(state, "tlk0"));
             Assert.Equal("tlk0", state.PendingEventMotion);
             state.Advance(Frame, AnimationCategory.Idle, 0, Model());
