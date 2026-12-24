@@ -180,8 +180,8 @@ namespace Gordian.Core.World
         private Vector3? _arrivalPosition;
 
         /// <summary>
-        /// Where the server put the player at the last zone-in, before it was settled onto the floor; null from a zone change
-        /// until then. A lift under it waits at that height's stop until its elevator's first update
+        /// Where the player was before it was last settled onto the floor (the server's zone-in position, or where an event left
+        /// it); null from a zone change until then. A lift under it waits at that height's stop until its elevator's first update
         /// (<see cref="Collision.MovingPlatform.RestHeightFor"/>, #1629).
         /// </summary>
         public Vector3? ArrivalPosition

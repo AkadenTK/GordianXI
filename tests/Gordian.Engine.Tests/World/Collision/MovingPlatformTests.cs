@@ -135,14 +135,19 @@ namespace Gordian.Engine.Tests.World.Collision
         }
 
         /// <summary>
-        /// Logging in on a lift keeps the player on it at either stop, before the elevator's first update and after it (#1629).
+        /// Logging in on a lift stands the player on it at the server's height; the elevator's first update then takes both to
+        /// wherever the car is, as on retail, also when it comes behind the loading screen (#1629).
         /// </summary>
         [Theory]
-        [InlineData(-10.0f, -10.0f, MovingPlatforms.AnimationUp)]
-        [InlineData(2.0f, -10.0f, MovingPlatforms.AnimationDown)]
-        [InlineData(-10.0f, 2.0f, MovingPlatforms.AnimationUp)]
-        [InlineData(2.0f, 2.0f, MovingPlatforms.AnimationDown)]
-        public void ZoneIn_OnALift_StaysOnIt(float feet, float authored, byte animation)
+        [InlineData(-10.0f, -10.0f, MovingPlatforms.AnimationUp, -10.0f, false)]
+        [InlineData(2.0f, -10.0f, MovingPlatforms.AnimationDown, 2.0f, false)]
+        [InlineData(-10.0f, 2.0f, MovingPlatforms.AnimationUp, -10.0f, false)]
+        [InlineData(2.0f, 2.0f, MovingPlatforms.AnimationDown, 2.0f, false)]
+        [InlineData(-10.0f, 2.0f, MovingPlatforms.AnimationDown, 2.0f, false)] // the car is at the other stop
+        [InlineData(2.0f, 2.0f, MovingPlatforms.AnimationUp, -10.0f, false)]
+        [InlineData(-10.0f, 2.0f, MovingPlatforms.AnimationDown, 2.0f, true)]
+        [InlineData(2.0f, 2.0f, MovingPlatforms.AnimationUp, -10.0f, true)]
+        public void ZoneIn_OnALift_StaysOnIt(float feet, float authored, byte animation, float car, bool held)
         {
             var (world, elevator) = LiftWorld(feet);
             world.Collision!.MovingPlatforms = new[] { Lift with { AuthoredHeight = authored } };
@@ -153,7 +158,7 @@ namespace Gordian.Engine.Tests.World.Collision
             var me = new PlayerEntity(player.ServerId, 1) { Position = new Vector3(-56, feet, -12), IsSpawned = true };
             world.UpsertEntity(me);
             var controller = new Gordian.Engine.Input.PlayerLocomotionController(new Gordian.Engine.Input.InputState(),
-                Gordian.Engine.Input.InputProfile.CreateCompact(), world, player) { PlatformClock = () => 1000.0 };
+                Gordian.Engine.Input.InputProfile.CreateCompact(), world, player) { PlatformClock = () => 1000.0, InputBlocked = held };
             player.RequestGroundSettle();
 
             for (int i = 0; i < 10; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
@@ -162,7 +167,9 @@ namespace Gordian.Engine.Tests.World.Collision
 
             elevator.IsSpawned = true;
             for (int i = 0; i < 10; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
-            Assert.Equal(feet, me.Position.Y, 3);
+            controller.InputBlocked = false;
+            for (int i = 0; i < 10; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            Assert.Equal(car, me.Position.Y, 3);
             Assert.Equal("@6l0", controller.RidingPlatformId);
         }
 

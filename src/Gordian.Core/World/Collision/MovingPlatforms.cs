@@ -1,6 +1,7 @@
 // src/Gordian.Core/World/Collision/MovingPlatforms.cs
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Gordian.Core.Resources.Graphics;
 
@@ -70,7 +71,9 @@ namespace Gordian.Core.World.Collision
     /// <summary>
     /// A platform and its floor height at one moment.
     /// </summary>
-    public readonly record struct PlatformHeight(MovingPlatform Platform, float Height)
+    /// <param name="Waiting">Whether the car has no leg from the server yet, so its height is only where it waits
+    /// (<see cref="MovingPlatform.RestHeightFor"/>); false for a door's floor.</param>
+    public readonly record struct PlatformHeight(MovingPlatform Platform, float Height, bool Waiting = false)
     {
         /// <summary>How far the platform is from its authored pose (internal Y).</summary>
         public float Offset => Height - Platform.AuthoredHeight;
@@ -164,9 +167,8 @@ namespace Gordian.Core.World.Collision
         public static float HeightAt(MovingPlatform platform, WorldEntity? elevator, double earthSecondsSinceEpoch, double clockSkewSeconds = 0.0,
                                      Vector3? arrival = null)
         {
-            if (elevator == null) return platform.RestHeightFor(arrival);
+            if (!HasLeg(elevator)) return platform.RestHeightFor(arrival);
             bool to10 = elevator.AnimationState == AnimationUp;
-            if (!to10 && elevator.AnimationState != AnimationDown) return platform.RestHeightFor(arrival);
 
             float travel = platform.MoveSeconds > 0.0f ? platform.MoveSeconds
                 : elevator.TransportTravelSeconds > 0 ? elevator.TransportTravelSeconds : DefaultTravelSeconds;
@@ -175,6 +177,9 @@ namespace Gordian.Core.World.Collision
                 ? float.Lerp(platform.Animation11Height, platform.Animation10Height, progress)
                 : float.Lerp(platform.Animation10Height, platform.Animation11Height, progress);
         }
+
+        /// <summary>Whether the server has said which stop the elevator goes to.</summary>
+        private static bool HasLeg([NotNullWhen(true)] WorldEntity? elevator) => elevator?.AnimationState is AnimationUp or AnimationDown;
 
         /// <summary>
         /// The routine the elevator's current leg plays (<see cref="LiftRoutineDecoder"/>): <c>mv10</c> to floor 0 on animation
@@ -276,7 +281,8 @@ namespace Gordian.Core.World.Collision
             {
                 var platform = collision.MovingPlatforms[i];
                 elevators.TryGetValue(platform, out var elevator);
-                heights[i] = new PlatformHeight(platform, HeightAt(platform, elevator, earthSecondsSinceEpoch, world.TransportClockSkewSeconds, arrival));
+                heights[i] = new PlatformHeight(platform, HeightAt(platform, elevator, earthSecondsSinceEpoch, world.TransportClockSkewSeconds, arrival),
+                                                Waiting: !HasLeg(elevator));
             }
             return heights;
         }

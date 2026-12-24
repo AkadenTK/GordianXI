@@ -2061,6 +2061,7 @@ namespace Gordian.Engine.Input
             _airborne = false;
             _fallSpeed = 0.0f;
             StartSlide(collision, localEnt, ground);
+            RideMovingPlatform(localEnt, _platforms, Array.Empty<PlatformHeight>()); // so a lift's first update during the zone-in hold takes the player along (#1629)
             _doorFloorId = DoorFloorUnder(localEnt); // an open door the server sends during the zone-in hold then drops the player
         }
 
@@ -2275,12 +2276,14 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Whether a platform got from where it was at the last tick to where it is now by its leg, however long the tick, and
-        /// not by a jump (its elevator first seen, a leg that starts elsewhere, the clock corrected): its present leg, traced
+        /// not by a jump (a leg that starts elsewhere, its elevator gone, the clock corrected): its present leg, traced
         /// back to the last tick's time (<paramref name="retraced"/>), has it where it was. A leg that started since then
-        /// traces back to the stop it left.
+        /// traces back to the stop it left. A car that was waiting for its elevator goes to it with its rider, wherever that is:
+        /// retail takes a player who zoned in at either stop to the car's (#1629).
         /// </summary>
         private static bool MovedAlongItsLeg(PlatformHeight last, PlatformHeight[] retraced) =>
-            TryFindPlatform(retraced, last.Platform, out var then) && MathF.Abs(then.Height - last.Height) <= MovingPlatforms.LevelTolerance;
+            last.Waiting
+            || (TryFindPlatform(retraced, last.Platform, out var then) && MathF.Abs(then.Height - last.Height) <= MovingPlatforms.LevelTolerance);
 
         /// <summary>The entry of this very <paramref name="platform"/> (another zone's lift can share its id).</summary>
         private static bool TryFindPlatform(PlatformHeight[] platforms, MovingPlatform platform, out PlatformHeight found)
