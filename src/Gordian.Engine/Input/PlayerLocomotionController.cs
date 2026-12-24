@@ -2331,14 +2331,15 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Diagnostics: logs a platform that jumped since the last tick (an elevator glitch), not one that a slow frame let
-        /// travel far along its leg (<see cref="MovedAlongItsLeg"/>).
+        /// travel far along its leg (<see cref="MovedAlongItsLeg"/>). A waiting car's move to where its elevator's first update
+        /// has it gets a line of its own (#1629).
         /// </summary>
         private void LogPlatformJumps(PlatformHeight[] previous, PlatformHeight[] retraced)
         {
             foreach (var last in previous)
             {
                 if (last.Platform.IsDoor || !TryFindPlatform(_platforms, last.Platform, out var now)) continue;
-                if (MathF.Abs(now.Height - last.Height) <= FarPlatformMove || MovedAlongItsLeg(last, retraced)) continue;
+                if (MathF.Abs(now.Height - last.Height) <= FarPlatformMove || (!last.Waiting && MovedAlongItsLeg(last, retraced))) continue;
                 string detail = "no elevator";
                 foreach (var entity in _world.Entities)
                 {
@@ -2346,7 +2347,7 @@ namespace Gordian.Engine.Input
                     if (!ReferenceEquals(MovingPlatforms.PlatformOf(_world.Collision!.MovingPlatforms, entity), now.Platform)) continue;
                     detail = $"elevator 0x{entity.ServerId:X8} anim={entity.AnimationState} stamp={entity.TransportStartSeconds} observed={entity.TransportObservedSeconds:F3} legStart={MovingPlatforms.LegStart(entity, _world.TransportClockSkewSeconds):F3}";
                 }
-                Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.Elevator, $"Platform {now.Platform.Id} jumped {last.Height:F3} -> {now.Height:F3} at clock {_platformClock:F3}; {detail}");
+                Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.Elevator, $"Platform {now.Platform.Id} {(last.Waiting ? "placed by its first update" : "jumped")} {last.Height:F3} -> {now.Height:F3} at clock {_platformClock:F3}; {detail}");
             }
         }
 

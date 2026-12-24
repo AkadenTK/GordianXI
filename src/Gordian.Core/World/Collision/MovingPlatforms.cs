@@ -53,8 +53,8 @@ namespace Gordian.Core.World.Collision
         public float Animation11Height => FromRecord ? Floor1 : LowerHeight;
 
         /// <summary>
-        /// Where the platform rests while no elevator entity moves it: the stop nearest its authored floor. Most cars are
-        /// authored at a stop; Davoi's is authored a yalm below its upper stop (-8.19 against the record's -9.17).
+        /// The stop nearest the platform's authored floor, where it rests while no elevator entity moves it, unless the player
+        /// zoned in on it (<see cref="RestHeightFor"/>). Most cars are authored at a stop; Davoi's is authored a yalm below its upper stop (-8.19 against the record's -9.17).
         /// </summary>
         public float RestHeight => MathF.Abs(AuthoredHeight - UpperHeight) <= MathF.Abs(AuthoredHeight - LowerHeight) ? UpperHeight : LowerHeight;
 

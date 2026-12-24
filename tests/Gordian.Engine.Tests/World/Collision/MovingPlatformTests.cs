@@ -173,6 +173,27 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal("@6l0", controller.RidingPlatformId);
         }
 
+        /// <summary>A first update that finds the car on its way takes the player to it, and the ride goes on to the stop (#1629).</summary>
+        [Fact]
+        public void ZoneIn_OnALiftOnItsWay_RidesItToTheStop()
+        {
+            var (world, elevator) = LiftWorld(2.0f);
+            elevator.IsSpawned = false;
+            elevator.TransportStartSeconds = 1000;
+            var rider = new Rider(world, 2.0f, 1003.0);
+            rider.Settle();
+            for (int tick = 0; tick < 60; tick++) rider.Tick();
+            Assert.Equal(2.0f, rider.Entity.Position.Y, 3);
+
+            elevator.IsSpawned = true;
+            rider.Tick();
+            Assert.InRange(rider.Entity.Position.Y, -4.5f, -3.5f); // 4 s into the 8 s climb
+            Assert.Equal(rider.CarHeight, rider.Entity.Position.Y, 3);
+
+            for (int tick = 0; tick < 300; tick++) rider.Tick();
+            Assert.Equal(-10.0f, rider.Entity.Position.Y, 3);
+        }
+
         [Fact]
         public void ZoneChange_ForgetsTheArrivalPosition()
         {
@@ -388,6 +409,9 @@ namespace Gordian.Engine.Tests.World.Collision
             public double Clock { get; set; }
             public string Riding => _controller.RidingPlatformId;
             public float CarHeight => MovingPlatforms.Evaluate(World.Collision, World, Clock).Single(p => !p.Platform.IsDoor).Height;
+
+            /// <summary>Stands the player on the floor as a zone-in does.</summary>
+            public void Settle() => _controller.SettleOnGround(Entity);
 
             /// <summary>One tick <paramref name="seconds"/> after the last; the App hands the controller at most 100 ms of it.</summary>
             public void Tick(double seconds = 1.0 / 60.0)
@@ -711,12 +735,36 @@ namespace Gordian.Engine.Tests.World.Collision
             if (jump) elevator.TransportStartSeconds = 994;
             rider.Tick(jump ? 1.0 / 60.0 : 0.45);
 
+            string log = ReadLog();
+            Assert.Contains("Riding @6l0", log);
+            Assert.Equal(jump, log.Contains("Platform @6l0 jumped"));
+        }
+
+        /// <summary>The first update that takes a player who zoned in on the car to its real stop is logged, but not as a jump (#1629).</summary>
+        [Fact]
+        public void FirstUpdateOfAWaitingCar_IsLogged()
+        {
+            GordianLog.Initialize(new LogOptions { LogsDirectory = _logs, Settings = new LoggingSettings() });
+            var (world, elevator) = MovingPlatformTests.LiftWorld(2.0f);
+            elevator.IsSpawned = false;
+            elevator.TransportStartSeconds = 900;
+            var rider = new MovingPlatformTests.Rider(world, 2.0f, 1000.0);
+            rider.Settle();
+            rider.Tick();
+            elevator.IsSpawned = true;
+            rider.Tick();
+
+            string log = ReadLog();
+            Assert.Contains("Platform @6l0 placed by its first update 2.000 -> -10.000", log);
+            Assert.DoesNotContain("jumped", log);
+        }
+
+        private string ReadLog()
+        {
             Assert.True(GordianLog.Flush(TimeSpan.FromSeconds(5)));
             using var stream = new FileStream(Assert.Single(Directory.GetFiles(Path.Combine(_logs, GordianLog.SystemFolder), "*.log")), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var reader = new StreamReader(stream);
-            string log = reader.ReadToEnd();
-            Assert.Contains("Riding @6l0", log);
-            Assert.Equal(jump, log.Contains("Platform @6l0 jumped"));
+            return reader.ReadToEnd();
         }
     }
 }
