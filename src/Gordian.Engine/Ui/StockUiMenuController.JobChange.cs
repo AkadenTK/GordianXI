@@ -26,6 +26,9 @@ namespace Gordian.Engine.Ui
         /// <summary>Asks the server for a job (C2S 0x100): the new main job or the new support job, the other None.</summary>
         public Func<JobId, JobId, Task>? JobChangeRequested { get; set; }
 
+        /// <summary>Change Jobs opened at a moogle, which spins (#1481).</summary>
+        public event Action? JobChangeOpened;
+
         /// <summary>The moogle's Change Jobs: its line, and Main Job / Support Job in the moogle menu's place.</summary>
         private void OpenJobChange(StockUiOpenMenu from)
         {
@@ -34,6 +37,7 @@ namespace Gordian.Engine.Ui
                 if (Push(StockUiJobChange.Menu, from, Array.Empty<string>(), null, null) == null) return;
             }
             PostMoogleLine(StockUiJobChange.MoogleMessage, StockUiJobChange.MoogleFallback);
+            JobChangeOpened?.Invoke();
         }
 
         /// <summary>A line of the Mog House moogle from the client's system table (ROM/27/76), in the colour its row opens with.</summary>
