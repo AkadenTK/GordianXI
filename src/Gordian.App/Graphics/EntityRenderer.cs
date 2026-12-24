@@ -173,8 +173,8 @@ namespace Gordian.App.Graphics
 
         /// <summary>
         /// Whether the last frame left <paramref name="serverId"/>'s body out because its routine colour had faded it out
-        /// (a summoned avatar before its presentation brings it in, a released one after; #889): its own model's effects are
-        /// not drawn either.
+        /// (a summoned avatar before its presentation brings it in, a released one after; #889; a character changing jobs,
+        /// #1481): its own model's and its weapons' effects are not drawn either.
         /// </summary>
         public bool IsHiddenByRoutine(uint serverId) => _hiddenByRoutine.Contains(serverId);
 
