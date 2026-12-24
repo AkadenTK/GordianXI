@@ -56,6 +56,15 @@ namespace Gordian.Core.World.Collision
         /// authored at a stop; Davoi's is authored a yalm below its upper stop (-8.19 against the record's -9.17).
         /// </summary>
         public float RestHeight => MathF.Abs(AuthoredHeight - UpperHeight) <= MathF.Abs(AuthoredHeight - LowerHeight) ? UpperHeight : LowerHeight;
+
+        /// <summary>
+        /// Where the platform waits for its elevator's first update when the player zoned in at <paramref name="arrival"/>: over
+        /// the car, the stop the server's height stands on (the upper one unless it is more than a step above the feet, else the
+        /// lower, as the zone-in settle looks for its floor); anywhere else, <see cref="RestHeight"/> (#1629).
+        /// </summary>
+        public float RestHeightFor(Vector3? arrival) =>
+            arrival is not { } feet || !Contains(feet.X, feet.Z) ? RestHeight
+            : UpperHeight >= feet.Y - EntityGrounding.StepUpHeight ? UpperHeight : LowerHeight;
     }
 
     /// <summary>
@@ -141,7 +150,7 @@ namespace Gordian.Core.World.Collision
 
         /// <summary>
         /// The floor height of <paramref name="platform"/> at <paramref name="earthSecondsSinceEpoch"/> as its elevator
-        /// entity describes it, or its <see cref="MovingPlatform.RestHeight"/> when there is no entity or it has no leg.
+        /// entity describes it, or its <see cref="MovingPlatform.RestHeightFor"/> the player's <paramref name="arrival"/> when there is no entity or it has no leg.
         /// Animation 10 sends the car to the record's floor 0 and 11 to its floor 1 (<see cref="MovingPlatform.Animation10Height"/>):
         /// one rule for the timed and the lever lifts. LandSandBoat's elevator handler (transports/elevator_handler.cpp)
         /// sends 10 for "up" on Metalworks' lifts but flags the lever lifts (Davoi, Palborough Mines, Fort Ghelsba) as
@@ -152,11 +161,12 @@ namespace Gordian.Core.World.Collision
         /// (3.2-3.3 s) on retail where the server sends 4 s, and Metalworks' its 480 (7.4-9.2 s, 8.0 on average over six
         /// legs), at an even speed from the update's arrival (retail client on local LSB, 2026-12-22, #1241).
         /// </summary>
-        public static float HeightAt(MovingPlatform platform, WorldEntity? elevator, double earthSecondsSinceEpoch, double clockSkewSeconds = 0.0)
+        public static float HeightAt(MovingPlatform platform, WorldEntity? elevator, double earthSecondsSinceEpoch, double clockSkewSeconds = 0.0,
+                                     Vector3? arrival = null)
         {
-            if (elevator == null) return platform.RestHeight;
+            if (elevator == null) return platform.RestHeightFor(arrival);
             bool to10 = elevator.AnimationState == AnimationUp;
-            if (!to10 && elevator.AnimationState != AnimationDown) return platform.RestHeight;
+            if (!to10 && elevator.AnimationState != AnimationDown) return platform.RestHeightFor(arrival);
 
             float travel = platform.MoveSeconds > 0.0f ? platform.MoveSeconds
                 : elevator.TransportTravelSeconds > 0 ? elevator.TransportTravelSeconds : DefaultTravelSeconds;
@@ -259,13 +269,14 @@ namespace Gordian.Core.World.Collision
                 if (platform != null) elevators[platform] = entity;
             }
 
+            var arrival = world.ArrivalPosition;
             var heights = new PlatformHeight[collision.MovingPlatforms.Count + doorFloors.Count];
             doorFloors.CopyTo(heights, collision.MovingPlatforms.Count);
             for (int i = 0; i < collision.MovingPlatforms.Count; i++)
             {
                 var platform = collision.MovingPlatforms[i];
                 elevators.TryGetValue(platform, out var elevator);
-                heights[i] = new PlatformHeight(platform, HeightAt(platform, elevator, earthSecondsSinceEpoch, world.TransportClockSkewSeconds));
+                heights[i] = new PlatformHeight(platform, HeightAt(platform, elevator, earthSecondsSinceEpoch, world.TransportClockSkewSeconds, arrival));
             }
             return heights;
         }

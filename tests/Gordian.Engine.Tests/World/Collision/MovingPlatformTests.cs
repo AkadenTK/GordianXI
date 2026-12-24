@@ -119,6 +119,61 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(-9.17f + 8.19f, new PlatformHeight(davoi, davoi.RestHeight).Offset, 3); // the parts move to the stop
         }
 
+        /// <summary>Until the elevator's first update the car waits at the stop the server's zone-in height stands on (#1629).</summary>
+        [Theory]
+        [InlineData(179f, -32.12f, -32.117f)] // on the car at the top
+        [InlineData(179f, 1.03f, 1.028f)]     // at the bottom
+        [InlineData(179f, -34.0f, -32.117f)]  // a landing box's centre, above the top stop
+        [InlineData(179f, -31.4f, 1.028f)]    // more than a step below the top: the car can't be up there
+        [InlineData(185f, -32.12f, 1.028f)]   // beside the shaft: the authored stop
+        public void RestHeightFor_IsTheStopUnderTheArrival(float x, float feet, float expected)
+        {
+            var palborough = RecordLift("@3z0", new Vector2(176, 59.4f), new Vector2(182, 65), 0.85f, 1.028f, -32.117f);
+            var arrival = new Vector3(x, feet, 62f);
+            Assert.Equal(expected, palborough.RestHeightFor(arrival), 3);
+            Assert.Equal(expected, MovingPlatforms.HeightAt(palborough, null, 1000.0, 0.0, arrival), 3);
+        }
+
+        /// <summary>
+        /// Logging in on a lift keeps the player on it at either stop, before the elevator's first update and after it (#1629).
+        /// </summary>
+        [Theory]
+        [InlineData(-10.0f, -10.0f, MovingPlatforms.AnimationUp)]
+        [InlineData(2.0f, -10.0f, MovingPlatforms.AnimationDown)]
+        [InlineData(-10.0f, 2.0f, MovingPlatforms.AnimationUp)]
+        [InlineData(2.0f, 2.0f, MovingPlatforms.AnimationDown)]
+        public void ZoneIn_OnALift_StaysOnIt(float feet, float authored, byte animation)
+        {
+            var (world, elevator) = LiftWorld(feet);
+            world.Collision!.MovingPlatforms = new[] { Lift with { AuthoredHeight = authored } };
+            elevator.IsSpawned = false; // not sent yet
+            elevator.AnimationState = animation;
+            elevator.TransportStartSeconds = 900;
+            var player = new LocalPlayerState { ServerId = 0x1001 };
+            var me = new PlayerEntity(player.ServerId, 1) { Position = new Vector3(-56, feet, -12), IsSpawned = true };
+            world.UpsertEntity(me);
+            var controller = new Gordian.Engine.Input.PlayerLocomotionController(new Gordian.Engine.Input.InputState(),
+                Gordian.Engine.Input.InputProfile.CreateCompact(), world, player) { PlatformClock = () => 1000.0 };
+            player.RequestGroundSettle();
+
+            for (int i = 0; i < 10; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            Assert.Equal(feet, me.Position.Y, 3);
+            Assert.Equal("@6l0", controller.RidingPlatformId);
+
+            elevator.IsSpawned = true;
+            for (int i = 0; i < 10; i++) controller.Update(TimeSpan.FromSeconds(1.0 / 60.0));
+            Assert.Equal(feet, me.Position.Y, 3);
+            Assert.Equal("@6l0", controller.RidingPlatformId);
+        }
+
+        [Fact]
+        public void ZoneChange_ForgetsTheArrivalPosition()
+        {
+            var world = new WorldState { CurrentZoneId = 143, ArrivalPosition = new Vector3(179f, -32.12f, 62f) };
+            world.CurrentZoneId = 172;
+            Assert.Null(world.ArrivalPosition);
+        }
+
         private static MovingPlatform RecordLift(string id, Vector2 min, Vector2 max, float authored, float floor0, float floor1) =>
             new(id, min, max, authored, MathF.Min(floor0, floor1), MathF.Max(floor0, floor1), FromRecord: true, Floor0: floor0, Floor1: floor1);
 

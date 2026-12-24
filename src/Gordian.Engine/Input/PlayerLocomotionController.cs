@@ -2048,6 +2048,7 @@ namespace Gordian.Engine.Input
         /// </summary>
         internal void SettleOnGround(WorldEntity localEnt)
         {
+            _world.ArrivalPosition = localEnt.Position; // a lift the server hasn't sent yet waits under these feet (#1629)
             if ((EffectiveCollision & CollisionLayers.Ground) == 0) return;
             var collision = _world.Collision;
             if (collision == null) return;
