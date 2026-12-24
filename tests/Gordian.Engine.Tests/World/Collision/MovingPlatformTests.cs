@@ -194,12 +194,23 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(-10.0f, rider.Entity.Position.Y, 3);
         }
 
-        [Fact]
-        public void ZoneChange_ForgetsTheArrivalPosition()
+        /// <summary>
+        /// An elevator that came before the zone's collision: a zone-in goes to its car, but an event's end leaves the player at
+        /// the stop the event put it at (#1629).
+        /// </summary>
+        [Theory]
+        [InlineData(2.0f, false, -10.0f)]
+        [InlineData(-10.0f, false, -10.0f)]
+        [InlineData(2.0f, true, 2.0f)]
+        public void ZoneIn_OnALiftAlreadyPlaced_GoesToItsCar(float feet, bool afterEvent, float expected)
         {
-            var world = new WorldState { CurrentZoneId = 143, ArrivalPosition = new Vector3(179f, -32.12f, 62f) };
-            world.CurrentZoneId = 172;
-            Assert.Null(world.ArrivalPosition);
+            var (world, elevator) = LiftWorld(2.0f);
+            elevator.TransportStartSeconds = 900; // long arrived at the top
+            var rider = new Rider(world, feet, 1000.0);
+            if (afterEvent) world.ArrivalPosition = Vector3.Zero;
+            rider.Settle();
+            rider.Tick();
+            Assert.Equal(expected, rider.Entity.Position.Y, 3);
         }
 
         private static MovingPlatform RecordLift(string id, Vector2 min, Vector2 max, float authored, float floor0, float floor1) =>

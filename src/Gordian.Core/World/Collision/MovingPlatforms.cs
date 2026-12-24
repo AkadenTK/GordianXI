@@ -54,7 +54,8 @@ namespace Gordian.Core.World.Collision
 
         /// <summary>
         /// The stop nearest the platform's authored floor, where it rests while no elevator entity moves it, unless the player
-        /// zoned in on it (<see cref="RestHeightFor"/>). Most cars are authored at a stop; Davoi's is authored a yalm below its upper stop (-8.19 against the record's -9.17).
+        /// zoned in on it (<see cref="RestHeightFor"/>). Most cars are authored at a stop; Davoi's is authored a yalm below its
+        /// upper stop (-8.19 against the record's -9.17).
         /// </summary>
         public float RestHeight => MathF.Abs(AuthoredHeight - UpperHeight) <= MathF.Abs(AuthoredHeight - LowerHeight) ? UpperHeight : LowerHeight;
 
@@ -153,7 +154,8 @@ namespace Gordian.Core.World.Collision
 
         /// <summary>
         /// The floor height of <paramref name="platform"/> at <paramref name="earthSecondsSinceEpoch"/> as its elevator
-        /// entity describes it, or its <see cref="MovingPlatform.RestHeightFor"/> the player's <paramref name="arrival"/> when there is no entity or it has no leg.
+        /// entity describes it, or its <see cref="MovingPlatform.RestHeightFor"/> the player's <paramref name="arrival"/> when
+        /// there is no entity or it has no leg.
         /// Animation 10 sends the car to the record's floor 0 and 11 to its floor 1 (<see cref="MovingPlatform.Animation10Height"/>):
         /// one rule for the timed and the lever lifts. LandSandBoat's elevator handler (transports/elevator_handler.cpp)
         /// sends 10 for "up" on Metalworks' lifts but flags the lever lifts (Davoi, Palborough Mines, Fort Ghelsba) as

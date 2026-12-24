@@ -2045,15 +2045,18 @@ namespace Gordian.Engine.Input
         /// most <see cref="StepUpHeight"/> above the feet and at most <see cref="MaxFallDistance"/> below, or, with none
         /// there (a position under the floor), the highest at most <see cref="ArrivalRiseLimit"/> above; nothing changes
         /// where there is none or ground collision is off.
+        /// A zone-in over a lift the server has already placed goes to its car first, at any height of its travel (#1629).
         /// </summary>
         internal void SettleOnGround(WorldEntity localEnt)
         {
+            bool zoneIn = _world.ArrivalPosition == null; // else an event left the player here
             _world.ArrivalPosition = localEnt.Position; // a lift the server hasn't sent yet waits under these feet (#1629)
             if ((EffectiveCollision & CollisionLayers.Ground) == 0) return;
             var collision = _world.Collision;
             if (collision == null) return;
             // Until the next tick _platforms holds the last zone's, which miss a closed drop floor under the arrival (#1463).
             EvaluatePlatforms();
+            if (zoneIn) MoveToPlacedCar(localEnt);
             // Under the floor (#427): rise onto the highest floor within ArrivalRiseLimit above the feet.
             if (!TryFindGround(collision, localEnt.Position, FootRadius, out var ground)
                 && !collision.TryGetGround(localEnt.Position, ArrivalRiseLimit, MaxFallDistance, out ground)) return;
@@ -2063,6 +2066,22 @@ namespace Gordian.Engine.Input
             StartSlide(collision, localEnt, ground);
             RideMovingPlatform(localEnt, _platforms, Array.Empty<PlatformHeight>()); // so a lift's first update during the zone-in hold takes the player along (#1629)
             _doorFloorId = DoorFloorUnder(localEnt); // an open door the server sends during the zone-in hold then drops the player
+        }
+
+        /// <summary>
+        /// Puts a player who zoned in over a lift's travel at the height of its car, when the server placed the car before the
+        /// zone's collision was there to settle on; a car placed later takes its rider along (<see cref="MovedAlongItsLeg"/>).
+        /// </summary>
+        private void MoveToPlacedCar(WorldEntity localEnt)
+        {
+            var feet = localEnt.Position;
+            foreach (var car in _platforms)
+            {
+                if (car.Platform.IsDoor || car.Waiting || !car.Platform.Contains(feet.X, feet.Z)) continue;
+                if (feet.Y < car.Platform.UpperHeight - StepUpHeight || feet.Y > car.Platform.LowerHeight + StepUpHeight) continue;
+                localEnt.Position = feet with { Y = car.Height };
+                return;
+            }
         }
 
         /// <summary>
