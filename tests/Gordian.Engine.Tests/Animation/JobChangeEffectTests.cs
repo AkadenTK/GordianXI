@@ -27,80 +27,9 @@ namespace Gordian.Engine.Tests.Animation
     {
         private const uint Me = 0x01000001, MoogleId = 0x010EA05A;
 
-        private static SceneRoutine Routine(int total, params byte[][] commands) =>
-            SceneRoutine.Decode(EffectRoutineBuilder.BuildPayload(total, commands.ToList()), "main")!;
-
-        /// <summary>File 5038's colour commands: out over 145-210, a 250-tick hold, back in over 287-313.</summary>
-        private static SceneRoutine JobChange() => Routine(313, Commands);
-
-        private static byte[][] Commands => new[]
-        {
-            MotionRoutineBuilder.Command(0x2E, 2, 0, 250), EffectRoutineBuilder.Command(0x02, 145, 0, "g004"),
-            EffectRoutineBuilder.ColorCommand(0x29, 142, 65, 0x00808080), EffectRoutineBuilder.ColorCommand(0x29, 26, 26, 0x80808080),
-        };
-
-        /// <summary>An effect file with those commands alone, as file 5038.</summary>
+        /// <summary>File 5038 with its colour commands alone.</summary>
         private static ActionMotionLibrary Library() => new(id => id == LevelChangeEffectController.JobChangeFileId
-            ? PresentationDatBuilder.Section("main", DatSectionType.EffectRoutine, EffectRoutineBuilder.BuildPayload(313, Commands.ToList())) : null);
-
-        [Fact]
-        public void AFadeAfterTheHold_StillPlays_AndOnlyThenIsTheColourDropped()
-        {
-            var track = new ActorColorTrack();
-            track.Schedule(JobChange(), 0.0);
-
-            Assert.Equal(1f, track.Sample(144 / 60.0).W, 3);
-            Assert.Equal(0.5f, track.Sample(177.5 / 60.0).W, 2);
-            Assert.Equal(0f, track.Sample(211 / 60.0).W, 3);
-            Assert.Equal(0f, track.Sample(251 / 60.0).W, 3); // past the hold: still out
-            Assert.Equal(0f, track.Sample(286 / 60.0).W, 3);
-            Assert.Equal(0.5f, track.Sample(300 / 60.0).W, 2);
-            Assert.Equal(ActorColorTrack.AsDrawn, track.Sample(314 / 60.0));
-            Assert.False(track.IsActive);
-        }
-
-        /// <summary>A second change 4 s after the first (retail on local LSB, 2026-12-24): the first still brings the body back, then the second takes it out.</summary>
-        [Fact]
-        public void ASecondChangeWhileHidden_PlaysBothFades()
-        {
-            var track = new ActorColorTrack();
-            track.Schedule(JobChange(), 0.0);
-            track.Schedule(JobChange(), 4.0);
-
-            Assert.Equal(0f, track.Sample(4.5).W, 3);
-            Assert.Equal(1f, track.Sample(5.3).W, 3);
-            Assert.Equal(0f, track.Sample(8.0).W, 3);
-            Assert.Equal(1f, track.Sample(9.3).W, 3);
-        }
-
-        [Fact]
-        public void TheOldLook_IsDrawnUntilTheEffectLetsGoOfIt()
-        {
-            var entity = new PlayerEntity(Me, 5);
-            entity.Appearance.CopyFrom(new ushort[] { 0x0101, 0x1040 });
-            var old = entity.Appearance.Copy();
-            entity.Appearance.CopyFrom(new ushort[] { 0x0101, 0x1000 });
-            Assert.Equal(0x1000, entity.DrawnAppearance.Head);
-            Assert.False(entity.IsChangingJob);
-
-            double now = SceneClock.Seconds;
-            entity.JobChange = new JobChangeFade(old, now + 1000, now + 2000);
-            Assert.Equal((0x1040, true), (entity.DrawnAppearance.Head, entity.IsChangingJob));
-
-            entity.JobChange = new JobChangeFade(old, now - 1, now + 1000); // let go: the new look comes back
-            Assert.Equal((0x1000, true), (entity.DrawnAppearance.Head, entity.IsChangingJob));
-
-            entity.JobChange = new JobChangeFade(old, now - 2, now - 1); // over, with nothing to end it
-            Assert.Equal((0x1000, false), (entity.DrawnAppearance.Head, entity.IsChangingJob));
-        }
-
-        [Fact]
-        public void AnEventsLook_WinsOverTheHeldOne()
-        {
-            var entity = new PlayerEntity(Me, 5) { EventAppearance = new EntityAppearance { ModelId = 7 } };
-            entity.JobChange = new JobChangeFade(new EntityAppearance(), SceneClock.Seconds + 1000, SceneClock.Seconds + 2000);
-            Assert.Equal(7u, entity.DrawnAppearance.ModelId);
-        }
+            ? PresentationDatBuilder.Section("main", DatSectionType.EffectRoutine, EffectRoutineBuilder.BuildPayload(313, EffectRoutineBuilder.JobChangeCommands())) : null);
 
         [Fact]
         public void AMissingEffectFile_HoldsNoLook()
@@ -139,51 +68,60 @@ namespace Gordian.Engine.Tests.Animation
             Assert.Equal(0x1001, me.JobChange!.OldLook.Head);
         }
 
-        /// <summary>
-        /// The session's part: Change Jobs opening in the Mog House starts the moogle's spin, and the jobs asked for, once S2C
-        /// 0x01B brings them, play the effect toward it.
-        /// </summary>
-        [Fact]
-        public void Session_SpinsTheMoogle_AndPlaysTheEffectTowardIt()
+        /// <summary>A session with the character in the world and the effect file.</summary>
+        private static CharacterSession Session()
         {
-            using var session = new CharacterSession("JobChange" + Guid.NewGuid().ToString("N")[..6], 1001, "fixture", new SessionNetworkManager("127.0.0.1", 54230));
+            var session = new CharacterSession("JobChange" + Guid.NewGuid().ToString("N")[..6], 1001, "fixture", new SessionNetworkManager("127.0.0.1", 54230));
             session.LocalPlayer.ServerId = Me;
             session.World.UpsertEntity(new PlayerEntity(Me, 5) { Name = "Me" });
             session.LevelChangeEffects.Library = Library();
+            return session;
+        }
+
+        private static List<ActorEffectRequest> TakeEffects(CharacterSession session)
+        {
+            var effects = new List<ActorEffectRequest>();
+            session.World.TakeActorEffects(session.World.CurrentZoneId, effects);
+            return effects;
+        }
+
+        /// <summary>Change Jobs opening in the Mog House starts the spin of the moogle there, and plays nothing without one.</summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Session_OpeningChangeJobs_SpinsTheMoogle(bool moogleThere)
+        {
+            using var session = Session();
+            var npc = Add(session.World, MoogleId, 90, new Vector3(0, 0, 1.5f), moogleThere ? "job0" : "tlk0");
             var menus = session.ActionService.Menus;
             menus.Library = UiResourceLibrary.FromDefinitions(new[]
             {
                 StockUiJobChangeTests.Menu(StockUiMogHouse.MoogleMenu, 16, 208, 112, 120, 7), StockUiJobChangeTests.Menu(StockUiJobChange.Menu, 16, 256, 112, 40, 2),
             });
             menus.InMogHouse = () => true;
-            void OpenChangeJobs()
-            {
-                menus.CloseAll();
-                Assert.True(menus.OpenMoogleMenu());
-                menus.Top!.SelectedButtonId = 3;
-                menus.Activate();
-                Assert.Equal(StockUiJobChange.Menu, menus.Top!.Name);
-            }
-            OpenChangeJobs(); // no moogle: nothing to spin
-            var moogle = Add(session.World, MoogleId, 90, new Vector3(0, 0, 1.5f), "job0");
-            OpenChangeJobs();
-            Assert.Equal("job0", moogle.Animation.PeekQueuedRoutine());
+            Assert.True(menus.OpenMoogleMenu());
+            menus.Top!.SelectedButtonId = 3;
+            menus.Activate();
+            Assert.Equal(StockUiJobChange.Menu, menus.Top!.Name);
+            Assert.Equal(moogleThere ? "job0" : null, npc.Animation.PeekQueuedRoutine());
+            Assert.Equal(moogleThere ? 1 : 0, TakeEffects(session).Count);
+        }
 
-            var effects = new List<ActorEffectRequest>();
-            session.World.TakeActorEffects(session.World.CurrentZoneId, effects);
-            effects.Clear();
+        /// <summary>S2C 0x01B plays the effect toward the moogle for jobs asked for, and not for others (a login's).</summary>
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Session_NewJobs_PlayTheEffectTowardTheMoogle_OnlyWhenAskedFor(bool asked)
+        {
+            using var session = Session();
+            Add(session.World, MoogleId, 90, new Vector3(0, 0, 1.5f), "job0");
+            if (asked) _ = session.ActionService.Menus.JobChangeRequested!(JobId.Warrior, JobId.None);
             var job = new byte[92];
-            job[4] = (byte)JobId.WhiteMage;
-            session.LocalPlayer.UpdateFromJobInfo(new S2C_0x01B_JobInfo(job)); // not asked for: a login's
-            session.World.TakeActorEffects(session.World.CurrentZoneId, effects);
-            Assert.Empty(effects);
-
-            _ = menus.JobChangeRequested!(JobId.Warrior, JobId.None);
             job[4] = (byte)JobId.Warrior;
             session.LocalPlayer.UpdateFromJobInfo(new S2C_0x01B_JobInfo(job));
-            session.World.TakeActorEffects(session.World.CurrentZoneId, effects);
-            var posted = Assert.Single(effects);
-            Assert.Equal((Me, MoogleId, LevelChangeEffectController.JobChangeFileId), (posted.ActorServerId, posted.TargetServerId, posted.Asset!.FileId));
+
+            var posted = TakeEffects(session).Select(e => (e.ActorServerId, e.TargetServerId, e.Asset!.FileId));
+            Assert.Equal(asked ? new[] { (Me, MoogleId, LevelChangeEffectController.JobChangeFileId) } : [], posted);
         }
 
         /// <summary>The nearest entity whose model has the spin, whatever else stands closer; none out of range.</summary>
