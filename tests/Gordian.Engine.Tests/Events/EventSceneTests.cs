@@ -316,6 +316,60 @@ namespace Gordian.Engine.Tests.Events
             Assert.Equal(64, host.Alphas[Actor]);
         }
 
+        /// <summary>A zone wait (0x34) 0x7A stops is forgotten: the entity's next 0x34 opens its own zone.</summary>
+        [Fact]
+        public void Opcode7ASub0_ForgetsTheZoneWaitItStops()
+        {
+            // Director: 27 Actor slot 1 ; 1C 5 ; 7A 00 Actor ; 27 Actor slot 2 ; 00
+            var director = Block(Director, new uint[] { 5 },
+                Code(0x27, 8, Id(Actor), 1, 0x1C, Ref(0), 0x7A, 0, Id(Actor), 0x27, 8, Id(Actor), 2, 0x00));
+            var actor = Block(Actor, new uint[] { 243, 244 }, Code(0x00), Code(0x34, Ref(0), 0x00), Code(0x34, Ref(1), 0x00));
+            var (scene, host) = Scene(director, actor);
+            host.IsEventZoneLoading = true;
+
+            for (int i = 0; i < 20; i++) scene.Tick(Frame);
+
+            Assert.Equal(new[] { 243, 244 }, host.OpenedZones);
+        }
+
+        /// <summary>A question the stopped script had asked goes away with it.</summary>
+        [Fact]
+        public void Opcode7ASub0_ClosesTheActorsQuery()
+        {
+            // Director: 27 Actor slot 1 ; 1C 5 ; 7A 00 Actor ; 00
+            var director = Block(Director, new uint[] { 5 }, Code(0x27, 8, Id(Actor), 1, 0x1C, Ref(0), 0x7A, 0, Id(Actor), 0x00));
+            // Actor slot 1: 24 msg=500 default=0 mask=0 ; 25 ; 00
+            var actor = Block(Actor, new uint[] { 500, 0 }, Code(0x00), Code(0x24, Ref(0), Ref(1), Ref(1), 0x25, 0x00));
+            var (scene, host) = Scene(director, actor);
+
+            for (int i = 0; i < 3; i++) scene.Tick(Frame);
+            Assert.Equal((1, 0), (host.Queries.Count, host.Closed));
+            for (int i = 0; i < 20 && !scene.IsFinished; i++) scene.Tick(Frame);
+
+            Assert.Equal(1, host.Closed);
+            Assert.True(scene.IsFinished);
+        }
+
+        /// <summary>A script stopped inside a call (0x1A) leaves no return address: the next request's 0x1B ends that request.</summary>
+        [Fact]
+        public void Opcode7ASub0_ForgetsTheCallItStops()
+        {
+            // Director: 27 Actor slot 1 ; 1C 5 ; 7A 00 Actor ; 27 Actor slot 2 ; 00
+            var director = Block(Director, new uint[] { 5 },
+                Code(0x27, 8, Id(Actor), 1, 0x1C, Ref(0), 0x7A, 0, Id(Actor), 0x27, 8, Id(Actor), 2, 0x00));
+            // Actor: 0: 00 ; slot 1 at 1: 1A 8 ; 4: 1D 800 ; 7: 00 ; 8: 1C 1000 ; 11: 1B ; slot 2: 1B
+            var actor = Block(Actor, new uint[] { 800, 1000 },
+                Code(0x00),
+                Code(0x1A, 8, 0, 0x1D, Ref(0), 0x00, 0x1C, Ref(1), 0x1B),
+                Code(0x1B));
+            var (scene, host) = Scene(director, actor);
+
+            for (int i = 0; i < 40 && !scene.IsFinished; i++) scene.Tick(Frame);
+
+            Assert.True(scene.IsFinished);
+            Assert.Empty(host.Printed);
+        }
+
         /// <summary>An actor outside the event is skipped; an entity clearing itself stops there, as at a 0x00.</summary>
         [Fact]
         public void Opcode7A_OnAnActorOutsideTheEvent_GoesOn_AndOnItself_Stops()

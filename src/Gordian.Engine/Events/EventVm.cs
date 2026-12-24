@@ -868,12 +868,13 @@ namespace Gordian.Engine.Events
             if (target == this && _stacks[_runPos].Priority == FreePriority) _retFlag = true;
         }
 
-        /// <summary>Frees every request stack and what the stopped script had under way (its calls, fade and query).</summary>
+        /// <summary>Frees every request stack and what the stopped script had under way (its calls, fade, zone wait and query).</summary>
         private void ClearRequests()
         {
             for (int i = 0; i < _stacks.Length; i++) FreeStack(i);
             _jumpDepth = 0;
             _fading = false;
+            _zoneOpenFrames = -1f;
             CloseQuery();
         }
 
