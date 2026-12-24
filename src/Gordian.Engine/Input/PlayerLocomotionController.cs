@@ -2070,7 +2070,7 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Puts a player who zoned in over a lift's travel at the height of its car, when the server placed the car before the
-        /// zone's collision was there to settle on; a car placed later takes its rider along (<see cref="MovedAlongItsLeg"/>).
+        /// zone's collision was there to settle on; a car placed later takes its rider along (<see cref="TryKeepRiding"/>).
         /// </summary>
         private void MoveToPlacedCar(WorldEntity localEnt)
         {
@@ -2079,6 +2079,8 @@ namespace Gordian.Engine.Input
             {
                 if (car.Platform.IsDoor || car.Waiting || !car.Platform.Contains(feet.X, feet.Z)) continue;
                 if (feet.Y < car.Platform.UpperHeight - StepUpHeight || feet.Y > car.Platform.LowerHeight + StepUpHeight) continue;
+                Gordian.Core.Diagnostics.GordianLog.Info(Gordian.Core.Diagnostics.LogCategories.Elevator,
+                    $"Zone-in over {car.Platform.Id}, already placed: feet {feet.Y:F3} -> {car.Height:F3}");
                 localEnt.Position = feet with { Y = car.Height };
                 return;
             }
@@ -2274,7 +2276,8 @@ namespace Gordian.Engine.Input
             {
                 if (last.Platform.IsDoor || last.Platform.Id != _ridingPlatformId) continue;
                 if (!last.Platform.Contains(feet.X, feet.Z) || MathF.Abs(last.Height - feet.Y) > StepUpHeight) return false;
-                return MovedAlongItsLeg(last, retraced) && TryFindPlatform(_platforms, last.Platform, out platform);
+                // A waiting car goes to its elevator with its rider: retail takes a player who zoned in at either stop along (#1629).
+                return (last.Waiting || MovedAlongItsLeg(last, retraced)) && TryFindPlatform(_platforms, last.Platform, out platform);
             }
             return false;
         }
@@ -2295,14 +2298,12 @@ namespace Gordian.Engine.Input
 
         /// <summary>
         /// Whether a platform got from where it was at the last tick to where it is now by its leg, however long the tick, and
-        /// not by a jump (a leg that starts elsewhere, its elevator gone, the clock corrected): its present leg, traced
+        /// not by a jump (its elevator first seen, a leg that starts elsewhere, the clock corrected): its present leg, traced
         /// back to the last tick's time (<paramref name="retraced"/>), has it where it was. A leg that started since then
-        /// traces back to the stop it left. A car that was waiting for its elevator goes to it with its rider, wherever that is:
-        /// retail takes a player who zoned in at either stop to the car's (#1629).
+        /// traces back to the stop it left.
         /// </summary>
         private static bool MovedAlongItsLeg(PlatformHeight last, PlatformHeight[] retraced) =>
-            last.Waiting
-            || (TryFindPlatform(retraced, last.Platform, out var then) && MathF.Abs(then.Height - last.Height) <= MovingPlatforms.LevelTolerance);
+            TryFindPlatform(retraced, last.Platform, out var then) && MathF.Abs(then.Height - last.Height) <= MovingPlatforms.LevelTolerance;
 
         /// <summary>The entry of this very <paramref name="platform"/> (another zone's lift can share its id).</summary>
         private static bool TryFindPlatform(PlatformHeight[] platforms, MovingPlatform platform, out PlatformHeight found)
@@ -2358,7 +2359,7 @@ namespace Gordian.Engine.Input
             foreach (var last in previous)
             {
                 if (last.Platform.IsDoor || !TryFindPlatform(_platforms, last.Platform, out var now)) continue;
-                if (MathF.Abs(now.Height - last.Height) <= FarPlatformMove || (!last.Waiting && MovedAlongItsLeg(last, retraced))) continue;
+                if (MathF.Abs(now.Height - last.Height) <= FarPlatformMove || MovedAlongItsLeg(last, retraced)) continue;
                 string detail = "no elevator";
                 foreach (var entity in _world.Entities)
                 {
