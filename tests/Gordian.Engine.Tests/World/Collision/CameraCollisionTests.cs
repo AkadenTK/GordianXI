@@ -163,6 +163,18 @@ namespace Gordian.Engine.Tests.World.Collision
             Assert.Equal(5f - ViewportCamera.CollisionMargin, Vector3.Distance(walled.Position, walled.Target), 3);
         }
 
+        /// <summary>The free camera entered from first person starts in front of a shut door, as the third-person view does (#1529).</summary>
+        [Fact]
+        public void FreeCameraFromFirstPerson_StartsInFrontOfAShutDoor()
+        {
+            var far = new ZoneCollisionMesh(new[] { new CollisionTriangle(new Vector3(50, 0, 50), new Vector3(51, 0, 50), new Vector3(50, 0, 51), -Vector3.UnitY, false, default, false) });
+            var camera = new ViewportCamera { Mode = CameraMode.FirstPerson, EyeOffset = Vector3.Zero, Collision = far };
+            camera.ClosedDoors.Add(DoorAtX5);
+            camera.Update(Vector3.Zero, 0f, 0f, 8f, 1f, 0f);
+            var (position, _, _) = ViewportCamera.FreeCamEntryPose(camera, CameraMode.FirstPerson, Vector3.Zero, 8f);
+            Assert.Equal(4.5f - ViewportCamera.CollisionMargin, position.X, 3);
+        }
+
         /// <summary>
         /// #1529 on the retail data: the camera at retail's pitch, straight behind a character with its back to a shut door or a
         /// wall, stands where the retail client's did on LSB (2026-12-23). Look-at points are retail's, in internal space.
