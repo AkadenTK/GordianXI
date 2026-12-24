@@ -53,7 +53,7 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// A line retail prints before the echo of a command it refuses (<see cref="PlayerActionResultKind.CommandError"/>), white
-        /// as the echo: "Spelling of name is incorrect." for <c>/pcmd leader</c> and <c>/acmd leader</c> with no name (retail on
+        /// as the echo: "Spelling of name is incorrect." for a party command with no name (<see cref="NameMisspeltText"/>; retail on
         /// local LSB, 2026-12-11, #1064). Empty for none.
         /// </summary>
         public string Preface { get; init; } = string.Empty;
@@ -95,7 +95,7 @@ namespace Gordian.Engine.Actions
             yield return CommandErrorText;
         }
 
-        /// <summary>Retail's line before the command error of <c>/pcmd leader</c> and <c>/acmd leader</c> with no name (<see cref="Preface"/>).</summary>
+        /// <summary>Retail's line before the command error of a party command that names nobody (<see cref="ChatCommandRouter.NameMisspeltText"/>, <see cref="Preface"/>).</summary>
         public const string NameMisspeltText = ChatCommandRouter.NameMisspeltText;
     }
 
@@ -2262,6 +2262,8 @@ namespace Gordian.Engine.Actions
             sb.AppendLine("  /echo <msg>               - Print local echo message");
             sb.AppendLine("[Party Management]");
             sb.AppendLine("  /pcmd add <player>        - Invite player to party (/partycmd)");
+            sb.AppendLine("  /pcmd leader <player>     - Pass party leadership");
+            sb.AppendLine("  /pcmd looter <player>     - Make a member the quartermaster, who collects all treasure");
             sb.AppendLine("  /invite [on|off]          - Seek Party (toggles without an argument) (/inv)");
             sb.AppendLine("  /accept                   - Accept party invite (/join)");
             sb.AppendLine("  /decline                  - Decline party invite (/refuse)");
@@ -4170,13 +4172,7 @@ namespace Gordian.Engine.Actions
                     return PlayerActionResult.Ok(string.Empty, cmd.Kind);
 
                 case ChatCommandResultKind.PartyInvite:
-                    if (cmd.TargetServerId != 0)
-                    {
-                        await _partyModule.SendInviteAsync(cmd.TargetServerId, cmd.TargetIndex).ConfigureAwait(false);
-                        return PlayerActionResult.Ok(string.Empty, cmd.Kind);
-                    }
-                    // Not in this zone: invited by character id, found through the search server (#362 round 2).
-                    return await InviteOutOfZoneAsync(cmd.TargetName, PartyKind.Party, cmd.Kind).ConfigureAwait(false);
+                    return await InviteAsync(cmd.TargetName, PartyKind.Party, cmd.Kind).ConfigureAwait(false);
 
                 case ChatCommandResultKind.PartyLeave:
                     await _partyModule.LeavePartyAsync().ConfigureAwait(false);
@@ -4188,8 +4184,7 @@ namespace Gordian.Engine.Actions
 
                 case ChatCommandResultKind.PartyKick:
                     // By name, so a member in another zone goes too; retail prints nothing (#1425).
-                    string kicked = NameOrTokenName(cmd.TargetName);
-                    if (kicked.Length == 0 || ChatCommandRouter.IsTargetToken(kicked)) return PlayerActionResult.Warn(string.Empty, cmd.Kind);
+                    if (NameOrTokenName(cmd.TargetName) is not { } kicked) return NobodyNamed(cmd.Kind);
                     await _partyModule.KickMemberAsync(kicked).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, cmd.Kind);
 
@@ -4206,6 +4201,7 @@ namespace Gordian.Engine.Actions
                 case ChatCommandResultKind.LastSynth:
                 case ChatCommandResultKind.AllianceCommand:
                 case ChatCommandResultKind.PartyLeader:
+                case ChatCommandResultKind.PartyLooter:
                     return await ExecuteMacroCommandAsync(cmd).ConfigureAwait(false);
 
                 case ChatCommandResultKind.LocalEcho:

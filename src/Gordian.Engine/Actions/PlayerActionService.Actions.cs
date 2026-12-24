@@ -465,17 +465,11 @@ namespace Gordian.Engine.Actions
                     problem = $"<{token}> is not supported yet (no adventuring fellow or focus target in this client).";
                     return null;
             }
-            if (token.Length == 3 && token[0] == 'a' && token[1] is '1' or '2' && token[2] is >= '0' and <= '5')
+            if (IsAllianceSlot(token) || IsPartySlot(token))
             {
-                var member = AllianceSlotEntity(token[1] - '0', token[2] - '0');
-                if (member == null) problem = $"<{token}>: no alliance member in that slot here.";
-                return member;
-            }
-            if (token.Length == 2 && token[0] == 'p' && token[1] is >= '1' and <= '5')
-            {
-                var member = PartySlotEntity(token[1] - '0');
-                if (member == null) problem = $"<{token}>: no party member in that slot here.";
-                return member;
+                if (SlotMember(token) is { } member && _world.TryGetByServerId(member.ServerId, out var present) && present != null) return present;
+                problem = $"<{token}>: no {(IsPartySlot(token) ? "party" : "alliance")} member in that slot here.";
+                return null;
             }
             problem = $"<{token}> is not a target this client understands.";
             return null;
@@ -505,26 +499,34 @@ namespace Gordian.Engine.Actions
         private WorldEntity? LocalEntity() =>
             _world.TryGetByServerId(_localPlayer.ServerId, out var self) ? self : null;
 
+        private static bool IsAllianceSlot(string token) => token.Length == 3 && token[0] == 'a' && token[1] is '1' or '2' && token[2] is >= '0' and <= '5';
+
+        private static bool IsPartySlot(string token) => token.Length == 2 && token[0] == 'p' && token[1] is >= '1' and <= '5';
+
+        /// <summary>The member a party (<c>p1</c>-<c>p5</c>) or alliance (<c>a10</c>-<c>a25</c>) slot placeholder names, in any zone; null for an empty slot or another placeholder.</summary>
+        private PartyMember? SlotMember(string token) =>
+            IsPartySlot(token) ? PartySlotMember(token[1] - '0')
+            : IsAllianceSlot(token) ? AllianceSlotMember(token[1] - '0', token[2] - '0')
+            : null;
+
         /// <summary>
         /// <c>&lt;a10&gt;</c>-<c>&lt;a25&gt;</c>: the member in a slot (0-5) of the alliance's other parties, the first (1) and
         /// second (2) in party-number order, as the alliance windows list them. PROVISIONAL: whether retail's first party is
         /// the first other party or the alliance's first party (possibly your own).
         /// </summary>
-        private WorldEntity? AllianceSlotEntity(int party, int slot)
+        private PartyMember? AllianceSlotMember(int party, int slot)
         {
             var others = PartyWindowOrder.OtherParties(_partyModule.State.Members, _localPlayer.ServerId).ToList();
             if (party < 1 || party > others.Count) return null;
             var list = others[party - 1];
-            if (slot < 0 || slot >= list.Count) return null;
-            return _world.TryGetByServerId(list[slot].ServerId, out var entity) ? entity : null;
+            return slot < 0 || slot >= list.Count ? null : list[slot];
         }
 
-        /// <summary>The member in a slot (1-5) of your own party, in party window order, if in the zone.</summary>
-        private WorldEntity? PartySlotEntity(int slot)
+        /// <summary>The member in a slot (1-5) of your own party, in party window order.</summary>
+        private PartyMember? PartySlotMember(int slot)
         {
             var others = OwnPartyMembers().Where(m => m.ServerId != _localPlayer.ServerId).ToList();
-            if (slot < 1 || slot > others.Count) return null;
-            return _world.TryGetByServerId(others[slot - 1].ServerId, out var entity) ? entity : null;
+            return slot < 1 || slot > others.Count ? null : others[slot - 1];
         }
 
         /// <summary>
