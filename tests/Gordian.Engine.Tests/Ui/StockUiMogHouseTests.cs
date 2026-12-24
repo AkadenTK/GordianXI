@@ -1174,15 +1174,17 @@ namespace Gordian.Engine.Tests.Ui
 
         /// <summary>
         /// #1649: beside Storage the inventory's furnishings, flowerpots and mannequins are grey whichever list has the cursor, and
-        /// Confirm on one sends nothing; beside another storage they can be moved (retail on local LSB, 2026-12-24).
+        /// Confirm on one sends nothing, and so they are beside a Mog Wardrobe, though the item DATs give a mannequin an equip slot
+        /// mask; beside another storage they can be moved (retail on local LSB, 2026-12-24).
         /// </summary>
         [Theory]
         [InlineData(ContainerId.Storage, true)]
+        [InlineData(ContainerId.Wardrobe, true)]
         [InlineData(ContainerId.MogSafe, false)]
         [InlineData(ContainerId.MogSafe2, false)]
         [InlineData(ContainerId.MogLocker, false)]
         [InlineData(ContainerId.MogSatchel, false)]
-        public void Storage_GreysTheInventorysFurniture(ContainerId storage, bool greyed)
+        public void StorageAndWardrobe_GreyTheInventorysFurniture(ContainerId storage, bool greyed)
         {
             var h = new Harness();
             h.Inventory.SetContainerSizes(storage, 80, 80);
