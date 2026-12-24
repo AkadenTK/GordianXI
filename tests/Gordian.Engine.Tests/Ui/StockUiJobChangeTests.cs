@@ -90,12 +90,12 @@ namespace Gordian.Engine.Tests.Ui
         {
             var h = new Harness { InHouse = inHouse };
             int opened = 0;
-            h.Menus.JobChangeOpened += () => opened++;
+            h.Menus.HomeJobChangeOpened += () => opened++;
             Assert.True(h.Menus.OpenMoogleMenu());
             Assert.Equal(0, opened);
             h.Press(3);
             Assert.Equal(StockUiJobChange.Menu, h.Menus.Top!.Name);
-            Assert.Equal(1, opened); // the moogle spins (#1481)
+            Assert.Equal(inHouse ? 1 : 0, opened); // only the Mog House moogle spins (#1481)
             Assert.Equal("Moogle : Chaaange...job! Kupopopooo!", Assert.Single(h.Notices));
         }
 

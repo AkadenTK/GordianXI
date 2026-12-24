@@ -28,7 +28,7 @@ namespace Gordian.Engine.Sessions
                 Interlocked.Exchange(ref _jobChangeAsked, 1);
                 return ProgressionModule.SendMyRoomJobChangeAsync(main, sub);
             };
-            menus.JobChangeOpened += SpinMoogle;
+            menus.HomeJobChangeOpened += SpinMoogle;
             LocalPlayer.StatsUpdated += OnJobsShown;
 
             menus.DeliveryBoxCommands = new DeliveryBoxCommands(SocialModule);
@@ -59,7 +59,7 @@ namespace Gordian.Engine.Sessions
         }
 
         /// <summary>
-        /// The moogle spins from the moment Change Jobs opens, and starts over each time it is opened again; closing the menus
+        /// The Mog House moogle spins from the moment Change Jobs opens, and starts over each time it is opened again; closing the menus
         /// does not stop it (retail on local LSB, 2026-12-24, #1481: still spinning 30 s later). No packet asks for it.
         /// </summary>
         private void SpinMoogle()

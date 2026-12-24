@@ -54,7 +54,7 @@ namespace Gordian.Engine.Animation
 
         /// <summary>
         /// The moogle model's own Change Jobs routine (model 82, file 1382: <c>job0</c> winds up, then loops the spin
-        /// <c>jo1?</c> until another motion replaces it; read 2026-12-24, #1481).
+        /// <c>jo1?</c> until another motion replaces it; read 2026-12-24, #1481). The travelling moogles' model has it too.
         /// </summary>
         public const string MoogleRoutine = "job0";
 
