@@ -42,7 +42,7 @@ namespace Gordian.App.Services
                 {
                     var watch = Stopwatch.StartNew();
                     vfs.Reload();
-                    string report = $"DATs reloaded in {watch.ElapsedMilliseconds} ms: {Describe(vfs)}";
+                    string report = $"DATs reloaded in {watch.ElapsedMilliseconds} ms{KeptSettingsNote(vfs)}: {Describe(vfs)}";
                     GordianLog.Info(LogCategories.Vfs, report);
                     return report;
                 }
@@ -70,7 +70,7 @@ namespace Gordian.App.Services
                         return "Could not save vfs.json (see the log); nothing was reloaded.";
                     }
                     string report = settings.HotReload
-                        ? $"Saved vfs.json and reloaded: {Describe(vfs)}"
+                        ? $"Saved vfs.json and reloaded{KeptSettingsNote(vfs)}: {Describe(vfs)}"
                         : vfs.IsReloadPending
                             ? $"Saved vfs.json. {PendingNote}"
                             : "Saved vfs.json. The packs in use already match it.";
@@ -84,6 +84,14 @@ namespace Gordian.App.Services
                 }
             }
         }
+
+        /// <summary>Says that the reload kept the old mod settings, when it could not use <c>vfs.json</c> (#1621); otherwise empty.</summary>
+        private static string KeptSettingsNote(IVirtualFileSystem vfs) => vfs.ConfigLoad switch
+        {
+            VfsConfigLoad.Unreadable => ", but vfs.json could not be read, so the mod settings are unchanged (see the log)",
+            VfsConfigLoad.Invalid => ", but vfs.json has a mistake in it, so the mod settings are unchanged (see the log)",
+            _ => string.Empty,
+        };
 
         private static string Describe(IVirtualFileSystem vfs) =>
             $"{vfs.ActiveDatPacks.Count} DAT pack(s) and {vfs.ActiveAssetPacks.Count} asset pack(s) active" +

@@ -312,6 +312,28 @@ namespace Gordian.Core.Tests.Resources
             Assert.Equal(1, Volatile.Read(ref reloads));
         }
 
+        /// <summary>A reload while a save is being retried gives the retry its full count of tries again (#1621).</summary>
+        [Fact]
+        public async Task ReloadWhileASaveIsPending_StartsTheTriesAfresh()
+        {
+            WriteConfig(hotReload: false);
+            using var vfs = new VirtualFileSystem(_game, _resources) { ConfigRetryDelay = TimeSpan.FromMilliseconds(10) };
+            File.SetAttributes(ConfigPath, FileAttributes.ReadOnly);
+            AddPack("NewPack", "new pack");
+            int saves = 0;
+            vfs.ConfigWriting = () => Interlocked.Increment(ref saves);
+
+            vfs.Reload();
+            Assert.True(await WaitUntilAsync(() => Volatile.Read(ref saves) >= 5), "the save was not retried");
+            int before = Volatile.Read(ref saves);
+            vfs.Reload();
+
+            int expected = before + 1 + VirtualFileSystem.MaxConfigRetries;
+            bool reached = await WaitUntilAsync(() => Volatile.Read(ref saves) >= expected);
+            File.SetAttributes(ConfigPath, FileAttributes.Normal); // so Dispose can delete it on Windows
+            Assert.True(reached, $"{Volatile.Read(ref saves)} saves tried, not {expected}");
+        }
+
         /// <summary>A vfs.json that cannot be read keeps its text and the mounted packs, and is read once it is free (#1621).</summary>
         [Fact]
         public async Task VfsJsonThatCannotBeRead_IsNotOverwritten_AndIsReadOnceItIsFree()

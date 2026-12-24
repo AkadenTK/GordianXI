@@ -109,6 +109,31 @@ namespace Gordian.App.Tests.ViewModels
             Assert.False(page.IsReloadPending);
         }
 
+        /// <summary>Reload DATs says when it kept the old settings because <c>vfs.json</c> could not be used (#1621).</summary>
+        [Fact]
+        public void ReloadDats_SaysWhenVfsJsonCouldNotBeUsed()
+        {
+            var page = Page();
+            string config = Path.Combine(_resources, VirtualFileSystem.ConfigFileName);
+            string good = File.ReadAllText(config);
+
+            using (new FileStream(config, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                page.ReloadDatsCommand.Execute(null);
+            }
+            Assert.Contains("vfs.json could not be read, so the mod settings are unchanged", page.StatusText, StringComparison.Ordinal);
+
+            File.WriteAllText(config, "{ \"dats\": [");
+            page.ReloadDatsCommand.Execute(null);
+            Assert.Contains("vfs.json has a mistake in it, so the mod settings are unchanged", page.StatusText, StringComparison.Ordinal);
+            Assert.Equal("A", Resolved());
+
+            File.WriteAllText(config, good);
+            page.ReloadDatsCommand.Execute(null);
+            Assert.StartsWith("DATs reloaded", page.StatusText, StringComparison.Ordinal);
+            Assert.DoesNotContain("unchanged", page.StatusText, StringComparison.Ordinal);
+        }
+
         [Fact]
         public void Save_WithHotReloadOff_WritesVfsJson_AndWaitsForReloadDats()
         {
