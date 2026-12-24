@@ -546,6 +546,7 @@ namespace Gordian.Engine.Tests.Network
         [InlineData("/acmd add Gemini", 0x06E)]
         [InlineData("/acmd kick Gemini", 0x071)]
         [InlineData("/acmd leader Gemini", 0x077)]
+        [InlineData("/acmd looter Gemini", 0x077)]
         [InlineData("/acmd leave", 0x06F)]
         [InlineData("/acmd breakup", 0x070)]
         public async Task PartyAndAllianceCommands_PrintNothing(string line, int packetId)
@@ -607,6 +608,7 @@ namespace Gordian.Engine.Tests.Network
         [InlineData("/pcmd leader <t>", "Gemini", 0, 0)]
         [InlineData("/pcmd looter <t>", "Gemini", 0, 4)]
         [InlineData("/acmd leader <t>", "Gemini", 5, 1)]
+        [InlineData("/acmd looter <t>", "Gemini", 5, 4)]
         [InlineData("/acmd kick <t>", "Gemini", 5, null)]
         [InlineData("/acmd kick nOBODYXYZ extra", "Nobodyxyz", 5, null)]
         public async Task PartyRolesAndAllianceKick_SendTheName(string line, string name, byte kind, int? changeKind)

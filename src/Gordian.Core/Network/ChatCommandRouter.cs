@@ -158,7 +158,7 @@ namespace Gordian.Core.Network
         TargetBattleNpc,
         /// <summary><c>/lastsynth</c>: repeats the last synthesis with the same items (#362).</summary>
         LastSynth,
-        /// <summary><c>/acmd &lt;add|leave|breakup|kick|leader&gt; [name]</c>: alliance commands (#362); <see cref="ChatCommandResult.Message"/> is the arguments.</summary>
+        /// <summary><c>/acmd &lt;add|leave|breakup|kick|leader|looter&gt; [name]</c>: alliance commands (#362); <see cref="ChatCommandResult.Message"/> is the arguments.</summary>
         AllianceCommand,
         DiscoverCommands,
         DiscoverGmCommands,
@@ -876,7 +876,7 @@ namespace Gordian.Core.Network
         /// </summary>
         private static ChatCommandResult CommandError() => new ChatCommandResult { Kind = ChatCommandResultKind.CommandError };
 
-        /// <summary>Retail's line before the command error of <c>leader</c> and <c>kick</c> (<c>/pcmd</c> and <c>/acmd</c>) and <c>/pcmd looter</c> with no name, or a placeholder that stands for nobody (retail on local LSB, 2026-12-11, #1064, and 2026-12-23, #1563).</summary>
+        /// <summary>Retail's line before the command error of <c>leader</c>, <c>looter</c> and <c>kick</c> (<c>/pcmd</c> and <c>/acmd</c>) with no name, or a placeholder that stands for nobody (retail on local LSB, 2026-12-11, #1064, and 2026-12-23, #1563).</summary>
         public const string NameMisspeltText = "Spelling of name is incorrect.";
 
         /// <summary>A line retail takes and does nothing with (<see cref="ChatCommandResultKind.Ignored"/>).</summary>

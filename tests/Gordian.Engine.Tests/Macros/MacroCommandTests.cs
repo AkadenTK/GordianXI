@@ -94,6 +94,7 @@ namespace Gordian.Engine.Tests.Macros
         [InlineData("/pcmd looter nOBODYXYZ", "Nobodyxyz", 0, 4)]
         [InlineData("/acmd leader Tester", "Tester", 5, 1)]
         [InlineData("/acmd leader Tester extra", "Tester", 5, 1)]
+        [InlineData("/acmd looter Tester", "Tester", 5, 4)]
         public async Task PartyRoles_SendGroupChange2(string line, string name, byte kind, byte changeKind)
         {
             var result = await _service.ExecuteCommandAsync(line);
@@ -111,12 +112,14 @@ namespace Gordian.Engine.Tests.Macros
         [InlineData("/pcmd looter")]
         [InlineData("/pcmd kick")]
         [InlineData("/acmd leader")]
+        [InlineData("/acmd looter")]
         [InlineData("/acmd kick")]
         [InlineData("/pcmd leader <bt>")]
         [InlineData("/pcmd looter <bt>")]
         [InlineData("/pcmd looter <stpt>")]
         [InlineData("/pcmd kick <bt>")]
         [InlineData("/acmd leader <bt>")]
+        [InlineData("/acmd looter <bt>")]
         [InlineData("/acmd kick <bt>")]
         public async Task PartyCommands_ThatNameNobody_AreRefused(string line)
         {

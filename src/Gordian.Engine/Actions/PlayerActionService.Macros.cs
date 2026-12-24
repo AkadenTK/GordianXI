@@ -314,10 +314,11 @@ namespace Gordian.Engine.Actions
 
         /// <summary>
         /// <c>/acmd</c> (BG-Wiki): <c>add name</c> invites a party leader's party into the alliance (C2S 0x06E kind 5),
-        /// <c>leave</c> (0x06F kind 5), <c>breakup</c> (0x070 kind 5), <c>kick name</c> (0x071 kind 5) and <c>leader name</c>
-        /// (0x077 kind 5, change kind 1 SetAllianceLeader). Kinds from LandSandBoat <c>packets/c2s/0x071_group_strike.h</c> and
-        /// <c>0x077_group_change2.h</c> (https://github.com/LandSandBoat/server). Retail prints nothing for <c>/acmd</c> alone or
-        /// <c>/acmd foo</c>, and "Spelling of name is incorrect." and its command error for <c>leader</c> or <c>kick</c>
+        /// <c>leave</c> (0x06F kind 5), <c>breakup</c> (0x070 kind 5), <c>kick name</c> (0x071 kind 5), <c>leader name</c>
+        /// (0x077 kind 5, change kind 1 SetAllianceLeader) and <c>looter name</c> (0x077 kind 5, change kind 4
+        /// SetQuartermaster; retail on local LSB with a packet log, 2026-12-23). Kinds from LandSandBoat
+        /// <c>packets/c2s/0x071_group_strike.h</c> and <c>0x077_group_change2.h</c> (https://github.com/LandSandBoat/server). Retail prints nothing for <c>/acmd</c> alone or
+        /// <c>/acmd foo</c>, and "Spelling of name is incorrect." and its command error for <c>leader</c>, <c>looter</c> or <c>kick</c>
         /// with no name or a placeholder that stands for nobody (retail on local LSB, 2026-12-11, #1064, and 2026-12-23,
         /// #1563). <c>add</c> with no name invites the current target (<see cref="InviteAsync"/>). A subcommand that is sent
         /// prints nothing of its own (retail on local LSB, 2026-12-19, #1425).
@@ -326,7 +327,7 @@ namespace Gordian.Engine.Actions
         public async Task<PlayerActionResult> AllianceCommandAsync(string args)
         {
             const ChatCommandResultKind kind = ChatCommandResultKind.AllianceCommand;
-            const byte AllianceKind = (byte)PartyKind.Alliance, SetAllianceLeader = 1;
+            const byte AllianceKind = (byte)PartyKind.Alliance, SetAllianceLeader = 1, SetQuartermaster = 4;
             var parts = args.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (parts.Length == 0) return PlayerActionResult.Warn(string.Empty, kind);
             string name = parts.Length > 1 ? parts[1].Split(' ', 2)[0].Trim('"') : string.Empty;
@@ -348,6 +349,10 @@ namespace Gordian.Engine.Actions
                 case "leader":
                     if (NameOrTokenName(name) is not { } leader) return NobodyNamed(kind);
                     await _partyModule.SendGroupChange2Async(leader, AllianceKind, SetAllianceLeader).ConfigureAwait(false);
+                    return PlayerActionResult.Ok(string.Empty, kind);
+                case "looter":
+                    if (NameOrTokenName(name) is not { } looter) return NobodyNamed(kind);
+                    await _partyModule.SendGroupChange2Async(looter, AllianceKind, SetQuartermaster).ConfigureAwait(false);
                     return PlayerActionResult.Ok(string.Empty, kind);
                 default:
                     return PlayerActionResult.Warn(string.Empty, kind);
