@@ -625,8 +625,8 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>
-        /// #1243: the get-up clip lasts its 200-tick step on a raise, whatever its own length: the Elvaan male's is 100 ticks
-        /// long and plays at half speed, the other races' fill the step at their own.
+        /// #1243: a raise's get-up clip shorter than its 200-tick step plays slower, to last it: the Elvaan male's 100 ticks at
+        /// half speed. One as long as the step (the other races') or longer keeps its own rate.
         /// </summary>
         [Theory]
         [InlineData(100f / 60f, 0.5f)]
@@ -645,20 +645,27 @@ namespace Gordian.Core.Tests.Animation
             Assert.Equal(90 * Tick * speed, state.ElapsedSeconds, 3);
         }
 
-        /// <summary>
-        /// #1243: only a raise's get-up is fitted. The same routine from another action, and the fall of a KO, play at the
-        /// clip's own rate, as retail plays the Elvaan male's fall.
-        /// </summary>
+        /// <summary>#1243: only a raise's get-up is fitted to its step; the same routine from another action keeps the clip's own rate.</summary>
         [Fact]
         public void ShortClip_OutsideARaise_KeepsItsOwnRate()
         {
-            var model = Model([("std", 100f / 60f), ("ded", 86f / 60f)],
+            var model = Model([("std", 100f / 60f)],
                 ("stnd", MotionRoutineBuilder.Routine(200, MotionRoutineBuilder.PlayClip("std?", 0, 200, 0, 20, 1))));
             var state = new EntityAnimationState();
             Run(state, model, AnimationCategory.Idle, 5);
+
             state.EnqueueAction(Request(ActionMotion.Routine, routine: "stnd"));
             Run(state, model, AnimationCategory.Idle, 60);
             Assert.Equal(60 * Tick, state.ElapsedSeconds, 3);
+        }
+
+        /// <summary>#1243: the fall of a KO plays at the clip's own rate, as retail plays the Elvaan male's (86 ticks).</summary>
+        [Fact]
+        public void KnockOut_FallPlaysAtTheClipsOwnRate()
+        {
+            var model = Model([("ded", 86f / 60f)]);
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Idle, 5);
 
             Run(state, model, AnimationCategory.Death, 1);
             float start = state.ElapsedSeconds;
