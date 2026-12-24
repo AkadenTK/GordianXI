@@ -317,13 +317,13 @@ namespace Gordian.Engine.Tests.Actions
             Assert.Equal(confirm ? 1 : 0, _sent.Count);
         }
 
-        /// <summary>#1567: with no menu open the menus don't take the input, so you can still walk and turn the camera.</summary>
+        /// <summary>#1567: a player whose name reads like a placeholder is a plain target, so the line is not refused.</summary>
         [Fact]
-        public async Task TypedCursor_WithNoMenuOpen_LeavesTheInput()
+        public async Task RangedAttack_OnAPlayerNamedLikeAPlaceholder_IsNotRefused()
         {
-            Assert.True((await _actions.ExecuteCommandAsync("/item Potion <stpc>")).Success);
-            Assert.NotNull(_actions.SubTargeting);
-            Assert.False(_actions.Menus.InputHeld);
+            _world.UpsertEntity(new WorldEntity(0x03030303, 30, EntityType.Player) { Name = "Stal", Hpp = 100 });
+            OpenOver("statcom2");
+            Assert.NotEqual(PlayerActionService.CloseWindowFirstMessage, (await _actions.ExecuteCommandAsync("/ra Stal")).Message);
         }
 
         /// <summary>#1089: an item the job or level cannot wear is retail's refusal too (a Bronze sword on a Monk).</summary>

@@ -3769,7 +3769,7 @@ namespace Gordian.Engine.Actions
                     var (name, itemTarget) = StockUiItems.SplitName(cmd.Message);
                     target = itemTarget.Length > 0 ? itemTarget : name;
                     break;
-                case ChatCommandResultKind.CombatRanged:
+                case ChatCommandResultKind.CombatRanged when cmd.TargetServerId == 0: // not a player by that name
                     target = $"<{cmd.TargetName}>"; // the router took the brackets off
                     break;
                 default:
