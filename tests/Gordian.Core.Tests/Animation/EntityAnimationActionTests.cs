@@ -625,6 +625,49 @@ namespace Gordian.Core.Tests.Animation
         }
 
         /// <summary>
+        /// #1243: the get-up clip lasts its 200-tick step on a raise, whatever its own length: the Elvaan male's is 100 ticks
+        /// long and plays at half speed, the other races' fill the step at their own.
+        /// </summary>
+        [Theory]
+        [InlineData(100f / 60f, 0.5f)]
+        [InlineData(200f / 60f, 1f)]
+        [InlineData(300f / 60f, 1f)]
+        public void RaiseAccept_GetUpClipLastsItsStep(float clipSeconds, float speed)
+        {
+            var model = Model([("std", clipSeconds), ("ded", 1f)],
+                ("stnd", MotionRoutineBuilder.Routine(200, MotionRoutineBuilder.PlayClip("std?", 0, 200, 0, 20, 1))));
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Death, 5);
+
+            state.EnqueueAction(RaiseAccept());
+            Run(state, model, AnimationCategory.Death, 90);
+            Assert.Equal("std", state.CurrentClip!.Name);
+            Assert.Equal(90 * Tick * speed, state.ElapsedSeconds, 3);
+        }
+
+        /// <summary>
+        /// #1243: only a raise's get-up is fitted. The same routine from another action, and the fall of a KO, play at the
+        /// clip's own rate, as retail plays the Elvaan male's fall.
+        /// </summary>
+        [Fact]
+        public void ShortClip_OutsideARaise_KeepsItsOwnRate()
+        {
+            var model = Model([("std", 100f / 60f), ("ded", 86f / 60f)],
+                ("stnd", MotionRoutineBuilder.Routine(200, MotionRoutineBuilder.PlayClip("std?", 0, 200, 0, 20, 1))));
+            var state = new EntityAnimationState();
+            Run(state, model, AnimationCategory.Idle, 5);
+            state.EnqueueAction(Request(ActionMotion.Routine, routine: "stnd"));
+            Run(state, model, AnimationCategory.Idle, 60);
+            Assert.Equal(60 * Tick, state.ElapsedSeconds, 3);
+
+            Run(state, model, AnimationCategory.Death, 1);
+            float start = state.ElapsedSeconds;
+            Run(state, model, AnimationCategory.Death, 40);
+            Assert.Equal("ded", state.CurrentClip!.Name);
+            Assert.Equal(40 * Tick, state.ElapsedSeconds - start, 3);
+        }
+
+        /// <summary>
         /// Accepting a Raise (#812): the action starts while the character still lies dead and keeps the body until it ends,
         /// through the server's status turning alive about 2 s later, as the retail client stands the character up before
         /// that status arrives.
