@@ -1,5 +1,6 @@
 // tests/Gordian.App.Tests/LsbAccountsViewModelTests.cs
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -7,6 +8,7 @@ using System.Threading.Tasks;
 using Gordian.App.ViewModels;
 using Gordian.Core.Network.LandSandBoat;
 using Gordian.Core.Profiles;
+using Net.Codecrete.QrCodeGenerator;
 using Xunit;
 
 namespace Gordian.App.Tests
@@ -228,6 +230,20 @@ namespace Gordian.App.Tests
             Assert.Equal("RECOVERY1", h.Vm.RecoveryCode);
             Assert.Equal((Secret, TwoFactorMode.AuthenticatorKey), (main.OtpSeed, main.TwoFactor));
             Assert.Equal(main, Assert.Single(h.Saved));
+        }
+
+        /// <summary>The QR code keeps its 4-module white border (#1268): an authenticator app needs it to find the code.</summary>
+        [Fact]
+        public void RenderQrCode_LeavesTheWhiteBorderAroundTheCode()
+        {
+            const string text = "otpauth://totp/Test:knot?secret=" + Secret + "&issuer=Test&algorithm=SHA1&digits=6&period=30";
+            byte[] png = LsbAccountsViewModel.RenderQrCode(text);
+
+            // The PNG header holds the width at byte 16 and the height at byte 20, big-endian.
+            int width = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16));
+            int height = BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20));
+            int side = (QrCode.EncodeText(text, QrCode.Ecc.Medium).Size + 2 * 4) * 6;
+            Assert.Equal((side, side), (width, height));
         }
 
         [Fact]

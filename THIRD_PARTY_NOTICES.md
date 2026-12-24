@@ -609,16 +609,15 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### QRCoder
-* **Project:** [QRCoder](https://github.com/codebude/QRCoder) (QRCoder 1.6.0: draws the two-factor setup QR code in the LSB Accounts tab, #652)
+### Net.Codecrete.QrCodeGenerator
+* **Project:** [QrCodeGenerator](https://github.com/manuelbl/QrCodeGenerator) (Net.Codecrete.QrCodeGenerator 3.2.1: draws the two-factor setup QR code in the LSB Accounts tab, #652, #1268)
 * **License:** MIT License
-* **Copyright:** Copyright (c) 2013-2025 Raffael Herrmann; Copyright (c) 2024-2025 Shane Krueger
+* **Copyright:** Copyright (c) 2018 Manuel Bleichenbacher
 * **Notice:**
 ```text
-The MIT License (MIT)
+MIT License
 
-Copyright (c) 2013-2025 Raffael Herrmann
-Copyright (c) 2024-2025 Shane Krueger
+Copyright (c) 2018 Manuel Bleichenbacher
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
